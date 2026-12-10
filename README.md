@@ -289,6 +289,13 @@ updates anything itself. Turn the notice off with `"updateCheck": false` in
 `~/.claude/forge/config.json`. Use one lesson repo per context:
 for work, a repo owned by the employer.
 
+**Companion skills:** Forge also checks the skills it works with (superpowers,
+Archify, the design skills) against the releases its evals last passed with,
+listed in `references/companions.json`. When an installed one is older, Forge
+mentions it once, with the update command. It needs no network, says nothing
+about skills you have not installed, and never updates them itself; the same
+`"updateCheck": false` turns it off. `forge companions` shows the table.
+
 **One machine, several contexts:** choose "just this project" in setup. It writes
 a `.forge.json` to the project that sends that project's lessons to its own
 library, e.g. an employer's. Other projects keep the machine's library. Commit

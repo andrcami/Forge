@@ -1,0 +1,47 @@
+{
+  "about": "Skills and plugins Forge works with, at the release its evals last passed with. Kept in step with the pins in evals/projects/*/expect.json by a unit test: move a pin, move its entry here. The SessionStart companion check compares installed copies against these; it never installs or updates anything.",
+  "companions": [
+    {
+      "name": "superpowers",
+      "repo": "obra/superpowers",
+      "kind": "plugin",
+      "tag": "v7.0.2",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "update": "/plugin marketplace update, then /plugin update superpowers"
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "kind": "plugin",
+      "tag": "v2.15.0",
+      "commit": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+      "update": "/plugin marketplace update ui-ux-pro-max-skill, then /plugin update ui-ux-pro-max@ui-ux-pro-max-skill"
+    },
+    {
+      "name": "taste-skill",
+      "repo": "leonxlnx/taste-skill",
+      "kind": "plugin",
+      "tag": "v2.5.1",
+      "commit": "f6b76575f949707b4e3c37cd86cb44b0b98643e8",
+      "update": "/plugin marketplace update taste-skill, then /plugin update taste-skill@taste-skill"
+    },
+    {
+      "name": "design-motion-principles",
+      "repo": "kylezantos/design-motion-principles",
+      "kind": "skill",
+      "skill": "design-motion-principles",
+      "tag": "v2.1.1",
+      "commit": "57e6fe2416d5f417ab731d247b6ab606eb408c9a",
+      "update": "npx skills add kylezantos/design-motion-principles"
+    },
+    {
+      "name": "archify",
+      "repo": "tt-a1i/archify",
+      "kind": "skill",
+      "skill": "archify",
+      "tag": "v3.3.5",
+      "commit": "9045d28304f325409b5170198633bb653fc203b9",
+      "update": "npx skills@1.9.0 add tt-a1i/archify --skill archify"
+    }
+  ]
+}

@@ -112,7 +112,7 @@ export function report(statuses: PinStatus[]): string {
     ...rows,
   ]
   if (behind.length) {
-    lines.push('', 'To move a pin: set `ref` in each sample\'s `expect.json` to the upstream commit above, run those samples (`npm run eval -- <samples>`), and commit the new `evals/receipt.json` in a PR. If a sample fails, the new version changed something Forge relies on: fix Forge or keep the old pin, and say which in the PR.')
+    lines.push('', 'To move a pin: set `ref` in each sample\'s `expect.json` to the upstream commit above, and its `commit` and `tag` in `references/companions.json` (what installed copies are checked against), run those samples (`npm run eval -- <samples>`), and commit the new `evals/receipt.json` in a PR. If a sample fails, the new version changed something Forge relies on: fix Forge or keep the old pin, and say which in the PR.')
   }
   lines.push('', 'Projects always use the version the user installed; only the evals are pinned.')
   return lines.join('\n')
