@@ -260,6 +260,13 @@ When the answer is **parallel**, the plan must:
 - Run each agent in its own worktree and branch, merge a wave's branches
   before the next wave starts, and run the `qa` skill's test command after each
   merge.
+- **Commit the build's output before the first wave**: `.claude/skills/`,
+  `CLAUDE.md`, `docs/`, and the harness. A worktree is cut from a commit, so an
+  agent in one sees only what is committed; uncommitted skills do not exist for it.
+- **Tell each agent which skills to load.** A subagent starts with a fresh
+  context: it does not inherit the skills this session loaded, and nothing makes
+  it read one. Its prompt names the task's skills (see "Write the plan") and
+  says to load them before it changes any file. `qa` is always one of them.
 - Use `superpowers:dispatching-parallel-agents` or
   `superpowers:subagent-driven-development` to run the waves when present, or
   one subagent a task through the Agent tool when absent.
@@ -269,5 +276,11 @@ When the answer is **one at a time**, write the plan as usual.
 ### Write the plan
 
 Invoke `superpowers:writing-plans` when present, or a built-in plan path when
-absent. Say which, and pass it the `execution` choice. That is the terminal
+absent. Say which, and pass it the `execution` choice.
+
+Every task in the plan names the generated skills it needs, by the concern it
+touches: `database` for a migration, `frontend` and `design-system` for a page,
+`security` for a trust boundary, and `qa` always. Whoever runs the task, this
+session or a subagent, loads those skills before writing code, so their rules
+and lessons apply. That is the terminal
 step — do not start implementing.
