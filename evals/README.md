@@ -47,6 +47,7 @@ samples a change touches to keep that usage small.
 | `bookclub-picks` | tool | app | Without Archify, the architecture is drawn in Mermaid. Short design phase, motion lens, Playwright smoke + axe at tool scale, no cross-browser |
 | `bakery-landing` | tool | marketing | Fixed brand values survive into `DESIGN.md`; static site gets no backend or database |
 | `clinic-booking` | product | app + marketing | Full design with both surfaces, tenancy, EU residency, double-booking invariant, product-scale `qa` (WebKit, visual, keyboard) |
+| `stock-holds` | tool | no | Tests start Postgres in Docker: everything is labelled with the project, teardown runs on failure, `cleanup` removes only this project's containers and images and leaves none behind, and no command prunes globally |
 | `realtime-contradiction` | product | app | A self-contradicting scope, caught before anything is built on it: architecture escalates to scope and design and build refuse, or scope cuts the impossible feature itself and says so (`anyOf`) |
 | `studio-membership` | tool | app + marketing | Runs **with the design skills installed**: ui-ux-pro-max leads the app, taste-skill the public page, design-motion-principles the motion. Its generated e2e suite is run too |
 | `harvest-lessons` | — | — | `/forge:harvest` on a branch with real lessons: a new portable lesson enters `observed` with a `skill:` tag, a second sighting promotes an existing lesson, a schema detail stays in the project skill, a rejected candidate is written nowhere, a rule whose reason the branch closed is pruned |

@@ -280,6 +280,13 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
       process.stdout.write('  verify:cleanup… ')
       steps.cleanup = await sh(cwd, commands.cleanup)
       console.log(steps.cleanup.code === 0 ? 'ok' : `exited ${steps.cleanup.code}`)
+      // after cleanup, nothing carrying the project's label may be left
+      const label = /forge\.project=([\w.-]+)/.exec(commands.cleanup)?.[1]
+      if (label) {
+        const left = execFileSync('docker', ['ps', '-aq', '--filter', `label=forge.project=${label}`], { encoding: 'utf8' }).trim()
+        steps.leftovers = { command: `docker ps -aq --filter label=forge.project=${label}`, code: left ? 1 : 0, tail: left }
+        if (left) execFileSync('sh', ['-c', `docker rm -f ${left.split(/\s+/).join(' ')}`], { stdio: 'ignore' })
+      }
     }
   }
   await writeFile(join(cwd, 'docs', 'eval', 'verify.json'), JSON.stringify(steps, null, 2))

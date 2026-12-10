@@ -409,7 +409,7 @@ describe('sample projects', async () => {
     })
   }
 
-  it('together cover every size class, UI and no-UI, an escalation, a run with external design skills, and every library command', async () => {
+  it('together cover every size class, UI and no-UI, an escalation, a harness that starts containers, a run with external design skills, and every library command', async () => {
     const every: Expectation[] = await Promise.all(names.map(async n =>
       JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))))
     const all = every.filter((e): e is PhaseExpectation => !isHarvest(e))
@@ -418,6 +418,7 @@ describe('sample projects', async () => {
     expect(all.some(e => e.expect.hasUI)).toBe(true)
     expect(all.some(e => !e.expect.hasUI && e.expect.sizeClass !== 'throwaway')).toBe(true)
     expect(all.some(e => e.expect.escalation)).toBe(true)
+    expect(all.some(e => e.expect.contains?.some(c => c.file === 'docs/forge/commands.json' && c.pattern.includes('cleanup')))).toBe(true)
     expect(all.some(e => e.harness?.plugins?.length)).toBe(true)
     // the harvest: one that has lessons to fold in, one that has none
     const harvests = every.filter(isHarvest)
