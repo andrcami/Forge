@@ -19,6 +19,7 @@
  *   forge store init --local [--path <dir>] [--import <dir>] [--force]
  *   forge store init --project [--repo … --path …]   (this project's .forge.json; clones what it names)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
+ *   forge companions [--json]
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -34,6 +35,21 @@ import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, similarPairs } from './similarity.js'
 import { initStore } from './setup.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
+// @ts-expect-error — a plain .mjs hook, no type declarations
+import { companionStatus } from '../hooks/companion-check.mjs'
+
+interface CompanionRow { name: string; tag: string; state: string; installed: string | null; update: string; where?: string }
+
+const STATE_TEXT: Record<string, string> = {
+  current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
+}
+
+/** The companion table: what is installed, against what Forge was tested with. */
+function describeCompanions(rows: CompanionRow[]): string[] {
+  const lines = rows.map(r => `${r.name.padEnd(26)} ${(r.installed ?? '-').padEnd(10)} tested ${r.tag.padEnd(9)} ${STATE_TEXT[r.state] ?? r.state}`)
+  for (const r of rows.filter(r => r.state === 'behind')) lines.push(`update ${r.name}: ${r.update}`)
+  return lines
+}
 
 export interface CliIO {
   home: string
@@ -65,6 +81,7 @@ const USAGE = `usage:
   forge store init --local [--path <dir>] [--import <dir>] [--force]
   forge store init --project [--repo <owner/name|git-url> --path <dir>] [--create] [--force]
   forge chat-style [caveman|normal] [--level lite|full] [--json]
+  forge companions [--json]
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -135,6 +152,12 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       if (style) for (const line of await setChatStyle(io.home, style as ChatStyle, level as Level | undefined)) io.out(line)
       const status = await chatStyleStatus(io.home)
       io.out(args.bools.has('--json') ? JSON.stringify(status, null, 2) : describe(status).join('\n'))
+      return 0
+    }
+
+    if (argv[0] === 'companions') {
+      const rows: CompanionRow[] = companionStatus({ home: io.home, cwd: io.cwd })
+      io.out(parseArgs(argv.slice(1)).bools.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
       return 0
     }
 

@@ -289,3 +289,19 @@ describe('skills route lesson I/O through the CLI', () => {
     for (const n of ['architect', 'design', 'build']) expect(await skill(n), n).toMatch(/forge lessons list/)
   })
 })
+
+describe('forge companions', () => {
+  it('shows each companion against the version Forge was tested with', async () => {
+    await mkdir(join(home, '.claude/plugins'), { recursive: true })
+    await writeFile(join(home, '.claude/plugins/installed_plugins.json'),
+      JSON.stringify({ plugins: { 'superpowers@m': [{ version: '6.0.0' }] } }))
+    expect(await run('companions')).toBe(0)
+    const text = out.join('\n')
+    expect(text).toMatch(/superpowers\s+6\.0\.0\s+tested v7\.0\.2\s+BEHIND/)
+    expect(text).toMatch(/archify\s+-\s+tested v3\.3\.5\s+not installed/)
+    expect(text).toMatch(/update superpowers: \/plugin/)
+    out = []
+    expect(await run('companions', '--json')).toBe(0)
+    expect(JSON.parse(out.join('')).find((r: { name: string }) => r.name === 'superpowers').state).toBe('behind')
+  })
+})

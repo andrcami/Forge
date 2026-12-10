@@ -5,7 +5,7 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import {
-  checkProject, isHarvest, validateExpectation, type Expectation, type HarvestExpectation, type PhaseExpectation,
+  checkProject, isHarvest, unscopedPrune, validateExpectation, type Expectation, type HarvestExpectation, type PhaseExpectation,
 } from '../evals/src/check.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 
@@ -220,6 +220,44 @@ describe('checkProject', () => {
     expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
   })
 
+  it('requires a cleanup command when the project starts containers', async () => {
+    await goodApiWorkspace()
+    await put('docker-compose.yml', 'services:\n  db:\n    image: postgres:16\n')
+    expect((await checkProject(dir, apiTool, FORGE)).some(f => f.check === 'build.cleanup')).toBe(true)
+    await put('docs/forge/commands.json', JSON.stringify({
+      install: 'go mod download', test: 'go test ./...',
+      cleanup: 'docker ps -aq --filter label=forge.project=relay | xargs -r docker rm -f',
+    }))
+    expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+  })
+
+  it('sees containers in a command or a Testcontainers dependency', async () => {
+    await goodApiWorkspace()
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'docker compose up -d && go test ./...' }))
+    expect((await checkProject(dir, apiTool, FORGE)).some(f => f.check === 'build.cleanup')).toBe(true)
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'npm test' }))
+    await put('package.json', JSON.stringify({ devDependencies: { '@testcontainers/postgresql': '^10.0.0' } }))
+    expect((await checkProject(dir, apiTool, FORGE)).some(f => f.check === 'build.cleanup')).toBe(true)
+  })
+
+  it('fails a command that prunes without a label filter', async () => {
+    await goodApiWorkspace()
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'go test ./...', cleanup: 'docker system prune -af' }))
+    const f = await checkProject(dir, apiTool, FORGE)
+    expect(f.some(x => x.check === 'build.cleanup' && /label filter/.test(x.message))).toBe(true)
+  })
+
+  it('finds an unscoped prune behind a package script or in scripts/, but not in a comment', async () => {
+    await goodApiWorkspace()
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'go test ./...', cleanup: 'npm run cleanup' }))
+    await put('package.json', JSON.stringify({ scripts: { cleanup: 'sh scripts/cleanup.sh' } }))
+    await put('scripts/cleanup.sh', '#!/bin/sh\n# never docker system prune here\ndocker compose down -v\n')
+    expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+    await put('scripts/cleanup.sh', '#!/bin/sh\ndocker compose down -v\ndocker image prune -af\n')
+    const f = await checkProject(dir, apiTool, FORGE)
+    expect(f.some(x => x.check === 'build.cleanup' && x.message.startsWith('scripts/cleanup.sh'))).toBe(true)
+  })
+
   it('reports a test command that was never run', async () => {
     await goodApiWorkspace()
     await put('docs/eval/verify.json', JSON.stringify({ install: { command: 'go mod download', code: 0, tail: '' } }))
@@ -382,7 +420,7 @@ describe('sample projects', async () => {
     })
   }
 
-  it('together cover every size class, UI and no-UI, an escalation, a run with external design skills, and every library command', async () => {
+  it('together cover every size class, UI and no-UI, an escalation, a harness that starts containers, a run with external design skills, and every library command', async () => {
     const every: Expectation[] = await Promise.all(names.map(async n =>
       JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))))
     const all = every.filter((e): e is PhaseExpectation => !isHarvest(e))
@@ -391,6 +429,7 @@ describe('sample projects', async () => {
     expect(all.some(e => e.expect.hasUI)).toBe(true)
     expect(all.some(e => !e.expect.hasUI && e.expect.sizeClass !== 'throwaway')).toBe(true)
     expect(all.some(e => e.expect.escalation)).toBe(true)
+    expect(all.some(e => e.expect.contains?.some(c => c.file === 'docs/forge/commands.json' && c.pattern.includes('cleanup')))).toBe(true)
     expect(all.some(e => e.harness?.plugins?.length)).toBe(true)
     // the harvest: one that has lessons to fold in, one that has none
     const harvests = every.filter(isHarvest)
@@ -401,5 +440,21 @@ describe('sample projects', async () => {
     // dedupe keeps the ids it merges; sync brings an existing project up to date
     expect(harvests.some(e => e.phases[0] === 'dedupe' && e.expect.library.lessons?.some(l => l.idOrAlias?.length))).toBe(true)
     expect(harvests.some(e => e.phases[0] === 'sync' && e.expect.notContains?.length)).toBe(true)
+  })
+})
+
+describe('unscopedPrune', () => {
+  it('flags a global prune, alone or in a chain', () => {
+    expect(unscopedPrune('docker system prune -af')).toBe(true)
+    expect(unscopedPrune('docker image prune -a')).toBe(true)
+    expect(unscopedPrune('docker rm -f x && docker volume prune -f')).toBe(true)
+    expect(unscopedPrune('podman image prune -f')).toBe(true)
+  })
+
+  it('allows a prune scoped by label, and commands that do not prune', () => {
+    expect(unscopedPrune('docker image prune -f --filter label=forge.project=relay')).toBe(false)
+    expect(unscopedPrune('docker image prune -f --filter "label=forge.project=relay"')).toBe(false)
+    expect(unscopedPrune('docker compose down -v --remove-orphans')).toBe(false)
+    expect(unscopedPrune('go test ./...')).toBe(false)
   })
 })

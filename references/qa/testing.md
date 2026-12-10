@@ -49,6 +49,42 @@ asserts a validation message's exact text is a unit test running slowly.
 | `tool` | logic with branches | endpoints + store | one smoke test per v1 core flow, one browser | axe scan on each flow's pages |
 | `product` | as tool | as tool + contract tests per dependency | every v1 core flow, Chromium + WebKit + one mobile viewport | axe on every page state, visual regression at the `DESIGN.md` breakpoints in each theme, keyboard path per flow, reduced-motion pass |
 
+## Containers the tests start
+
+A harness that starts containers and never removes them fills a developer's disk
+with stopped containers, orphaned volumes, and every image version the project
+ever pinned. Clean up what the project made, and nothing else.
+
+- **Label everything the project starts** with `forge.project=<project>`:
+  `docker run --label`, `labels:` on each Compose service and volume, the
+  Testcontainers label option. Name the Compose project (`name:` or `-p`) after
+  the project too. A label is how cleanup finds the project's resources without
+  touching anyone else's.
+- **Tear down in the harness, also on failure.** Compose: `down -v
+  --remove-orphans` in a trap or `globalTeardown`, not as the next line after the
+  tests. Testcontainers: leave its reaper (Ryuk) on; it removes containers when
+  the run ends. A run that fails half-way leaves nothing behind.
+- **`cleanup` in `docs/forge/commands.json`** removes the rest: the project's
+  stopped containers, its volumes, the images it built, and images it pinned at
+  an older tag. It exits 0 when there is nothing to remove.
+
+  ```bash
+  docker ps -aq --filter label=forge.project=<project> | xargs -r docker rm -f
+  docker volume ls -q --filter label=forge.project=<project> | xargs -r docker volume rm
+  docker image prune -f --filter label=forge.project=<project>
+  # pinned images: remove every tag but the one the repo pins now
+  docker images mcr.microsoft.com/playwright --format '{{.Repository}}:{{.Tag}}' \
+    | grep -v ':<pinned tag>$' | xargs -r docker rmi
+  ```
+
+  Build images with `LABEL forge.project=<project>` in the Dockerfile (or
+  `--label`), so the image prune above reaches them.
+- **Never a global prune.** `docker system prune`, `docker image prune -a`, or
+  `docker volume prune` without a `--filter label=…` deletes other projects'
+  images, caches, and data on the developer's machine. Cleanup is scoped by
+  label or by exact image name, always.
+- **CI** runs on throwaway runners and needs no `cleanup`; it is for laptops.
+
 ## Rules that hold everywhere
 
 - **A test that never ran is not green.** Check the runner's include glob covers

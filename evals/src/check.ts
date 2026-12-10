@@ -135,6 +135,55 @@ const PHASES = ['scope', 'architect', 'design', 'build']
 const APPROVALS = ['scope', 'architecture', 'design']
 
 /** Validates an expect.json before a run spends anything on it. */
+/**
+ * A Docker prune with no `--filter label=…`: it deletes other projects' images,
+ * caches, or volumes on a developer's machine. Generated commands must never run one.
+ */
+export function unscopedPrune(command: string): boolean {
+  return command.split(/&&|\|\||;|\n/).some(part =>
+    /\b(docker|podman)\s+(system|image|container|volume|builder|network)\s+prune\b/.test(part) &&
+    !/--filter[=\s]+["']?label=/.test(part))
+}
+
+/**
+ * Where a generated project can hide a prune: commands.json itself, the
+ * package.json scripts those commands call, and the scripts/ directory.
+ */
+async function pruneSources(dir: string, commands: Record<string, unknown>): Promise<Array<[string, string]>> {
+  const out: Array<[string, string]> = Object.entries(commands)
+    .filter(([, v]) => typeof v === 'string').map(([k, v]) => [`commands.json ${k}`, v as string])
+  try {
+    const scripts = JSON.parse((await readIf(join(dir, 'package.json'))) ?? '{}').scripts ?? {}
+    for (const [k, v] of Object.entries(scripts)) if (typeof v === 'string') out.push([`package.json script ${k}`, v])
+  } catch { /* not JSON: nothing to scan */ }
+  try {
+    for (const e of await readdir(join(dir, 'scripts'), { withFileTypes: true })) {
+      if (!e.isFile()) continue
+      const body = await readIf(join(dir, 'scripts', e.name))
+      // comments may name the forbidden command to warn against it
+      if (body) out.push([`scripts/${e.name}`, body.split('\n').filter(l => !/^\s*(#|\/\/)/.test(l)).join('\n')])
+    }
+  } catch { /* no scripts/ */ }
+  return out
+}
+
+/** Files that show a project starts containers, by name or by what they mention. */
+const CONTAINER_FILES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml']
+const CONTAINER_MANIFESTS = ['package.json', 'go.mod', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile', 'mix.exs']
+const STARTS_CONTAINERS = /\b(docker|podman)\b|\bcompose\s+up\b|testcontainers/i
+
+/** Whether the generated project starts containers: its commands, a Compose file, or a Testcontainers dependency. */
+export async function startsContainers(dir: string, commands: Record<string, unknown>): Promise<boolean> {
+  const own = Object.entries(commands).filter(([k, v]) => k !== 'cleanup' && k !== 'services' && typeof v === 'string')
+  if (own.some(([, v]) => STARTS_CONTAINERS.test(v as string))) return true
+  for (const f of CONTAINER_FILES) if (await exists(join(dir, f))) return true
+  for (const f of CONTAINER_MANIFESTS) {
+    const body = await readIf(join(dir, f))
+    if (body && /testcontainers/i.test(body)) return true
+  }
+  return false
+}
+
 export function validateExpectation(e: unknown): string[] {
   const errs: string[] = []
   const x = e as Expectation
@@ -402,6 +451,14 @@ async function checkPhases(dir: string, exp: PhaseExpectation, forgeRoot: string
     try { commands = rawCommands ? JSON.parse(rawCommands) : null } catch { /* reported below */ }
     if (!commands || typeof commands.test !== 'string') fail('build.commands', 'docs/forge/commands.json missing, invalid, or without a "test" command')
     else if (uiBuild && typeof commands.e2e !== 'string') fail('build.commands', 'UI in scope but commands.json has no "e2e" command')
+    if (commands) {
+      if (await startsContainers(dir, commands) && typeof commands.cleanup !== 'string') {
+        fail('build.cleanup', 'the project starts containers but commands.json has no "cleanup" command')
+      }
+      for (const [where, v] of await pruneSources(dir, commands)) {
+        if (unscopedPrune(v)) fail('build.cleanup', `${where} prunes without a label filter, so it deletes other projects' images`)
+      }
+    }
     const rawVerify = await readIf(join(dir, 'docs', 'eval', 'verify.json'))
     if (rawVerify) {
       const steps = JSON.parse(rawVerify) as Record<string, VerifyStep | 'skipped'>
