@@ -247,6 +247,17 @@ describe('checkProject', () => {
     expect(f.some(x => x.check === 'build.cleanup' && /label filter/.test(x.message))).toBe(true)
   })
 
+  it('finds an unscoped prune behind a package script or in scripts/, but not in a comment', async () => {
+    await goodApiWorkspace()
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'go test ./...', cleanup: 'npm run cleanup' }))
+    await put('package.json', JSON.stringify({ scripts: { cleanup: 'sh scripts/cleanup.sh' } }))
+    await put('scripts/cleanup.sh', '#!/bin/sh\n# never docker system prune here\ndocker compose down -v\n')
+    expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+    await put('scripts/cleanup.sh', '#!/bin/sh\ndocker compose down -v\ndocker image prune -af\n')
+    const f = await checkProject(dir, apiTool, FORGE)
+    expect(f.some(x => x.check === 'build.cleanup' && x.message.startsWith('scripts/cleanup.sh'))).toBe(true)
+  })
+
   it('reports a test command that was never run', async () => {
     await goodApiWorkspace()
     await put('docs/eval/verify.json', JSON.stringify({ install: { command: 'go mod download', code: 0, tail: '' } }))

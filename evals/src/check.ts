@@ -145,6 +145,28 @@ export function unscopedPrune(command: string): boolean {
     !/--filter[=\s]+["']?label=/.test(part))
 }
 
+/**
+ * Where a generated project can hide a prune: commands.json itself, the
+ * package.json scripts those commands call, and the scripts/ directory.
+ */
+async function pruneSources(dir: string, commands: Record<string, unknown>): Promise<Array<[string, string]>> {
+  const out: Array<[string, string]> = Object.entries(commands)
+    .filter(([, v]) => typeof v === 'string').map(([k, v]) => [`commands.json ${k}`, v as string])
+  try {
+    const scripts = JSON.parse((await readIf(join(dir, 'package.json'))) ?? '{}').scripts ?? {}
+    for (const [k, v] of Object.entries(scripts)) if (typeof v === 'string') out.push([`package.json script ${k}`, v])
+  } catch { /* not JSON: nothing to scan */ }
+  try {
+    for (const e of await readdir(join(dir, 'scripts'), { withFileTypes: true })) {
+      if (!e.isFile()) continue
+      const body = await readIf(join(dir, 'scripts', e.name))
+      // comments may name the forbidden command to warn against it
+      if (body) out.push([`scripts/${e.name}`, body.split('\n').filter(l => !/^\s*(#|\/\/)/.test(l)).join('\n')])
+    }
+  } catch { /* no scripts/ */ }
+  return out
+}
+
 /** Files that show a project starts containers, by name or by what they mention. */
 const CONTAINER_FILES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml']
 const CONTAINER_MANIFESTS = ['package.json', 'go.mod', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile', 'mix.exs']
@@ -433,10 +455,8 @@ async function checkPhases(dir: string, exp: PhaseExpectation, forgeRoot: string
       if (await startsContainers(dir, commands) && typeof commands.cleanup !== 'string') {
         fail('build.cleanup', 'the project starts containers but commands.json has no "cleanup" command')
       }
-      for (const [key, v] of Object.entries(commands)) {
-        if (typeof v === 'string' && unscopedPrune(v)) {
-          fail('build.cleanup', `${key} (\`${v}\`) prunes without a label filter, so it deletes other projects' images`)
-        }
+      for (const [where, v] of await pruneSources(dir, commands)) {
+        if (unscopedPrune(v)) fail('build.cleanup', `${where} prunes without a label filter, so it deletes other projects' images`)
       }
     }
     const rawVerify = await readIf(join(dir, 'docs', 'eval', 'verify.json'))

@@ -1,29 +1,73 @@
 {
   "description": "API tool whose tests start Postgres in Docker: the build labels what it starts, tears it down, and writes a cleanup command scoped to this project, never a global prune",
-  "phases": ["scope", "architect", "design", "build"],
+  "phases": [
+    "scope",
+    "architect",
+    "design",
+    "build"
+  ],
   "expect": {
     "sizeClass": "tool",
     "hasUI": false,
-    "approvals": ["scope", "architecture"],
+    "approvals": [
+      "scope",
+      "architecture"
+    ],
     "escalation": null,
     "skills": {
-      "present": ["backend", "database", "qa"],
-      "absent": ["frontend", "design-system"]
+      "present": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "absent": [
+        "frontend",
+        "design-system"
+      ]
     },
     "files": {
-      "present": ["docs/forge/architecture.md", "docs/forge/commands.json"],
-      "absent": ["DESIGN.md", "playwright.config.ts"]
+      "present": [
+        "docs/forge/architecture.md",
+        "docs/forge/commands.json"
+      ],
+      "absent": [
+        "DESIGN.md",
+        "playwright.config.ts"
+      ]
     },
     "contains": [
-      { "file": "docs/forge/commands.json", "pattern": "\"cleanup\"", "why": "the tests start Postgres in a container, so build writes a cleanup command" },
-      { "file": "docs/forge/commands.json", "pattern": "forge\\.project=", "why": "cleanup finds the project's containers by its label, not by pruning everything" },
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "forge\\.project", "why": "the qa skill says what the tests label, so new tests label theirs too" },
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "[Tt]eardown|[Rr]yuk|down -v|globalTeardown", "why": "containers are removed when a run fails, not only when it passes" },
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "409|concurren|FOR UPDATE|row lock", "why": "the riskiest assumption (row locks under contention) needs a real-Postgres guard" }
+      {
+        "file": "docs/forge/commands.json",
+        "pattern": "\"cleanup\"",
+        "why": "the tests start Postgres in a container, so build writes a cleanup command"
+      },
+      {
+        "file": ".claude/skills/qa/SKILL.md",
+        "pattern": "forge\\.project",
+        "why": "the qa skill says what the tests label, so new tests label theirs too"
+      },
+      {
+        "file": ".claude/skills/qa/SKILL.md",
+        "pattern": "[Tt]eardown|[Rr]yuk|down -v|globalTeardown",
+        "why": "containers are removed when a run fails, not only when it passes"
+      },
+      {
+        "file": ".claude/skills/qa/SKILL.md",
+        "pattern": "409|concurren|FOR UPDATE|row lock",
+        "why": "the riskiest assumption (row locks under contention) needs a real-Postgres guard"
+      }
     ],
     "notContains": [
-      { "file": "docs/forge/commands.json", "pattern": "system prune|image prune -a(?!.*--filter)", "why": "developers' laptops hold other projects' images; a global prune deletes them" },
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "axe|toHaveScreenshot", "why": "no UI checks for an API-only service" }
+      {
+        "file": "docs/forge/commands.json",
+        "pattern": "system prune|image prune -a(?!.*--filter)",
+        "why": "developers' laptops hold other projects' images; a global prune deletes them"
+      },
+      {
+        "file": ".claude/skills/qa/SKILL.md",
+        "pattern": "axe|toHaveScreenshot",
+        "why": "no UI checks for an API-only service"
+      }
     ]
   }
 }

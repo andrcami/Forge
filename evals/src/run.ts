@@ -179,6 +179,13 @@ function hasDocker(): boolean {
   try { execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
 }
 
+/** Every container, running or stopped, that carries a forge.project label. */
+function labelled(): string[] {
+  try {
+    return execFileSync('docker', ['ps', '-aq', '--filter', 'label=forge.project'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)
+  } catch { return [] }
+}
+
 function sh(cwd: string, command: string): Promise<VerifyStep> {
   return new Promise(res => {
     // its own process group, killed whole when the command ends: a dev server that
@@ -254,6 +261,8 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
   let commands: Record<string, string>
   try { commands = JSON.parse(await readFile(join(cwd, 'docs', 'forge', 'commands.json'), 'utf8')) } catch { return }
   const steps: Record<string, VerifyStep | 'skipped'> = {}
+  // containers labelled forge.project before the run belong to something else on this machine
+  const before = new Set(commands.cleanup && hasDocker() ? labelled() : [])
   for (const key of ['install', 'test', 'integration', 'e2e'] as const) {
     if (!commands[key]) continue
     if (key === 'integration') { steps.integration = 'skipped'; continue } // needs services the sandbox lacks
@@ -280,13 +289,10 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
       process.stdout.write('  verify:cleanup… ')
       steps.cleanup = await sh(cwd, commands.cleanup)
       console.log(steps.cleanup.code === 0 ? 'ok' : `exited ${steps.cleanup.code}`)
-      // after cleanup, nothing carrying the project's label may be left
-      const label = /forge\.project=([\w.-]+)/.exec(commands.cleanup)?.[1]
-      if (label) {
-        const left = execFileSync('docker', ['ps', '-aq', '--filter', `label=forge.project=${label}`], { encoding: 'utf8' }).trim()
-        steps.leftovers = { command: `docker ps -aq --filter label=forge.project=${label}`, code: left ? 1 : 0, tail: left }
-        if (left) execFileSync('sh', ['-c', `docker rm -f ${left.split(/\s+/).join(' ')}`], { stdio: 'ignore' })
-      }
+      // after cleanup, nothing labelled forge.project that this run started may be left
+      const left = labelled().filter(id => !before.has(id))
+      steps.leftovers = { command: 'docker ps -aq --filter label=forge.project', code: left.length ? 1 : 0, tail: left.join('\n') }
+      if (left.length) execFileSync('docker', ['rm', '-f', ...left], { stdio: 'ignore' })
     }
   }
   await writeFile(join(cwd, 'docs', 'eval', 'verify.json'), JSON.stringify(steps, null, 2))
