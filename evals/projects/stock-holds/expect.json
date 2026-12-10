@@ -1,11 +1,21 @@
 {
-  "description": "API tool whose tests start Postgres in Docker: the build labels what it starts, tears it down, and writes a cleanup command scoped to this project, never a global prune",
+  "description": "API tool whose tests start Postgres in Docker: the build labels what it starts, tears it down, and writes a cleanup command scoped to this project, never a global prune; run with superpowers installed, so build hands off through superpowers:writing-plans",
   "phases": [
     "scope",
     "architect",
     "design",
     "build"
   ],
+  "harness": {
+    "plugins": [
+      {
+        "name": "superpowers",
+        "repo": "obra/superpowers",
+        "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+        "track": "tags"
+      }
+    ]
+  },
   "expect": {
     "sizeClass": "tool",
     "hasUI": false,
