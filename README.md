@@ -95,7 +95,10 @@ Build generates a `qa` skill for every non-throwaway project: the test layers fo
 the chosen stack, a flow-to-test map built from the scope's core flows, and — when
 UI is in scope — Playwright e2e plus accessibility (axe), keyboard, visual
 regression, and reduced-motion checks at the breakpoints `DESIGN.md` names. The
-harness is scaffolded and proven to run before the first feature. Recipes are in
+harness is scaffolded and proven to run before the first feature. When the tests start
+containers, everything is labelled with the project, teardown runs on failure, and a
+generated `cleanup` command removes only that project's leftover containers, volumes,
+and old images — never a global `docker system prune`. Recipes are in
 `references/qa/`.
 
 Reference `DESIGN.md` files from

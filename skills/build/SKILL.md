@@ -179,9 +179,17 @@ a generated `SKILL.md` or `CLAUDE.md`.
   - `integration` holds the layers that need an external service; `services`
     says which, and CI provides them. Omit both when nothing needs a service
   - `e2e` exists exactly when Playwright does
+  - `cleanup` exists exactly when a command, a test, or the harness starts a
+    container (Docker, Podman, Compose, Testcontainers, the Playwright image). It
+    removes **only this project's** containers, volumes, and images, and exits 0
+    when there is nothing to remove. Recipe and rules:
+    `references/qa/testing.md` → "Containers the tests start"
 
   Proving the harness runs means running these commands — at least `install`
-  and `test` here, and the rest wherever the services and a browser exist
+  and `test` here, and the rest wherever the services and a browser exist. When
+  `cleanup` exists, run it last, then confirm no container labelled
+  `forge.project=<project>` is left (`docker ps -aq --filter label=forge.project=<project>`
+  prints nothing)
 - Fonts — when UI is in scope, the typefaces `DESIGN.md` names are bundled with
   the repo (`next/font/local` with the files committed, or an `@fontsource`
   package), never fetched from a font CDN at build time: a build that needs the

@@ -174,6 +174,11 @@ function reap(workspace: string, pid: number | undefined): void {
   }
 }
 
+/** Whether a Docker CLI is on PATH and its daemon answers. */
+function hasDocker(): boolean {
+  try { execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
+}
+
 function sh(cwd: string, command: string): Promise<VerifyStep> {
   return new Promise(res => {
     // its own process group, killed whole when the command ends: a dev server that
@@ -267,6 +272,15 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
     const code = (steps[key] as VerifyStep).code
     console.log(code === 0 ? 'ok' : `exited ${code}`)
     if (code !== 0) break
+  }
+  // cleanup runs last, and only where a Docker CLI exists: it is for laptops
+  if (commands.cleanup) {
+    if (!hasDocker()) steps.cleanup = 'skipped'
+    else {
+      process.stdout.write('  verify:cleanup… ')
+      steps.cleanup = await sh(cwd, commands.cleanup)
+      console.log(steps.cleanup.code === 0 ? 'ok' : `exited ${steps.cleanup.code}`)
+    }
   }
   await writeFile(join(cwd, 'docs', 'eval', 'verify.json'), JSON.stringify(steps, null, 2))
 }

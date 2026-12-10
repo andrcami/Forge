@@ -110,7 +110,10 @@ await expect(page).toHaveScreenshot('dashboard-empty.png', {
   (`page.emulateMedia({ colorScheme: 'dark' })`).
 - **Generate and compare baselines in the same environment** — the official
   Playwright Docker image, pinned to the same version locally and in CI. Fonts
-  render differently per OS; baselines from a laptop fail in CI.
+  render differently per OS; baselines from a laptop fail in CI. When the pin
+  moves, the old image stays on every laptop: the project's `cleanup` command
+  removes every tag but the pinned one (`references/qa/testing.md` → "Containers
+  the tests start").
 - Mask what changes legitimately (times, avatars, randomised content); freeze
   the clock rather than masking where possible.
 - A baseline update is a reviewed change: the PR shows the new image.
