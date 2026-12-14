@@ -3,16 +3,22 @@
  * Forge works with (Archify, the design skills) is tested on purpose instead of
  * discovered by a user.
  *
- *   tsx src/pin-check.ts [--root .]
+ *   tsx src/pin-check.ts [--root .] [--move [--move-summary <file>]]
  *
  * Reads every `harness.plugins` pin in evals/projects/<sample>/expect.json and
  * compares it with upstream: the newest release tag for `track: "tags"`, the
  * default branch's head otherwise. Prints a Markdown report and exits 1 when a
  * pin is behind, 2 when upstream could not be read. Projects always use the
  * version the user installed; only the evals are pinned.
+ *
+ * --move also rewrites every pin that is behind to upstream's commit: `ref` in
+ * each sample's expect.json, `tag` and `commit` in references/companions.json,
+ * and the patch version in .claude-plugin/plugin.json (installed copies check
+ * against companions.json). It runs no evals: the PR that carries the move
+ * still needs the samples run and evals/receipt.json committed.
  */
 import { execFileSync } from 'node:child_process'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginPin } from '../evals/src/check.js'
@@ -118,11 +124,99 @@ export function report(statuses: PinStatus[]): string {
   return lines.join('\n')
 }
 
+/** Keeps a file's JSON layout: two-space indent and a trailing newline. */
+async function rewriteJson(file: string, change: (json: any) => boolean): Promise<boolean> {
+  const json = JSON.parse(await readFile(file, 'utf8'))
+  if (!change(json)) return false
+  await writeFile(file, JSON.stringify(json, null, 2) + '\n')
+  return true
+}
+
+/** The files --move changed, relative to root. Pins that are not behind, or could not be read, stay. */
+export async function movePins(root: string, statuses: PinStatus[]): Promise<string[]> {
+  const behind = statuses.filter(s => s.behind && s.latest)
+  if (!behind.length) return []
+  const changed: string[] = []
+  const to = new Map(behind.map(s => [`${s.repo}@${s.pinned}`, s]))
+  const samples = [...new Set(behind.flatMap(s => s.samples))].sort()
+  for (const d of samples) {
+    const rel = join('evals', 'projects', d, 'expect.json')
+    const moved = await rewriteJson(join(root, rel), exp => {
+      let any = false
+      for (const pin of exp.harness?.plugins ?? []) {
+        const s = to.get(`${pin.repo}@${pin.ref}`)
+        if (s) { pin.ref = s.latest; any = true }
+      }
+      return any
+    })
+    if (moved) changed.push(rel)
+  }
+  const companions = join('references', 'companions.json')
+  if (await rewriteJson(join(root, companions), json => {
+    let any = false
+    for (const c of json.companions ?? []) {
+      const s = behind.find(b => b.repo === c.repo && b.pinned === c.commit)
+      if (!s) continue
+      c.commit = s.latest
+      if (s.tag) c.tag = s.tag
+      any = true
+    }
+    return any
+  })) {
+    changed.push(companions)
+    const plugin = join('.claude-plugin', 'plugin.json')
+    await rewriteJson(join(root, plugin), json => {
+      const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(json.version ?? '')
+      if (!v) return false
+      json.version = `${v[1]}.${v[2]}.${Number(v[3]) + 1}`
+      return true
+    }) && changed.push(plugin)
+  }
+  return changed
+}
+
+/** What the pin-move PR is called and says: one branch per set of target releases, so a rerun never overwrites work pushed to it. */
+export function moveSummary(statuses: PinStatus[], changed: string[]) {
+  const moved = statuses.filter(s => s.behind && s.latest)
+  const to = (s: PinStatus) => s.tag ?? s.latest!.slice(0, 7)
+  const samples = [...new Set(moved.flatMap(s => s.samples))].sort()
+  const branch = `eval-pins/${moved.map(s => `${s.name}-${to(s)}`).join('_')}`.replace(/[^A-Za-z0-9._/-]/g, '-')
+  return {
+    branch,
+    title: `Move eval pins: ${moved.map(s => `${s.name} ${to(s)}`).join(', ')}`,
+    samples,
+    changed,
+    body: [
+      'The weekly pin check moved these pins to their newest upstream release:',
+      '',
+      ...moved.map(s => `- **${s.name}** (\`${s.repo}\`): \`${s.pinned.slice(0, 12)}\` → ${s.tag ? `${s.tag} ` : ''}\`${s.latest!.slice(0, 12)}\` (samples: ${s.samples.join(', ')})`),
+      '',
+      `Files: ${changed.map(f => `\`${f}\``).join(', ')}.`,
+      '',
+      '**Before this merges**, run the affected samples and push the receipt to this branch (the `run-evals` skill does this):',
+      '',
+      '```bash',
+      `git fetch origin && git switch ${branch}`,
+      `npm ci && npm run eval -- ${samples.join(' ')}`,
+      'git add evals/receipt.json && git commit -m "Record the eval receipt" && git push',
+      '```',
+      '',
+      'CI stays red until `evals/receipt.json` covers these files. A PR opened by the workflow does not start CI by itself; your receipt push does. If a sample fails, the new release changed something Forge relies on: fix Forge on this branch, or close the PR to keep the old pin.',
+    ].join('\n'),
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const at = argv.indexOf('--root')
   const root = resolve(at >= 0 ? argv[at + 1] : '.')
   const statuses = (await collectPins(root)).map(u => checkPin(u))
   console.log(report(statuses))
+  if (argv.includes('--move')) {
+    const changed = await movePins(root, statuses)
+    console.error(changed.length ? `moved pins in: ${changed.join(', ')}` : 'no pins to move')
+    const out = argv.indexOf('--move-summary')
+    if (out >= 0 && changed.length) await writeFile(resolve(argv[out + 1]), JSON.stringify(moveSummary(statuses, changed), null, 2) + '\n')
+  }
   if (statuses.some(s => s.behind)) return 1
   if (statuses.some(s => s.error)) return 2
   return 0
