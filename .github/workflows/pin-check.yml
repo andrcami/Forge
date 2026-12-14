@@ -50,7 +50,8 @@ jobs:
         if: steps.check.outputs.code == '1'
         run: |
           gh label create eval-pins --color BFD4F2 --description "An eval pin is behind upstream" --force
-          npx tsx src/pin-check.ts --move --move-summary "$RUNNER_TEMP/move.json" > /dev/null
+          # exits 1 because a pin is behind (that is why this step runs); 2 or more is a real failure
+          npx tsx src/pin-check.ts --move --move-summary "$RUNNER_TEMP/move.json" > /dev/null || [ $? -eq 1 ]
           [ -f "$RUNNER_TEMP/move.json" ] || { echo "Nothing to move."; exit 0; }
           branch=$(jq -r .branch "$RUNNER_TEMP/move.json")
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
