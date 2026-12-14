@@ -52,7 +52,8 @@ design phase runs.>
 
 ## Brand and feel
 
-<Only when a surface has UI. Existing brand assets (logo, colours, typefaces);
+<When no surface has UI, keep this heading and write "None: no surface has UI."
+Otherwise: existing brand assets (logo, colours, typefaces);
 three adjectives and one anti-adjective; products whose feel they like and
 dislike; what real imagery exists. Captured here, decided in DESIGN.md.>
 

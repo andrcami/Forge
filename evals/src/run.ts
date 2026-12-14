@@ -51,7 +51,10 @@ an automated test of the Forge plugin itself.
 - Install nothing globally. Keep every file inside this directory, temp files
   included.
 - Run one command per Bash call where you can: chained commands are more
-  likely to be refused by this run's permissions.`
+  likely to be refused by this run's permissions. A refused command does not
+  mean the shell is unavailable. Split it into single commands and run them
+  again. Never skip a step the skill requires, such as installing and proving
+  the harness, because one command was refused.`
 
 /** What build needs to scaffold and prove a harness for the stacks the samples choose. */
 const SCAFFOLD_TOOLS = [
