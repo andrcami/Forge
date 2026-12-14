@@ -2,7 +2,13 @@
 # newest release? Projects always use the version the user installed; only the
 # eval samples are pinned, so a run tests the same thing every time. This keeps
 # one open issue, labelled eval-pins, while a pin is behind, and closes it once
-# every pin is current. Moving a pin is a normal PR with an eval run.
+# every pin is current. It also opens a PR that moves the pins (one branch per
+# set of target releases, never force-pushed); that PR still needs the samples
+# run locally and the eval receipt pushed to it before it can merge.
+#
+# Opening the PR needs Settings > Actions > General > "Allow GitHub Actions to
+# create and approve pull requests". Without it the branch is still pushed and
+# the issue links to it.
 name: Pin check
 on:
   workflow_dispatch:
@@ -10,8 +16,9 @@ on:
     # Mondays, 06:41 UTC
     - cron: '41 6 * * 1'
 permissions:
-  contents: read
+  contents: write
   issues: write
+  pull-requests: write
 concurrency:
   group: pin-check
   cancel-in-progress: true
@@ -38,11 +45,52 @@ jobs:
           set -e
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-      - name: Open or update the issue
+      - name: Open a PR that moves the pins
+        id: move
         if: steps.check.outputs.code == '1'
         run: |
           gh label create eval-pins --color BFD4F2 --description "An eval pin is behind upstream" --force
-          { echo "The weekly pin check found skills the evals pin behind their newest release."; echo; cat report.md; } > body.md
+          npx tsx src/pin-check.ts --move --move-summary "$RUNNER_TEMP/move.json" > /dev/null
+          [ -f "$RUNNER_TEMP/move.json" ] || { echo "Nothing to move."; exit 0; }
+          branch=$(jq -r .branch "$RUNNER_TEMP/move.json")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          jq -r .body "$RUNNER_TEMP/move.json" > "$RUNNER_TEMP/pr.md"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch exists already; leaving it as it is."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            jq -r '.changed[]' "$RUNNER_TEMP/move.json" | xargs git add --
+            git commit -m "$(jq -r .title "$RUNNER_TEMP/move.json")"
+            git push origin "$branch"
+          fi
+          pr=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url')
+          if [ -z "$pr" ]; then
+            pr=$(gh pr create --base main --head "$branch" --title "$(jq -r .title "$RUNNER_TEMP/move.json")" \
+              --body-file "$RUNNER_TEMP/pr.md" --label eval-pins --assignee "${{ github.repository_owner }}") || {
+              echo "::warning::Could not open the PR (is 'Allow GitHub Actions to create and approve pull requests' on?). The branch $branch is pushed."
+              pr=""
+            }
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          # Older pin-move PRs are superseded by this one
+          for old in $(gh pr list --label eval-pins --state open --json number,headRefName --jq ".[] | select(.headRefName != \"$branch\") | .number"); do
+            gh pr close "$old" --comment "Superseded by ${pr:-the branch $branch}: upstream released again."
+          done
+      - name: Open or update the issue
+        if: steps.check.outputs.code == '1'
+        env:
+          BRANCH: ${{ steps.move.outputs.branch }}
+          PR: ${{ steps.move.outputs.pr }}
+        run: |
+          {
+            echo "The weekly pin check found skills the evals pin behind their newest release."
+            echo
+            if [ -n "$PR" ]; then echo "**Pin move:** $PR. Run its eval samples and push the receipt to it."; echo
+            elif [ -n "$BRANCH" ]; then echo "**Pin move:** branch \`$BRANCH\` (no PR could be opened; open one from it)."; echo; fi
+            cat report.md
+          } > body.md
           n=$(gh issue list --label eval-pins --state open --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue edit "$n" --body-file body.md; else gh issue create --title "$TITLE" --label eval-pins --body-file body.md; fi
       - name: Close the issue once every pin is current

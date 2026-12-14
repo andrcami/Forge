@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkPin, collectPins, newestTag, report, type LsRemote } from '../src/pin-check.js'
+import { checkPin, collectPins, movePins, moveSummary, newestTag, report, type LsRemote } from '../src/pin-check.js'
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40), T = 't'.repeat(40)
 
@@ -64,5 +64,52 @@ describe('report', () => {
     const base = { name: 'x', repo: 'o/x', track: 'tags' as const, pinned: A, latest: B, tag: 'v2.0.0', samples: ['s'] }
     expect(report([{ ...base, behind: true }])).toMatch(/To move a pin/)
     expect(report([{ ...base, latest: A, behind: false }])).not.toMatch(/To move a pin/)
+  })
+})
+
+describe('movePins', () => {
+  async function fixture() {
+    const root = await mkdtemp(join(tmpdir(), 'pin-move-'))
+    const put = async (rel: string, json: unknown) => {
+      await mkdir(join(root, rel, '..'), { recursive: true })
+      await writeFile(join(root, rel), JSON.stringify(json, null, 2) + '\n')
+    }
+    await put('evals/projects/one/expect.json', { harness: { plugins: [{ name: 'x', repo: 'o/x', ref: A, track: 'tags' }, { name: 'y', repo: 'o/y', ref: C, track: 'tags' }] } })
+    await put('evals/projects/two/expect.json', { harness: { plugins: [{ name: 'x', repo: 'o/x', ref: A, track: 'tags' }] } })
+    await put('references/companions.json', { companions: [{ name: 'x', repo: 'o/x', tag: 'v1.0.0', commit: A }, { name: 'y', repo: 'o/y', tag: 'v3.0.0', commit: C }] })
+    await put('.claude-plugin/plugin.json', { name: 'forge', version: '0.16.9' })
+    return root
+  }
+  const json = async (root: string, rel: string) => JSON.parse(await readFile(join(root, rel), 'utf8'))
+  const status = { name: 'x', repo: 'o/x', track: 'tags' as const, pinned: A, latest: B, tag: 'v2.0.0', samples: ['one', 'two'], behind: true }
+
+  it('moves a pin that is behind everywhere it is named, and bumps the patch version', async () => {
+    const root = await fixture()
+    const changed = await movePins(root, [status, { ...status, name: 'y', repo: 'o/y', pinned: C, latest: C, tag: 'v3.0.0', samples: ['one'], behind: false }])
+    expect(changed).toEqual(['evals/projects/one/expect.json', 'evals/projects/two/expect.json', 'references/companions.json', '.claude-plugin/plugin.json'])
+    expect((await json(root, 'evals/projects/one/expect.json')).harness.plugins.map((p: { ref: string }) => p.ref)).toEqual([B, C])
+    expect((await json(root, 'evals/projects/two/expect.json')).harness.plugins[0].ref).toBe(B)
+    expect((await json(root, 'references/companions.json')).companions).toMatchObject([{ tag: 'v2.0.0', commit: B }, { tag: 'v3.0.0', commit: C }])
+    expect((await json(root, '.claude-plugin/plugin.json')).version).toBe('0.16.10')
+  })
+
+  it('changes nothing when no pin is behind or upstream could not be read', async () => {
+    const root = await fixture()
+    expect(await movePins(root, [{ ...status, behind: false, latest: A }, { ...status, behind: false, latest: null, error: 'down' }])).toEqual([])
+    expect((await json(root, '.claude-plugin/plugin.json')).version).toBe('0.16.9')
+  })
+})
+
+describe('moveSummary', () => {
+  it('names one branch per set of target releases and tells how to finish the move', () => {
+    const s = { name: 'x', repo: 'o/x', track: 'tags' as const, pinned: A, latest: B, tag: 'v2.0.0', samples: ['two', 'one'], behind: true }
+    const b = { name: 'y', repo: 'o/y', track: 'branch' as const, pinned: C, latest: T, samples: ['one'], behind: true }
+    const m = moveSummary([s, b, { ...s, name: 'z', behind: false }], ['references/companions.json'])
+    expect(m.branch).toBe('eval-pins/x-v2.0.0_y-ttttttt')
+    expect(m.title).toBe('Move eval pins: x v2.0.0, y ttttttt')
+    expect(m.samples).toEqual(['one', 'two'])
+    expect(m.body).toMatch(/git switch eval-pins\/x-v2\.0\.0_y-ttttttt/)
+    expect(m.body).toMatch(/npm run eval -- one two/)
+    expect(m.body).not.toMatch(/\bz\b/)
   })
 })
