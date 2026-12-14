@@ -38,6 +38,30 @@ subscription it counts against your plan's usage limits instead, and with
 overages off, a run past the limit stops rather than charges. Run only the
 samples a change touches to keep that usage small.
 
+## Run the evals in Docker
+
+Use this on a host that cannot run the generated projects itself, such as
+Windows with Application Control, which blocks the unsigned native npm modules
+(Rollup, esbuild) that those projects install. Two containers do the work:
+
+- `eval`: Playwright's Ubuntu image with Node, git, the Docker CLI, and Claude
+  Code. It runs the evals on this checkout, mounted at `/forge`, so the receipt
+  lands in your working tree.
+- `dind`: a Docker daemon of its own, for samples whose tests start containers
+  (`stock-holds`). `eval` shares its network and `/tmp`, so a generated
+  project's ports and bind mounts work. Your host's Docker is not touched.
+
+```bash
+claude setup-token                                   # once; prints a long-lived token
+echo "CLAUDE_CODE_OAUTH_TOKEN=<token>" > evals/docker/.env   # gitignored
+docker compose -f evals/docker/compose.yml run --rm eval                       # every sample
+docker compose -f evals/docker/compose.yml run --rm eval npm run eval -- stock-holds
+docker compose -f evals/docker/compose.yml down -v   # removes the containers, volumes, and cached images
+```
+
+The receipt digest reads CRLF as LF, so a Windows checkout gives the same
+digest as CI.
+
 ## The samples
 
 | Sample | Class | UI | What it exercises |
