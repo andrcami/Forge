@@ -27,6 +27,13 @@ RUN apt-get update \
  && git config --system init.defaultBranch main \
  && git config --system safe.directory '*'
 
+# A stand-in browser for the generated projects' e2e runs. The eval permissions
+# can refuse a phase's own browser download (e.g. a VAR=x prefixed command), so
+# the runner launches this one instead (standInChromium in evals/src/run.ts).
+RUN PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers npx -y "playwright@${PLAYWRIGHT_VERSION}" install chromium \
+ && ln -s "$(find /opt/pw-browsers -type f -name chrome -path '*chrome-linux*' | head -n 1)" /opt/pw-browsers/chromium \
+ && /opt/pw-browsers/chromium --version
+
 ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
