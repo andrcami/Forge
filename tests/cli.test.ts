@@ -5,11 +5,14 @@ import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { simpleGit } from 'simple-git'
 import { main, filterLessons } from '../src/cli.js'
+// @ts-expect-error — a plain .mjs hook, no type declarations
+import { loadCompanions } from '../hooks/companion-check.mjs'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 
 let root: string, home: string, out: string[], err: string[]
+let lsRemote: (repo: string, flags: string[]) => string
 
-const io = () => ({ home, cwd: root, out: (s: string) => out.push(s), err: (s: string) => err.push(s) })
+const io = () => ({ home, cwd: root, out: (s: string) => out.push(s), err: (s: string) => err.push(s), lsRemote })
 const run = (...argv: string[]) => main(argv, io())
 
 function lesson(over: Partial<Lesson> = {}): Lesson {
@@ -35,6 +38,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'forge-cli-'))
   home = join(root, 'home')
   out = []; err = []
+  lsRemote = () => { throw new Error('tests do not reach the network') }
 })
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
@@ -292,16 +296,49 @@ describe('skills route lesson I/O through the CLI', () => {
 
 describe('forge companions', () => {
   it('shows each companion against the version Forge was tested with', async () => {
+    lsRemote = () => { throw new Error('offline') }
     await mkdir(join(home, '.claude/plugins'), { recursive: true })
     await writeFile(join(home, '.claude/plugins/installed_plugins.json'),
       JSON.stringify({ plugins: { 'superpowers@m': [{ version: '6.0.0' }] } }))
-    expect(await run('companions')).toBe(0)
+    expect(await run('companions', '--offline')).toBe(0)
     const text = out.join('\n')
     expect(text).toMatch(/superpowers\s+6\.0\.0\s+tested v7\.0\.2\s+BEHIND/)
     expect(text).toMatch(/archify\s+-\s+tested v3\.3\.5\s+not installed/)
     expect(text).toMatch(/update superpowers: \/plugin/)
     out = []
-    expect(await run('companions', '--json')).toBe(0)
+    expect(await run('companions', '--json', '--offline')).toBe(0)
     expect(JSON.parse(out.join('')).find((r: { name: string }) => r.name === 'superpowers').state).toBe('behind')
+  })
+
+  it('shows upstream\'s newest release, and says when Forge was not tested with it', async () => {
+    const pinned = Object.fromEntries(loadCompanions().map((c: { repo: string; tag: string; commit: string }) => [c.repo, c]))
+    const asked: string[] = []
+    lsRemote = (repo: string) => {
+      asked.push(repo)
+      const c = pinned[repo]
+      if (repo === 'obra/superpowers') return `${c.commit}\trefs/tags/${c.tag}\n${'a'.repeat(40)}\trefs/tags/v99.0.0\n`
+      if (repo === 'tt-a1i/archify') throw new Error('network down')
+      return `${c.commit}\trefs/tags/${c.tag}\n`
+    }
+    expect(await run('companions')).toBe(0)
+    const text = out.join('\n')
+    expect(asked.length).toBe(Object.keys(pinned).length)
+    expect(text).toMatch(/superpowers\s+-\s+tested v7\.0\.2\s+latest v99\.0\.0\s+not installed/)
+    expect(text).toMatch(/superpowers v99\.0\.0 is out; Forge is tested with v7\.0\.2/)
+    expect(text).toMatch(/taste-skill\s+-\s+tested v2\.5\.1\s+latest v2\.5\.1/)
+    expect(text).not.toMatch(/taste-skill v2\.5\.1 is out/)
+    expect(text).toMatch(/archify\s+-\s+tested v3\.3\.5\s+latest \?/)
+    expect(text).toMatch(/Could not read upstream for archify \(network down\)/)
+    out = []
+    expect(await run('companions', '--json')).toBe(0)
+    const rows = JSON.parse(out.join(''))
+    expect(rows.find((r: { name: string }) => r.name === 'superpowers')).toMatchObject({ latest: 'v99.0.0', latestTested: false })
+    expect(rows.find((r: { name: string }) => r.name === 'taste-skill')).toMatchObject({ latestTested: true })
+  })
+
+  it('--offline does not look upstream', async () => {
+    lsRemote = () => { throw new Error('should not be called') }
+    expect(await run('companions', '--offline')).toBe(0)
+    expect(out.join('\n')).not.toMatch(/latest|upstream/)
   })
 })

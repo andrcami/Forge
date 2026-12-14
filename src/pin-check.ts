@@ -36,7 +36,7 @@ export interface PinStatus {
 /** `git ls-remote [flags] <repo> [patterns]` output: one `<sha>\t<ref>` per line. */
 export type LsRemote = (repo: string, flags: string[], patterns?: string[]) => string
 
-const gitLsRemote: LsRemote = (repo, flags, patterns = []) =>
+export const gitLsRemote: LsRemote = (repo, flags, patterns = []) =>
   execFileSync('git', ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns], { encoding: 'utf8', timeout: 60_000 })
 
 /** Every pin the samples use, one entry per repo and commit, with the samples that use it. */

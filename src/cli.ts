@@ -19,7 +19,7 @@
  *   forge store init --local [--path <dir>] [--import <dir>] [--force]
  *   forge store init --project [--repo … --path …]   (this project's .forge.json; clones what it names)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
- *   forge companions [--json]
+ *   forge companions [--offline] [--json]
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -37,17 +37,47 @@ import { initStore } from './setup.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { companionStatus } from '../hooks/companion-check.mjs'
+import { gitLsRemote, newestTag, type LsRemote } from './pin-check.js'
 
-interface CompanionRow { name: string; tag: string; state: string; installed: string | null; update: string; where?: string }
+interface CompanionRow {
+  name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
+  /** upstream's newest release tag, when looked up */
+  latest?: string | null
+  /** whether that release is the one Forge was tested with; null when upstream could not be read */
+  latestTested?: boolean | null
+  latestError?: string
+}
 
 const STATE_TEXT: Record<string, string> = {
   current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
 }
 
-/** The companion table: what is installed, against what Forge was tested with. */
+/** Each companion's newest upstream release, and whether Forge was tested with it. Never throws. */
+function withLatest(rows: CompanionRow[], lsRemote: LsRemote): CompanionRow[] {
+  return rows.map(r => {
+    try {
+      const newest = newestTag(lsRemote(r.repo, ['--tags']))
+      if (!newest) return { ...r, latest: null, latestTested: null, latestError: 'no release tags upstream' }
+      return { ...r, latest: newest.tag, latestTested: newest.sha === r.commit }
+    } catch (e) {
+      return { ...r, latest: null, latestTested: null, latestError: (e as Error).message.split('\n')[0] }
+    }
+  })
+}
+
+/** The companion table: what is installed, against what Forge was tested with and upstream's newest release. */
 function describeCompanions(rows: CompanionRow[]): string[] {
-  const lines = rows.map(r => `${r.name.padEnd(26)} ${(r.installed ?? '-').padEnd(10)} tested ${r.tag.padEnd(9)} ${STATE_TEXT[r.state] ?? r.state}`)
+  const looked = rows.some(r => 'latestTested' in r)
+  const latest = (r: CompanionRow) => !looked ? ''
+    : r.latestTested === null ? ' latest ?        '
+    : ` latest ${(r.latest ?? '').padEnd(9)}`
+  const lines = rows.map(r => `${r.name.padEnd(26)} ${(r.installed ?? '-').padEnd(10)} tested ${r.tag.padEnd(9)}${latest(r)} ${STATE_TEXT[r.state] ?? r.state}`)
   for (const r of rows.filter(r => r.state === 'behind')) lines.push(`update ${r.name}: ${r.update}`)
+  const untested = rows.filter(r => r.latestTested === false)
+  for (const r of untested) lines.push(`${r.name} ${r.latest} is out; Forge is tested with ${r.tag}. Installing it is your call until Forge's pin moves.`)
+  if (untested.length) lines.push('Moving a pin: npm run pins:check prints the steps (needs an eval run).')
+  const unread = rows.filter(r => r.latestError)
+  if (unread.length) lines.push(`Could not read upstream for ${unread.map(r => `${r.name} (${r.latestError})`).join(', ')}.`)
   return lines
 }
 
@@ -56,6 +86,8 @@ export interface CliIO {
   cwd: string
   out: (s: string) => void
   err: (s: string) => void
+  /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
+  lsRemote?: LsRemote
 }
 
 class UsageError extends Error {}
@@ -81,7 +113,7 @@ const USAGE = `usage:
   forge store init --local [--path <dir>] [--import <dir>] [--force]
   forge store init --project [--repo <owner/name|git-url> --path <dir>] [--create] [--force]
   forge chat-style [caveman|normal] [--level lite|full] [--json]
-  forge companions [--json]
+  forge companions [--offline] [--json]
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -156,8 +188,10 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     }
 
     if (argv[0] === 'companions') {
-      const rows: CompanionRow[] = companionStatus({ home: io.home, cwd: io.cwd })
-      io.out(parseArgs(argv.slice(1)).bools.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
+      const flags = parseArgs(argv.slice(1)).bools
+      let rows: CompanionRow[] = companionStatus({ home: io.home, cwd: io.cwd })
+      if (!flags.has('--offline')) rows = withLatest(rows, io.lsRemote ?? gitLsRemote)
+      io.out(flags.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
       return 0
     }
 
