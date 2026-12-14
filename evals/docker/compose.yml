@@ -1,0 +1,61 @@
+# Runs Forge's evals in Linux containers. From the repo root:
+#
+#   docker compose -f evals/docker/compose.yml run --rm eval                 # every sample
+#   docker compose -f evals/docker/compose.yml run --rm eval npm run eval -- stock-holds
+#   docker compose -f evals/docker/compose.yml down -v                       # remove it all
+#
+# `eval` shares the network and /tmp of `dind`, a Docker daemon of its own, so
+# a generated project's containers publish ports on eval's localhost and its
+# bind mounts find the workspace at the same path. Nothing touches the host's
+# Docker. Everything here carries the label forge.project=forge-evals.
+name: forge-evals
+
+services:
+  dind:
+    image: docker:dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""   # plain TCP on 2375, reachable only inside this network namespace
+    volumes:
+      - work:/tmp
+      - dind-data:/var/lib/docker   # keeps pulled images between runs (Docker Hub rate limits)
+    labels:
+      forge.project: forge-evals
+
+  eval:
+    build: .
+    network_mode: service:dind
+    depends_on: [dind]
+    env_file: .env   # CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`
+    environment:
+      DOCKER_HOST: tcp://localhost:2375
+      FORGE_EVAL_CACHE: /cache/plugins
+    volumes:
+      # The phases run Claude sessions that accept edits, so the checkout is
+      # read-only: nothing in here can write the host's .git, hooks, or config.
+      # Only the receipt is writable, as a single file.
+      - ../..:/forge:ro
+      - ../receipt.json:/forge/evals/receipt.json
+      - node-modules:/forge/node_modules   # Linux modules, not the host's
+      - plugin-cache:/cache
+      - work:/tmp
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until docker info >/dev/null 2>&1; do sleep 1; done
+        npm ci --no-audit --no-fund >/dev/null && exec "$$@"
+      - --
+    command: [npm, run, eval]
+    labels:
+      forge.project: forge-evals
+
+volumes:
+  work:
+    labels: { forge.project: forge-evals }
+  dind-data:
+    labels: { forge.project: forge-evals }
+  node-modules:
+    labels: { forge.project: forge-evals }
+  plugin-cache:
+    labels: { forge.project: forge-evals }
