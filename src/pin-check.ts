@@ -118,7 +118,7 @@ export function report(statuses: PinStatus[]): string {
     ...rows,
   ]
   if (behind.length) {
-    lines.push('', 'To move a pin: set `ref` in each sample\'s `expect.json` to the upstream commit above, and its `commit` and `tag` in `references/companions.json` (what installed copies are checked against), run those samples (`npm run eval -- <samples>`), and commit the new `evals/receipt.json` in a PR. If a sample fails, the new version changed something Forge relies on: fix Forge or keep the old pin, and say which in the PR.')
+    lines.push('', 'To move a pin: set `ref` in each sample\'s `expect.json` to the upstream commit above, and its `commit` and `tag` in `references/companions.json` (what installed copies are checked against), run every sample (`npm run eval`: the move changes files the receipt covers, so earlier results no longer count), and commit the new `evals/receipt.json` in a PR. If a sample fails, the new version changed something Forge relies on: fix Forge or keep the old pin, and say which in the PR.')
   }
   lines.push('', 'Projects always use the version the user installed; only the evals are pinned.')
   return lines.join('\n')
@@ -193,13 +193,15 @@ export function moveSummary(statuses: PinStatus[], changed: string[]) {
       '',
       `Files: ${changed.map(f => `\`${f}\``).join(', ')}.`,
       '',
-      '**Before this merges**, run the affected samples and push the receipt to this branch (the `run-evals` skill does this):',
+      '**Before this merges**, run every sample and push the receipt to this branch (the `run-evals` skill does this). Moving a pin changes files the receipt covers, so the earlier results no longer count: running only the samples above leaves the others "not run against these files".',
       '',
       '```bash',
       `git fetch origin && git switch ${branch}`,
-      `npm ci && npm run eval -- ${samples.join(' ')}`,
+      'npm ci && npm run eval',
       'git add evals/receipt.json && git commit -m "Record the eval receipt" && git push',
       '```',
+      '',
+      `To check the new release first, run the samples that use it: \`npm run eval -- ${samples.join(' ')}\`. Then run all of them.`,
       '',
       'CI stays red until `evals/receipt.json` covers these files. A PR opened by the workflow does not start CI by itself; your receipt push does. If a sample fails, the new release changed something Forge relies on: fix Forge on this branch, or close the PR to keep the old pin.',
     ].join('\n'),

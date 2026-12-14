@@ -295,6 +295,11 @@ describe('skills route lesson I/O through the CLI', () => {
 })
 
 describe('forge companions', () => {
+  // tested tags come from companions.json, so moving a pin does not break these tests
+  const tested = (name: string): string => loadCompanions().find((c: { name: string }) => c.name === name).tag
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const sp = esc(tested('superpowers')), ar = esc(tested('archify')), ts = esc(tested('taste-skill'))
+
   it('shows each companion against the version Forge was tested with', async () => {
     lsRemote = () => { throw new Error('offline') }
     await mkdir(join(home, '.claude/plugins'), { recursive: true })
@@ -302,8 +307,8 @@ describe('forge companions', () => {
       JSON.stringify({ plugins: { 'superpowers@m': [{ version: '6.0.0' }] } }))
     expect(await run('companions', '--offline')).toBe(0)
     const text = out.join('\n')
-    expect(text).toMatch(/superpowers\s+6\.0\.0\s+tested v7\.0\.2\s+BEHIND/)
-    expect(text).toMatch(/archify\s+-\s+tested v3\.3\.5\s+not installed/)
+    expect(text).toMatch(new RegExp(`superpowers\\s+6\\.0\\.0\\s+tested ${sp}\\s+BEHIND`))
+    expect(text).toMatch(new RegExp(`archify\\s+-\\s+tested ${ar}\\s+not installed`))
     expect(text).toMatch(/update superpowers: \/plugin/)
     out = []
     expect(await run('companions', '--json', '--offline')).toBe(0)
@@ -323,11 +328,11 @@ describe('forge companions', () => {
     expect(await run('companions')).toBe(0)
     const text = out.join('\n')
     expect(asked.length).toBe(Object.keys(pinned).length)
-    expect(text).toMatch(/superpowers\s+-\s+tested v7\.0\.2\s+latest v99\.0\.0\s+not installed/)
-    expect(text).toMatch(/superpowers v99\.0\.0 is out; Forge is tested with v7\.0\.2/)
-    expect(text).toMatch(/taste-skill\s+-\s+tested v2\.5\.1\s+latest v2\.5\.1/)
-    expect(text).not.toMatch(/taste-skill v2\.5\.1 is out/)
-    expect(text).toMatch(/archify\s+-\s+tested v3\.3\.5\s+latest \?/)
+    expect(text).toMatch(new RegExp(`superpowers\\s+-\\s+tested ${sp}\\s+latest v99\\.0\\.0\\s+not installed`))
+    expect(text).toMatch(new RegExp(`superpowers v99\\.0\\.0 is out; Forge is tested with ${sp}`))
+    expect(text).toMatch(new RegExp(`taste-skill\\s+-\\s+tested ${ts}\\s+latest ${ts}`))
+    expect(text).not.toMatch(new RegExp(`taste-skill ${ts} is out`))
+    expect(text).toMatch(new RegExp(`archify\\s+-\\s+tested ${ar}\\s+latest \\?`))
     expect(text).toMatch(/Could not read upstream for archify \(network down\)/)
     out = []
     expect(await run('companions', '--json')).toBe(0)
