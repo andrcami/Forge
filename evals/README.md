@@ -35,11 +35,14 @@ tool. It approves two kinds and denies every other prompt:
 - Bash commands whose every part starts with an allowed program, such as
   `npm ci && npm test` or `VAR=x npx playwright install`, which a `Bash(npm:*)`
   rule does not match, while they stay in the workspace. Denied: `$`
-  expansions, subshells, loops, heredocs, redirects to files, paths outside the
-  workspace and the plugin directories, `cd` out of the workspace, assignments
-  to `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and the like, and docker options
-  that reach past the container (`--privileged`, host mounts, `--network host`).
-  `docker` has no allow rule, so every docker command goes through these checks.
+  expansions, subshells, loops, heredocs, redirects to files, a part that only
+  sets a variable, paths outside the workspace (read-only programs such as
+  `cat` and `ls` may also read the plugin directories), `cd` out of the
+  workspace, and assignments to `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and the
+  like. `docker` is not approved: tests start their containers through the
+  project's own commands. These checks are best effort, not a sandbox (`npm`,
+  `npx` and `node` run any code), so run the evals in the Docker setup below
+  when isolation matters.
 
 A phase that still ends with refused commands is resumed once
 (`transcript-<phase>-resume.json`). The runner lists the refusals and says the

@@ -52,7 +52,7 @@ an automated test of the Forge plugin itself.
 - Install nothing globally. Keep every file inside this directory, temp files
   included.
 - This run approves a Bash command when every part of it starts with an allowed
-  program (npm, npx, node, git, docker, ls, cat, forge, and the like), chains
+  program (npm, npx, node, git, ls, cat, forge, and the like), chains
   and VAR=value prefixes included, while it stays in this directory. It refuses
   \`$\` expansions, subshells, loops, redirects to files, and paths outside
   this directory. A refused command does not mean the shell is unavailable.
@@ -69,13 +69,8 @@ const SCAFFOLD_TOOLS = [
 
 /** Harvest reads and writes the library through the plugin's CLI, by name or by path. */
 const FORGE_PROGRAMS = ['forge', join(FORGE, 'bin', 'forge')]
-
-/**
- * Approved only by approve-prompts.mjs, never by an allow rule, so its checks see
- * every call: builds whose tests start containers prove them with docker, and an
- * allow rule would also pass `--privileged` or a host mount.
- */
-const CHECKED_PROGRAMS = ['docker']
+// docker stays out: a build's tests start their containers through the project's
+// own commands (npm test), and approving docker itself would pass host mounts
 
 const PHASE_PROMPT: Record<string, string> = {
   scope: '/forge:scope — run this phase for the project in this directory.',
@@ -149,7 +144,7 @@ async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<nu
   const { sessionId, refused } = refusedCommands(first.stdout)
   if (!sessionId || !refused.length) return first.code
   process.stdout.write(`(${refused.length} refused; resuming) `)
-  const again = await runClaude(cwd, `${phase}-resume`, ['-p', resumePrompt(refused, [...SCAFFOLD_TOOLS, ...CHECKED_PROGRAMS, 'forge']), '--resume', sessionId], opts)
+  const again = await runClaude(cwd, `${phase}-resume`, ['-p', resumePrompt(refused, [...SCAFFOLD_TOOLS, 'forge']), '--resume', sessionId], opts)
   return again.code
 }
 
@@ -165,7 +160,7 @@ function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts)
   if (opts.yolo) args.push('--permission-mode', 'bypassPermissions')
   else args.push('--permission-mode', 'acceptEdits',
     // -p has nobody to answer a permission prompt: see approve-prompts.mjs for the ones it answers
-    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS, ...CHECKED_PROGRAMS].join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
+    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
     '--permission-prompt-tool', `mcp__${APPROVER_SERVER}__approve`,
     '--allowedTools', ...[...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].map(c => `Bash(${c}:*)`))
   if (opts.model) args.push('--model', opts.model)

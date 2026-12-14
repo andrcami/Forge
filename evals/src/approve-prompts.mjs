@@ -22,13 +22,15 @@
  *   dropped) starts with one of the programs given, and the command stays in
  *   the workspace. Denied: anything this parser does not read (any `$`
  *   expansion outside single quotes, backticks, subshells, groups, heredocs,
- *   input redirects, output redirects to a file); a path argument that is a home
- *   path, or absolute or `..`-relative outside the workspace and the other roots;
- *   cd out of the workspace; assignments to variables that change what runs
- *   (PATH, NODE_OPTIONS, LD_*, GIT_*, ...); and docker options that reach past
- *   the container (--privileged, --pid, --device, --network host, ...).
- *   docker is approved only here, never by an allow rule, so these checks see
- *   every docker command.
+ *   input redirects, output redirects to a file); a part that only sets a
+ *   variable; a path that is a home path, or absolute or `..`-relative outside
+ *   the workspace (read-only programs may also read the other roots, the
+ *   plugin's own files); cd out of the workspace; and assignments to variables
+ *   that change what runs (PATH, NODE_OPTIONS, LD_*, GIT_*, ...).
+ *
+ *   These are best-effort checks on argv, not a sandbox: npm, npx and node run
+ *   any code they are given. They keep a run from wandering by accident; the
+ *   Docker eval setup (evals/docker) is what isolates one.
  *
  * Every other prompt is denied, as it is without this handler. The handler is only
  * consulted for what would otherwise prompt; deny rules and the allowlist still
@@ -116,21 +118,32 @@ export function simpleCommands(cmd) {
 /** Variables that change what a command loads or runs; an assignment to one is never approved. */
 const RISKY_VARS = /^(PATH|HOME|IFS|ENV|BASH_ENV|BASHOPTS|SHELLOPTS|PS4|PROMPT_COMMAND|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|LD_\w*|DYLD_\w*|GIT_\w*|npm_config_\w*|NPM_CONFIG_\w*)$/
 
-/** docker options that reach past the container: never approved. */
-const DOCKER_ESCAPES = /^--(privileged|pid|ipc|uts|userns|cgroupns|cap-add|device|security-opt|volumes-from)(=|$)/
-const HOST_NETWORK = /^--(network|net)=host$/
+/** Programs that only read: the only ones approved with paths in the other roots (the plugin's own files). */
+const READ_ONLY = new Set(['cat', 'ls', 'head', 'tail', 'grep', 'diff', 'wc', 'which', 'test', 'echo'])
 
 const under = (root, p) => { const rel = relative(root, p); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) }
 
 /**
+ * The places a word could name: the word itself, each piece after `=`, `,`, `:`
+ * or `@` (`--out=/x`, `a,/x`, `src:/x`), and the rest of an attached short
+ * option (`-I/x`).
+ */
+function candidates(word) {
+  const out = [word, ...word.split(/[=,:@]/).slice(1)]
+  if (/^-[A-Za-z]./.test(word)) out.push(word.slice(2))
+  return out.filter(Boolean)
+}
+
+/**
  * Whether a word names a place outside the roots: a home path, an absolute path
- * outside them, or a relative path whose `..` climbs out of the workspace.
+ * outside them, or a path whose `..` climbs out of them. A best-effort check on
+ * argv, not a sandbox: npm, npx and node run any code they are given, and the
+ * Docker eval setup is what isolates a run.
  */
 function outside(word, workspace, roots) {
-  const value = /^-[^=]*=/.test(word) ? word.slice(word.indexOf('=') + 1) : word
-  for (const piece of value.split(':')) { // docker -v src:dst, PATH-like lists
-    if (!piece) continue
-    if (piece.startsWith('~')) return true
+  // the shell expands ~ at the start of a word and after = or : (assignments, PATH-like lists)
+  if (/(^|[=:])~/.test(word)) return true
+  for (const piece of candidates(word)) {
     const abs = piece.startsWith('/') || /^[A-Za-z]:[\\/]/.test(piece)
     if (!abs && !/(^|[\\/])\.\.([\\/]|$)/.test(piece)) continue
     if (piece === '/dev/null') continue
@@ -144,28 +157,23 @@ function outside(word, workspace, roots) {
 export function refusal(command, { workspace, programs, roots = [] }) {
   const parts = simpleCommands(command)
   if (!parts?.length) return 'it uses shell syntax this handler does not read'
-  const allRoots = [workspace, ...roots].filter(Boolean).map(r => resolve(r))
+  const own = [resolve(workspace)]
+  const readable = [...own, ...roots.filter(Boolean).map(r => resolve(r))]
   for (const { words, assignments } of parts) {
     const [program, ...args] = words
-    if (!program) {
-      if (assignments.length) continue
-      return 'it is empty'
-    }
+    // `PATH=x; npm test` sets PATH for the commands after it
+    if (!program) return 'it sets a variable for the commands after it'
     if (!programs.has(program)) return `${program} is not an allowed program`
     for (const a of assignments) {
       const name = a.slice(0, a.indexOf('='))
       if (RISKY_VARS.test(name)) return `it sets ${name}`
-      if (outside(a.slice(a.indexOf('=') + 1), workspace, allRoots)) return `${name} points outside the workspace`
+      if (outside(a.slice(a.indexOf('=') + 1), workspace, own)) return `${name} points outside the workspace`
     }
     // relative paths below are read from the workspace, which is only sound while cd stays inside it
-    if (program === 'cd' && (!args[0] || !under(resolve(workspace), resolve(workspace, args[0]))))
+    if (program === 'cd' && (!args[0] || !under(own[0], resolve(workspace, args[0]))))
       return 'it changes to a directory outside the workspace'
-    const bad = args.find(w => outside(w, workspace, allRoots))
+    const bad = args.find(w => outside(w, workspace, READ_ONLY.has(program) ? readable : own))
     if (bad) return `${bad} is outside the workspace`
-    if (program === 'docker') {
-      const escape = args.find((w, i) => DOCKER_ESCAPES.test(w) || HOST_NETWORK.test(w) || (/^--(network|net)$/.test(w) && args[i + 1] === 'host'))
-      if (escape) return `docker ${escape} reaches past the container`
-    }
   }
   return null
 }

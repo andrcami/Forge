@@ -8,7 +8,7 @@ import { simpleCommands } from '../evals/src/approve-prompts.mjs'
 
 const SERVER = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'evals', 'src', 'approve-prompts.mjs')
 const WS = join(tmpdir(), 'forge-eval-approver-ws')
-const PROGRAMS = 'npm,npx,cat,ls,head,cd,echo,docker,/forge/bin/forge'
+const PROGRAMS = 'npm,npx,cat,ls,head,cd,echo,mkdir,/forge/bin/forge'
 const PLUGIN = join(tmpdir(), 'forge-eval-approver-plugin')
 
 /** Speaks MCP to the server: initialize, then one approve call per input. Returns each decision. */
@@ -55,8 +55,9 @@ describe('approve-prompts', () => {
       'cat docs/a.md docs/b.md; ls -a; ls x 2>/dev/null',
       'ls src | head -5',
       'cd app && npm run build > /dev/null 2>&1',
-      "docker info --format '{{.ServerVersion}}'",
-      'docker run -d --rm --label forge.project=x -p 55432:5432 postgres:16',
+      "npm view x --json --format '{{.Version}}'",
+      'npm install left-pad@~1.3.0 && npm test',
+      'mkdir -p src/app e2e && ls',
       'echo "a && b; rm -rf /"',
       "echo '$HOME is literal here'",
       '/forge/bin/forge lessons list --tag skill:qa',
@@ -103,14 +104,20 @@ describe('approve-prompts', () => {
       // writes through fd syntax
       'echo hi >&1x; ls',
       'echo hi >&file; ls',
-      // docker past the container
-      'docker run --privileged alpine && ls',
-      'docker run -v /:/host alpine; ls',
-      'docker run --volume=/etc:/x alpine; ls',
-      'docker run --pid=host alpine; ls',
-      'docker run --network host alpine; ls',
-      'docker run --network=host alpine; ls',
-      'docker run --device /dev/sda alpine; ls',
+      // a part that only sets a variable sets it for the parts after it
+      'PATH=.; npm test',
+      'X=1; npm test',
+      // paths hidden after =, comma, colon, @ or an attached short option
+      'npm test -I/etc; ls',
+      'ls --root=/etc; ls',
+      'npm install a,/etc/x; ls',
+      'npm install x@/etc/y; ls',
+      'ls a:/etc; ls',
+      'ls x=~/y; ls',
+      // the plugin's files are for reading only
+      `mkdir ${PLUGIN.replace(/\\/g, '/')}/x; ls`,
+      // docker is not an approved program
+      "docker info --format '{{.ServerVersion}}'; ls",
     ]
     const got = await decide(denied.map(bash))
     expect(got.map((d, i) => `${d.behavior} ${denied[i]}`)).toEqual(denied.map(c => `deny ${c}`))
