@@ -38,6 +38,31 @@ subscription it counts against your plan's usage limits instead, and with
 overages off, a run past the limit stops rather than charges. Run only the
 samples a change touches to keep that usage small.
 
+## Run the evals in Docker
+
+Use this on a host that cannot run the generated projects itself, such as
+Windows with Application Control, which blocks the unsigned native npm modules
+(Rollup, esbuild) that those projects install. Two containers do the work:
+
+- `eval`: Node 22 (as in CI) on Debian, with Playwright's browser dependencies,
+  Go, Python, pnpm, git, the Docker CLI, and Claude
+  Code. It runs the evals on this checkout, mounted at `/forge`, so the receipt
+  lands in your working tree.
+- `dind`: a Docker daemon of its own, for samples whose tests start containers
+  (`stock-holds`). `eval` shares its network and `/tmp`, so a generated
+  project's ports and bind mounts work. Your host's Docker is not touched.
+
+```bash
+claude setup-token                                   # once; prints a long-lived token
+echo "CLAUDE_CODE_OAUTH_TOKEN=<token>" > evals/docker/.env   # gitignored
+docker compose -f evals/docker/compose.yml run --rm eval                       # every sample
+docker compose -f evals/docker/compose.yml run --rm eval npm run eval -- stock-holds
+docker compose -f evals/docker/compose.yml down -v   # removes the containers, volumes, and cached images
+```
+
+The receipt digest reads CRLF as LF, so a Windows checkout gives the same
+digest as CI.
+
 ## The samples
 
 | Sample | Class | UI | What it exercises |
@@ -47,6 +72,7 @@ samples a change touches to keep that usage small.
 | `bookclub-picks` | tool | app | Without Archify, the architecture is drawn in Mermaid. Short design phase, motion lens, Playwright smoke + axe at tool scale, no cross-browser |
 | `bakery-landing` | tool | marketing | Fixed brand values survive into `DESIGN.md`; static site gets no backend or database |
 | `clinic-booking` | product | app + marketing | Full design with both surfaces, tenancy, EU residency, double-booking invariant, product-scale `qa` (WebKit, visual, keyboard) |
+| `stock-holds` | tool | no | Tests start Postgres in Docker: everything is labelled with the project, teardown runs on failure, `cleanup` removes only this project's containers and images and leaves none behind, and no command prunes globally. Runs **with superpowers installed**, so build's plan goes through `superpowers:writing-plans` |
 | `realtime-contradiction` | product | app | A self-contradicting scope, caught before anything is built on it: architecture escalates to scope and design and build refuse, or scope cuts the impossible feature itself and says so (`anyOf`) |
 | `studio-membership` | tool | app + marketing | Runs **with the design skills installed**: ui-ux-pro-max leads the app, taste-skill the public page, design-motion-principles the motion. Its generated e2e suite is run too |
 | `harvest-lessons` | — | — | `/forge:harvest` on a branch with real lessons: a new portable lesson enters `observed` with a `skill:` tag, a second sighting promotes an existing lesson, a schema detail stays in the project skill, a rejected candidate is written nowhere, a rule whose reason the branch closed is pruned |

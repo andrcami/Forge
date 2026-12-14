@@ -1,5 +1,5 @@
 ---
-name: <design-system>
+name: design-system
 description: "Visual and interaction standard for <project> — tokens, components, motion, and the review gate for UI work. Use for any change that renders something a user sees."
 ---
 

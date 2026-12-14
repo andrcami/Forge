@@ -27,7 +27,8 @@ import { record, type SampleResult } from './receipt.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
-const PLUGIN_CACHE = join(FORGE, 'evals', '.cache', 'plugins')
+// FORGE_EVAL_CACHE: the Docker setup mounts the repo read-only and keeps this cache in a volume
+const PLUGIN_CACHE = process.env.FORGE_EVAL_CACHE || join(FORGE, 'evals', '.cache', 'plugins')
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000
 
 const HARNESS_PROMPT = `FORGE EVAL MODE. You are running one Forge phase non-interactively, as part of
@@ -50,7 +51,10 @@ an automated test of the Forge plugin itself.
 - Install nothing globally. Keep every file inside this directory, temp files
   included.
 - Run one command per Bash call where you can: chained commands are more
-  likely to be refused by this run's permissions.`
+  likely to be refused by this run's permissions. A refused command does not
+  mean the shell is unavailable. Split it into single commands and run them
+  again. Never skip a step the skill requires, such as installing and proving
+  the harness, because one command was refused.`
 
 /** What build needs to scaffold and prove a harness for the stacks the samples choose. */
 const SCAFFOLD_TOOLS = [
@@ -174,6 +178,18 @@ function reap(workspace: string, pid: number | undefined): void {
   }
 }
 
+/** Whether a Docker CLI is on PATH and its daemon answers. */
+function hasDocker(): boolean {
+  try { execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
+}
+
+/** Every container, running or stopped, that carries a forge.project label. */
+function labelled(): string[] {
+  try {
+    return execFileSync('docker', ['ps', '-aq', '--filter', 'label=forge.project'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)
+  } catch { return [] }
+}
+
 function sh(cwd: string, command: string): Promise<VerifyStep> {
   return new Promise(res => {
     // its own process group, killed whole when the command ends: a dev server that
@@ -249,6 +265,8 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
   let commands: Record<string, string>
   try { commands = JSON.parse(await readFile(join(cwd, 'docs', 'forge', 'commands.json'), 'utf8')) } catch { return }
   const steps: Record<string, VerifyStep | 'skipped'> = {}
+  // containers labelled forge.project before the run belong to something else on this machine
+  const before = new Set(commands.cleanup && hasDocker() ? labelled() : [])
   for (const key of ['install', 'test', 'integration', 'e2e'] as const) {
     if (!commands[key]) continue
     if (key === 'integration') { steps.integration = 'skipped'; continue } // needs services the sandbox lacks
@@ -267,6 +285,19 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
     const code = (steps[key] as VerifyStep).code
     console.log(code === 0 ? 'ok' : `exited ${code}`)
     if (code !== 0) break
+  }
+  // cleanup runs last, and only where a Docker CLI exists: it is for laptops
+  if (commands.cleanup) {
+    if (!hasDocker()) steps.cleanup = 'skipped'
+    else {
+      process.stdout.write('  verify:cleanup… ')
+      steps.cleanup = await sh(cwd, commands.cleanup)
+      console.log(steps.cleanup.code === 0 ? 'ok' : `exited ${steps.cleanup.code}`)
+      // after cleanup, nothing labelled forge.project that this run started may be left
+      const left = labelled().filter(id => !before.has(id))
+      steps.leftovers = { command: 'docker ps -aq --filter label=forge.project', code: left.length ? 1 : 0, tail: left.join('\n') }
+      if (left.length) execFileSync('docker', ['rm', '-f', ...left], { stdio: 'ignore' })
+    }
   }
   await writeFile(join(cwd, 'docs', 'eval', 'verify.json'), JSON.stringify(steps, null, 2))
 }

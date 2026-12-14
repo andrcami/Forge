@@ -3,3 +3,4 @@ dist/
 *.log
 evals/.cache/
 plugin-evals/results/
+evals/docker/.env

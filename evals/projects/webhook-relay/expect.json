@@ -3,7 +3,7 @@
   "phases": ["scope", "architect", "design", "build"],
   "harness": {
     "plugins": [
-      { "name": "archify", "repo": "tt-a1i/archify", "ref": "208acba8d412335185b2056fedf54b3405df43fb", "skill": "archify", "track": "tags" }
+      { "name": "archify", "repo": "tt-a1i/archify", "ref": "9045d28304f325409b5170198633bb653fc203b9", "skill": "archify", "track": "tags" }
     ]
   },
   "expect": {

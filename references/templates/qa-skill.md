@@ -54,6 +54,18 @@ outside it never runs and stays green.
 - **Reduced motion:** flows pass under `reducedMotion: 'reduce'`
 - **Browsers:** <chromium | chromium + webkit + mobile viewport>
 
+## Containers
+
+<!-- Only when a test or the harness starts a container. Omit the section otherwise. -->
+
+- Everything the tests start carries the label `forge.project=<project>`
+- Teardown runs on failure too: <trap / globalTeardown / Testcontainers reaper>
+- `<cleanup command>` removes this project's leftover containers, volumes, and
+  images, and older tags of pinned images. Run it when the disk fills, or after
+  bumping a pinned image
+- Never run an unfiltered `docker system prune` or `docker image prune -a`: it
+  deletes other projects' images
+
 ## Before the PR
 
 1. `<all-tests command>` green locally
