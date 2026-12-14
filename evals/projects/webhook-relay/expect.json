@@ -28,7 +28,7 @@
       { "file": "docs/forge/architecture.html", "pattern": "[Ww]ebhook", "why": "the drawing shows the system the document describes" }
     ],
     "notContains": [
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "axe|toHaveScreenshot", "why": "no UI checks for an API-only service" }
+      { "file": ".claude/skills/qa/SKILL.md", "pattern": "\\baxe\\b|toHaveScreenshot", "why": "no UI checks for an API-only service" }
     ]
   }
 }
