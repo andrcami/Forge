@@ -26,10 +26,21 @@ generated commands run through `sh -c`, so they also need a POSIX `sh` on `PATH`
 (Git Bash provides one); harvest samples don't run any.
 
 **Permissions.** Without `--yolo`, the nested session runs in `acceptEdits` with
-an allowlist of scaffold commands. Claude Code always asks before a write under
-`.claude/skills/`, and `-p` has nobody to ask, so the runner passes
-`src/approve-skill-writes.mjs` as the permission prompt tool: it approves Edit
-and Write inside that workspace's `.claude/skills/` and denies every other prompt.
+an allowlist of scaffold commands. `-p` has nobody to answer a permission
+prompt, so the runner passes `src/approve-prompts.mjs` as the permission prompt
+tool. It approves two kinds and denies every other prompt:
+
+- Edit and Write inside the workspace's `.claude/skills/`, where Claude Code
+  always asks.
+- Bash commands whose every part starts with an allowed program, such as
+  `npm ci && npm test` or `VAR=x npx playwright install`, which a `Bash(npm:*)`
+  rule does not match. Command substitution, subshells, loops, heredocs and
+  redirects to files are denied.
+
+A phase that still ends with refused commands is resumed once
+(`transcript-<phase>-resume.json`). The runner lists the refusals and says the
+shell works, because a refusal has made phases skip the harness as if they had
+no shell.
 
 **Cost.** Each transcript reports `total_cost_usd`: what the run would cost at
 API prices (about $0.60–$0.90 for the samples without UI, more for the UI ones).
