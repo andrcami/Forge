@@ -34,7 +34,7 @@ An output of the architecture decision, not a fixed list.
 | `backend` | server-side code exists | — |
 | `database` | a persistent store was chosen | — |
 | `frontend` | UI is in scope | `ui-ux-pro-max` (stack guidelines), `design-motion-principles` |
-| `<design-system>` | UI is in scope | the visual lead(s) named in `DESIGN.md`, `design-motion-principles`, `frontend-design` |
+| `design-system` | UI is in scope | the visual lead(s) named in `DESIGN.md`, `design-motion-principles`, `frontend-design` |
 | `qa` | class is not `throwaway` | `superpowers:test-driven-development`, `qa-tests`, `engineering:testing-strategy`, `webapp-testing` |
 | `security` | class is not `throwaway`, and server-side code exists or the scope names accounts, payments, or personal data | `security-audit` (guidance mode per PR, full audit before a `product`'s first release), `/security-review` |
 | `devops` | deployed anywhere | — |
@@ -43,11 +43,11 @@ An output of the architecture decision, not a fixed list.
 | domain skills | architecture names bounded contexts | — |
 
 A Go API with no UI gets backend, database, qa, security, devops, gitflow, context-memory —
-and no frontend anything, and a `qa` skill with no e2e or UI/UX section. Generate the design-system skill even when thin: it owns
+and no frontend anything, and a `qa` skill with no e2e or UI/UX section. Generate the design-system skill even when thin, and name it exactly `design-system` (not after the design direction), so other skills and plans can name it: it owns
 tokens, component inventory, and the visual rules that drift without a file to
 hold them.
 
-`frontend` and `<design-system>` are separate files because they change for
+`frontend` and `design-system` are separate files because they change for
 different reasons: one when the stack or data flow changes, the other when the
 look does.
 
