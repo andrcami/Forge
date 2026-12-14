@@ -134,13 +134,17 @@ const claudeBin = () => (claudeBinCache ??= resolveClaudeBin(systemDeps))
 type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null }
 
 /**
- * Runs one phase. When it ends with commands refused, resumes the same session
- * once and says the shell works, so a phase that gave up after one refusal still
- * does the steps the skill requires. Exits with the last run's code.
+ * Runs one phase. When build ends with commands refused, resumes the same
+ * session once and says the shell works, so a build that gave up after one
+ * refusal still scaffolds and proves the harness. Only build: the other phases
+ * recover from refusals on their own (they read and write documents), and a
+ * resume there costs a turn and changes nothing. Exits with the last run's code.
  */
+const RESUMED_PHASES = new Set(['build'])
+
 async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<number> {
   const first = await runClaude(cwd, phase, ['-p', PHASE_PROMPT[phase]], opts)
-  if (opts.yolo) return first.code
+  if (opts.yolo || !RESUMED_PHASES.has(phase)) return first.code
   const { sessionId, refused } = refusedCommands(first.stdout)
   if (!sessionId || !refused.length) return first.code
   process.stdout.write(`(${refused.length} refused; resuming) `)

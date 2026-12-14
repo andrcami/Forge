@@ -44,10 +44,11 @@ tool. It approves two kinds and denies every other prompt:
   `npx` and `node` run any code), so run the evals in the Docker setup below
   when isolation matters.
 
-A phase that still ends with refused commands is resumed once
-(`transcript-<phase>-resume.json`). The runner lists the refusals and says the
-shell works, because a refusal has made phases skip the harness as if they had
-no shell.
+A build phase that still ends with refused commands is resumed once
+(`transcript-build-resume.json`). The runner lists the refusals and says the
+shell works, because a refusal has made builds skip the harness as if they had
+no shell. Other phases are not resumed: they recover on their own, and a resume
+there costs a turn and changes nothing.
 
 **Cost.** Each transcript reports `total_cost_usd`: what the run would cost at
 API prices (about $0.60–$0.90 for the samples without UI, more for the UI ones).
