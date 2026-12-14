@@ -3,7 +3,7 @@
  * The eval's permission prompt handler: a minimal MCP stdio server with one tool,
  * passed to the nested session as `--permission-prompt-tool`.
  *
- *   node approve-prompts.mjs <workspace> <program,program,...>
+ *   node approve-prompts.mjs <workspace> <program,program,...> '<JSON array of other readable roots>'
  *
  * In `-p` nobody answers a permission prompt, so without this every prompt is a
  * refusal. It answers two kinds, as a user running the phase would:
@@ -19,9 +19,16 @@
  *   phases conclude they had no shell at all. A command is allowed when every
  *   simple command in it (split on &&, ||, ;, |, & and newlines, with leading
  *   VAR=value assignments, comments and redirects to /dev/null or another fd
- *   dropped) starts with one of the programs given. Anything it cannot read that
- *   way is denied: command substitution, subshells, groups, heredocs, input
- *   redirects, and output redirects to a file.
+ *   dropped) starts with one of the programs given, and the command stays in
+ *   the workspace. Denied: anything this parser does not read (any `$`
+ *   expansion outside single quotes, backticks, subshells, groups, heredocs,
+ *   input redirects, output redirects to a file); a path argument that is a home
+ *   path, or absolute or `..`-relative outside the workspace and the other roots;
+ *   cd out of the workspace; assignments to variables that change what runs
+ *   (PATH, NODE_OPTIONS, LD_*, GIT_*, ...); and docker options that reach past
+ *   the container (--privileged, --pid, --device, --network host, ...).
+ *   docker is approved only here, never by an allow rule, so these checks see
+ *   every docker command.
  *
  * Every other prompt is denied, as it is without this handler. The handler is only
  * consulted for what would otherwise prompt; deny rules and the allowlist still
@@ -43,8 +50,10 @@ function insideSkills(workspace, filePath) {
 }
 
 /**
- * The simple commands in a shell command line, each as its words with leading
- * assignments dropped, or null when the line uses anything this does not read.
+ * The simple commands in a shell command line, each as its words and its leading
+ * VAR=value assignments, or null when the line uses anything this does not read:
+ * any `$` expansion outside single quotes, backticks, subshells, groups, heredocs,
+ * input redirects, and output redirects other than to /dev/null or an fd.
  */
 export function simpleCommands(cmd) {
   if (typeof cmd !== 'string') return null
@@ -53,8 +62,9 @@ export function simpleCommands(cmd) {
   const endWord = () => { if (inWord) words.push(word); word = ''; inWord = false }
   const endPart = () => {
     endWord()
-    while (words.length && ASSIGNMENT.test(words[0])) words.shift()
-    if (words.length) parts.push(words)
+    const assignments = []
+    while (words.length && ASSIGNMENT.test(words[0])) assignments.push(words.shift())
+    if (words.length || assignments.length) parts.push({ words, assignments })
     words = []
   }
   for (let i = 0; i < cmd.length; i++) {
@@ -62,7 +72,7 @@ export function simpleCommands(cmd) {
     if (quote === "'") { if (c === "'") quote = null; else word += c; continue }
     if (quote === '"') {
       if (c === '"') { quote = null; continue }
-      if (c === '`' || (c === '$' && next === '(')) return null
+      if (c === '`' || c === '$') return null
       if (c === '\\' && i + 1 < cmd.length) { word += cmd[++i]; continue }
       word += c; continue
     }
@@ -72,7 +82,7 @@ export function simpleCommands(cmd) {
       if (i + 1 < cmd.length) { word += cmd[++i]; inWord = true }
       continue
     }
-    if ('`(){}<'.includes(c) || (c === '$' && next === '(')) return null
+    if ('`(){}<$'.includes(c)) return null
     if (c === '#' && !inWord) { while (i + 1 < cmd.length && cmd[i + 1] !== '\n') i++; continue }
     if (c === ' ' || c === '\t') { endWord(); continue }
     if (c === '\n' || c === ';') { endPart(); continue }
@@ -85,7 +95,8 @@ export function simpleCommands(cmd) {
       if (cmd[i + 1] === '&') {
         let j = i + 2
         while (/\d/.test(cmd[j] ?? '')) j++
-        if (j === i + 2) return null
+        // `>&1` duplicates an fd; `>&1x` or `>&file` writes a file
+        if (j === i + 2 || (j < cmd.length && !' \t\n;&|'.includes(cmd[j]))) return null
         i = j - 1
         continue
       }
@@ -102,18 +113,75 @@ export function simpleCommands(cmd) {
   return parts
 }
 
-export function decide(workspace, programs, { tool_name: tool, input } = {}) {
+/** Variables that change what a command loads or runs; an assignment to one is never approved. */
+const RISKY_VARS = /^(PATH|HOME|IFS|ENV|BASH_ENV|BASHOPTS|SHELLOPTS|PS4|PROMPT_COMMAND|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|LD_\w*|DYLD_\w*|GIT_\w*|npm_config_\w*|NPM_CONFIG_\w*)$/
+
+/** docker options that reach past the container: never approved. */
+const DOCKER_ESCAPES = /^--(privileged|pid|ipc|uts|userns|cgroupns|cap-add|device|security-opt|volumes-from)(=|$)/
+const HOST_NETWORK = /^--(network|net)=host$/
+
+const under = (root, p) => { const rel = relative(root, p); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) }
+
+/**
+ * Whether a word names a place outside the roots: a home path, an absolute path
+ * outside them, or a relative path whose `..` climbs out of the workspace.
+ */
+function outside(word, workspace, roots) {
+  const value = /^-[^=]*=/.test(word) ? word.slice(word.indexOf('=') + 1) : word
+  for (const piece of value.split(':')) { // docker -v src:dst, PATH-like lists
+    if (!piece) continue
+    if (piece.startsWith('~')) return true
+    const abs = piece.startsWith('/') || /^[A-Za-z]:[\\/]/.test(piece)
+    if (!abs && !/(^|[\\/])\.\.([\\/]|$)/.test(piece)) continue
+    if (piece === '/dev/null') continue
+    const p = resolve(workspace, piece)
+    if (!roots.some(r => under(r, p))) return true
+  }
+  return false
+}
+
+/** Why a command is not approved, or null when every part of it is. */
+export function refusal(command, { workspace, programs, roots = [] }) {
+  const parts = simpleCommands(command)
+  if (!parts?.length) return 'it uses shell syntax this handler does not read'
+  const allRoots = [workspace, ...roots].filter(Boolean).map(r => resolve(r))
+  for (const { words, assignments } of parts) {
+    const [program, ...args] = words
+    if (!program) {
+      if (assignments.length) continue
+      return 'it is empty'
+    }
+    if (!programs.has(program)) return `${program} is not an allowed program`
+    for (const a of assignments) {
+      const name = a.slice(0, a.indexOf('='))
+      if (RISKY_VARS.test(name)) return `it sets ${name}`
+      if (outside(a.slice(a.indexOf('=') + 1), workspace, allRoots)) return `${name} points outside the workspace`
+    }
+    // relative paths below are read from the workspace, which is only sound while cd stays inside it
+    if (program === 'cd' && (!args[0] || !under(resolve(workspace), resolve(workspace, args[0]))))
+      return 'it changes to a directory outside the workspace'
+    const bad = args.find(w => outside(w, workspace, allRoots))
+    if (bad) return `${bad} is outside the workspace`
+    if (program === 'docker') {
+      const escape = args.find((w, i) => DOCKER_ESCAPES.test(w) || HOST_NETWORK.test(w) || (/^--(network|net)$/.test(w) && args[i + 1] === 'host'))
+      if (escape) return `docker ${escape} reaches past the container`
+    }
+  }
+  return null
+}
+
+export function decide(workspace, programs, { tool_name: tool, input } = {}, roots = []) {
   if (workspace && EDIT_TOOLS.has(tool) && insideSkills(workspace, input?.file_path))
     return { behavior: 'allow', updatedInput: input }
-  if (tool === 'Bash' && programs.size) {
-    const parts = simpleCommands(input?.command)
-    if (parts?.length && parts.every(words => programs.has(words[0])))
-      return { behavior: 'allow', updatedInput: input }
+  if (tool === 'Bash' && programs.size && workspace) {
+    const why = refusal(input?.command, { workspace, programs, roots })
+    if (!why) return { behavior: 'allow', updatedInput: input }
+    return { behavior: 'deny', message: `Forge eval: refused because ${why}. Commands are approved when every part starts with one of these programs, inside the workspace: ${[...programs].join(', ')}. The shell still works: run the step another way, or skip only what needs this command.` }
   }
   return { behavior: 'deny', message: `Forge eval: nobody can approve this ${tool ?? 'call'} here. Only writes inside the workspace's .claude/skills/, and Bash commands whose every part runs one of these programs, are approved: ${[...programs].join(', ')}. The shell still works: split the command into single commands that each start with one of them.` }
 }
 
-function serve(workspace, programs) {
+function serve(workspace, programs, roots) {
   const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
   createInterface({ input: process.stdin }).on('line', line => {
     let req
@@ -135,11 +203,11 @@ function serve(workspace, programs) {
       },
     }] } })
     if (method === 'tools/call' && params?.name === TOOL)
-      return send({ id, result: { content: [{ type: 'text', text: JSON.stringify(decide(workspace, programs, params.arguments)) }] } })
+      return send({ id, result: { content: [{ type: 'text', text: JSON.stringify(decide(workspace, programs, params.arguments, roots)) }] } })
     if (method === 'ping') return send({ id, result: {} })
     send({ id, error: { code: -32601, message: `unsupported: ${method}` } })
   })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  serve(process.argv[2], new Set((process.argv[3] ?? '').split(',').filter(Boolean)))
+  serve(process.argv[2], new Set((process.argv[3] ?? '').split(',').filter(Boolean)), JSON.parse(process.argv[4] ?? '[]'))

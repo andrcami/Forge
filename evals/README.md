@@ -34,8 +34,12 @@ tool. It approves two kinds and denies every other prompt:
   always asks.
 - Bash commands whose every part starts with an allowed program, such as
   `npm ci && npm test` or `VAR=x npx playwright install`, which a `Bash(npm:*)`
-  rule does not match. Command substitution, subshells, loops, heredocs and
-  redirects to files are denied.
+  rule does not match, while they stay in the workspace. Denied: `$`
+  expansions, subshells, loops, heredocs, redirects to files, paths outside the
+  workspace and the plugin directories, `cd` out of the workspace, assignments
+  to `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and the like, and docker options
+  that reach past the container (`--privileged`, host mounts, `--network host`).
+  `docker` has no allow rule, so every docker command goes through these checks.
 
 A phase that still ends with refused commands is resumed once
 (`transcript-<phase>-resume.json`). The runner lists the refusals and says the

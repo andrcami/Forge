@@ -53,23 +53,29 @@ an automated test of the Forge plugin itself.
   included.
 - This run approves a Bash command when every part of it starts with an allowed
   program (npm, npx, node, git, docker, ls, cat, forge, and the like), chains
-  and VAR=value prefixes included. It refuses \`$( )\`, subshells, loops, and
-  redirects to files. A refused command does not mean the shell is unavailable. Split it into single commands and run them
-  again. Never skip a step the skill requires, such as installing and proving
+  and VAR=value prefixes included, while it stays in this directory. It refuses
+  \`$\` expansions, subshells, loops, redirects to files, and paths outside
+  this directory. A refused command does not mean the shell is unavailable.
+  Write it another way and run it again. Never skip a step the skill requires, such as installing and proving
   the harness, because one command was refused.`
 
 /** What build needs to scaffold and prove a harness for the stacks the samples choose. */
 const SCAFFOLD_TOOLS = [
   'git', 'npm', 'npx', 'node', 'pnpm', 'python3', 'python', 'pip', 'uv', 'pytest',
   'go', 'cargo', 'mix', 'mkdir', 'ls', 'cat', 'touch', 'chmod',
-  // builds whose tests start containers prove them here; the Docker eval setup points it at a sidecar
-  'docker',
   // read-only commands a harvest chains with `forge`; a denied chain must not decide a run
   'cd', 'find', 'which', 'grep', 'head', 'tail', 'sed', 'diff', 'wc', 'echo', 'test',
 ]
 
 /** Harvest reads and writes the library through the plugin's CLI, by name or by path. */
 const FORGE_PROGRAMS = ['forge', join(FORGE, 'bin', 'forge')]
+
+/**
+ * Approved only by approve-prompts.mjs, never by an allow rule, so its checks see
+ * every call: builds whose tests start containers prove them with docker, and an
+ * allow rule would also pass `--privileged` or a host mount.
+ */
+const CHECKED_PROGRAMS = ['docker']
 
 const PHASE_PROMPT: Record<string, string> = {
   scope: '/forge:scope — run this phase for the project in this directory.',
@@ -143,7 +149,7 @@ async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<nu
   const { sessionId, refused } = refusedCommands(first.stdout)
   if (!sessionId || !refused.length) return first.code
   process.stdout.write(`(${refused.length} refused; resuming) `)
-  const again = await runClaude(cwd, `${phase}-resume`, ['-p', resumePrompt(refused, [...SCAFFOLD_TOOLS, 'forge']), '--resume', sessionId], opts)
+  const again = await runClaude(cwd, `${phase}-resume`, ['-p', resumePrompt(refused, [...SCAFFOLD_TOOLS, ...CHECKED_PROGRAMS, 'forge']), '--resume', sessionId], opts)
   return again.code
 }
 
@@ -159,7 +165,7 @@ function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts)
   if (opts.yolo) args.push('--permission-mode', 'bypassPermissions')
   else args.push('--permission-mode', 'acceptEdits',
     // -p has nobody to answer a permission prompt: see approve-prompts.mjs for the ones it answers
-    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].join(',')] } } }),
+    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS, ...CHECKED_PROGRAMS].join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
     '--permission-prompt-tool', `mcp__${APPROVER_SERVER}__approve`,
     '--allowedTools', ...[...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].map(c => `Bash(${c}:*)`))
   if (opts.model) args.push('--model', opts.model)

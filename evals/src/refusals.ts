@@ -23,5 +23,5 @@ export function resumePrompt(refused: string[], programs: string[]): string {
 
 ${shown.join('\n')}
 
-The shell works. A refusal is for that one command, not for Bash. If a step of the phase did not run, or ran only in part, because of a refusal, do it now: run each command it needs so that every part starts with an allowed program (${programs.join(', ')}), without \`$( )\`, subshells, or redirects to files. Then finish the phase as the skill describes and end with its summary. If nothing was left undone, say so in one line and stop.`
+The shell works. A refusal is for that one command, not for Bash. If a step of the phase did not run, or ran only in part, because of a refusal, do it now: run each command it needs so that every part starts with an allowed program (${programs.join(', ')}), inside the workspace, without \`$\` expansions, subshells, or redirects to files. Then finish the phase as the skill describes and end with its summary. If nothing was left undone, say so in one line and stop.`
 }

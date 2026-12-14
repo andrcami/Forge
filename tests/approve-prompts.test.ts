@@ -9,10 +9,11 @@ import { simpleCommands } from '../evals/src/approve-prompts.mjs'
 const SERVER = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'evals', 'src', 'approve-prompts.mjs')
 const WS = join(tmpdir(), 'forge-eval-approver-ws')
 const PROGRAMS = 'npm,npx,cat,ls,head,cd,echo,docker,/forge/bin/forge'
+const PLUGIN = join(tmpdir(), 'forge-eval-approver-plugin')
 
 /** Speaks MCP to the server: initialize, then one approve call per input. Returns each decision. */
 async function decide(inputs: { tool_name: string; input: Record<string, unknown> }[], programs = PROGRAMS): Promise<{ behavior: string }[]> {
-  const child = spawn(process.execPath, [SERVER, WS, programs], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(process.execPath, [SERVER, WS, programs, JSON.stringify([PLUGIN])], { stdio: ['pipe', 'pipe', 'inherit'] })
   const lines: string[] = []
   let buf = ''
   const done = new Promise<void>(res => child.stdout.on('data', d => {
@@ -47,16 +48,22 @@ describe('approve-prompts', () => {
   })
 
   it('allows a Bash command when every part of it runs an allowed program', async () => {
+    const inside = join(WS, 'docs', 'a.md').replace(/\\/g, '/')
     const allowed = [
       'npm ci && npm test',
-      'PLAYWRIGHT_BROWSERS_PATH=/tmp/x npx playwright install chromium',
+      'PLAYWRIGHT_BROWSERS_PATH=.pw-browsers npx playwright install chromium',
       'cat docs/a.md docs/b.md; ls -a; ls x 2>/dev/null',
       'ls src | head -5',
       'cd app && npm run build > /dev/null 2>&1',
       "docker info --format '{{.ServerVersion}}'",
+      'docker run -d --rm --label forge.project=x -p 55432:5432 postgres:16',
       'echo "a && b; rm -rf /"',
+      "echo '$HOME is literal here'",
       '/forge/bin/forge lessons list --tag skill:qa',
       'npm test # the unit layer',
+      `cat ${inside}`,
+      `ls ${PLUGIN.replace(/\\/g, '/')}/skills`,
+      'ls ./src/../tests',
     ]
     const got = await decide(allowed.map(bash))
     expect(got.map((d, i) => `${d.behavior} ${allowed[i]}`)).toEqual(allowed.map(c => `allow ${c}`))
@@ -77,6 +84,33 @@ describe('approve-prompts', () => {
       'bash -c "npm test"',
       'echo "unterminated',
       '',
+      // reaching outside the workspace
+      'cat /etc/passwd && ls',
+      'ls ~/.claude/skills; ls',
+      'cat ../../etc/passwd; ls',
+      'cd .. && ls',
+      'cd && ls',
+      'cd /etc && ls',
+      'npm test --prefix=/etc; ls',
+      // expansions and variables that change what runs
+      'cat $HOME/.ssh/id_rsa; ls',
+      'echo "${HOME}"; ls',
+      'NODE_OPTIONS=--require=./x.js npm test',
+      'PATH=. npm test',
+      'LD_PRELOAD=x.so npm test',
+      'GIT_SSH_COMMAND=x npm test',
+      'CACHE=/etc/x npm test',
+      // writes through fd syntax
+      'echo hi >&1x; ls',
+      'echo hi >&file; ls',
+      // docker past the container
+      'docker run --privileged alpine && ls',
+      'docker run -v /:/host alpine; ls',
+      'docker run --volume=/etc:/x alpine; ls',
+      'docker run --pid=host alpine; ls',
+      'docker run --network host alpine; ls',
+      'docker run --network=host alpine; ls',
+      'docker run --device /dev/sda alpine; ls',
     ]
     const got = await decide(denied.map(bash))
     expect(got.map((d, i) => `${d.behavior} ${denied[i]}`)).toEqual(denied.map(c => `deny ${c}`))
@@ -88,15 +122,18 @@ describe('approve-prompts', () => {
 })
 
 describe('simpleCommands', () => {
-  it('splits a chain into its commands, dropping assignments, redirects and comments', () => {
+  it('splits a chain into its commands, keeping assignments apart and dropping redirects and comments', () => {
     expect(simpleCommands('A=1 B="x y" npm ci && ls -a 2>&1 | head -3; echo "p;q" # done')).toEqual([
-      ['npm', 'ci'], ['ls', '-a'], ['head', '-3'], ['echo', 'p;q'],
+      { words: ['npm', 'ci'], assignments: ['A=1', 'B=x y'] },
+      { words: ['ls', '-a'], assignments: [] },
+      { words: ['head', '-3'], assignments: [] },
+      { words: ['echo', 'p;q'], assignments: [] },
     ])
-    expect(simpleCommands('npm test \\\n  --run')).toEqual([['npm', 'test', '--run']])
+    expect(simpleCommands('npm test \\\n  --run')).toEqual([{ words: ['npm', 'test', '--run'], assignments: [] }])
   })
 
   it('returns null for what it does not parse', () => {
-    for (const c of ['echo $(x)', 'echo `x`', '(x)', '{ x; }', 'cat < f', 'x > f', 'x <<EOF', "echo 'open"])
+    for (const c of ['echo $(x)', 'echo `x`', 'echo $HOME', 'echo "$x"', '(x)', '{ x; }', 'cat < f', 'x > f', 'x >&1f', 'x <<EOF', "echo 'open"])
       expect(simpleCommands(c), c).toBeNull()
   })
 })
