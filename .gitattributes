@@ -1,0 +1,5 @@
+# Shell scripts run under sh on every platform, including Git Bash on Windows
+# and Linux containers that mount a Windows checkout. A CRLF checkout breaks
+# them: `ROOT="…\r"` points nowhere. Keep them LF everywhere.
+*.sh      text eol=lf
+bin/forge text eol=lf

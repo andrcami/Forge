@@ -44,7 +44,8 @@ Use this on a host that cannot run the generated projects itself, such as
 Windows with Application Control, which blocks the unsigned native npm modules
 (Rollup, esbuild) that those projects install. Two containers do the work:
 
-- `eval`: Playwright's Ubuntu image with Node, git, the Docker CLI, and Claude
+- `eval`: Node 22 (as in CI) on Debian, with Playwright's browser dependencies,
+  Go, Python, pnpm, git, the Docker CLI, and Claude
   Code. It runs the evals on this checkout, mounted at `/forge`, so the receipt
   lands in your working tree.
 - `dind`: a Docker daemon of its own, for samples whose tests start containers
