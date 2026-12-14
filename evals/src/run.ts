@@ -27,7 +27,8 @@ import { record, type SampleResult } from './receipt.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
-const PLUGIN_CACHE = join(FORGE, 'evals', '.cache', 'plugins')
+// FORGE_EVAL_CACHE: the Docker setup mounts the repo read-only and keeps this cache in a volume
+const PLUGIN_CACHE = process.env.FORGE_EVAL_CACHE || join(FORGE, 'evals', '.cache', 'plugins')
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000
 
 const HARNESS_PROMPT = `FORGE EVAL MODE. You are running one Forge phase non-interactively, as part of

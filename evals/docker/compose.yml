@@ -29,9 +29,15 @@ services:
     env_file: .env   # CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`
     environment:
       DOCKER_HOST: tcp://localhost:2375
+      FORGE_EVAL_CACHE: /cache/plugins
     volumes:
-      - ../..:/forge
+      # The phases run Claude sessions that accept edits, so the checkout is
+      # read-only: nothing in here can write the host's .git, hooks, or config.
+      # Only the receipt is writable, as a single file.
+      - ../..:/forge:ro
+      - ../receipt.json:/forge/evals/receipt.json
       - node-modules:/forge/node_modules   # Linux modules, not the host's
+      - plugin-cache:/cache
       - work:/tmp
     entrypoint:
       - sh
@@ -50,4 +56,6 @@ volumes:
   dind-data:
     labels: { forge.project: forge-evals }
   node-modules:
+    labels: { forge.project: forge-evals }
+  plugin-cache:
     labels: { forge.project: forge-evals }
