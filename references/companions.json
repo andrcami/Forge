@@ -5,8 +5,8 @@
       "name": "superpowers",
       "repo": "obra/superpowers",
       "kind": "plugin",
-      "tag": "v7.0.2",
-      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "tag": "v7.1.0",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
       "update": "/plugin marketplace update, then /plugin update superpowers"
     },
     {

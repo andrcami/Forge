@@ -109,6 +109,8 @@ describe('moveSummary', () => {
     expect(m.title).toBe('Move eval pins: x v2.0.0, y ttttttt')
     expect(m.samples).toEqual(['one', 'two'])
     expect(m.body).toMatch(/git switch eval-pins\/x-v2\.0\.0_y-ttttttt/)
+    // a pin move changes the receipt's digest, so every sample must run again
+    expect(m.body).toMatch(/npm ci && npm run eval\n/)
     expect(m.body).toMatch(/npm run eval -- one two/)
     expect(m.body).not.toMatch(/\bz\b/)
   })

@@ -17,6 +17,9 @@ async function put(file: string, body: string) {
 const plugins = (rec: object) => put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify(rec))
 const skill = (dir: string, name: string, fm = '') => put(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: x\n${fm}---\n\nbody\n`)
 const state = (name: string) => companionStatus({ home, cwd }).find((c: { name: string }) => c.name === name)
+// the tested tag comes from companions.json, so moving a pin does not break these tests
+const tested = (name: string): string => loadCompanions().find((c: { name: string }) => c.name === name).tag
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'forge-companions-'))
@@ -40,9 +43,10 @@ describe('companion check', () => {
     await plugins({ version: 2, plugins: { 'superpowers@superpowers-marketplace': [{ scope: 'user', version: '6.1.0', installPath: '/x' }] } })
     expect(state('superpowers')).toMatchObject({ state: 'behind', installed: '6.1.0', where: 'superpowers@superpowers-marketplace' })
     const path = join(root, 'pp')
-    await put(join(path, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'superpowers', version: '7.0.2' }))
+    const version = tested('superpowers').replace(/^v/, '')
+    await put(join(path, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'superpowers', version }))
     await plugins({ version: 1, plugins: { 'superpowers@official': { version: 'unknown', installPath: path } } })
-    expect(state('superpowers')).toMatchObject({ state: 'current', installed: '7.0.2' })
+    expect(state('superpowers')).toMatchObject({ state: 'current', installed: version })
   })
 
   it('counts a plugin at the pinned commit as current whatever its version says', async () => {
@@ -65,7 +69,7 @@ describe('companion check', () => {
     await plugins({ plugins: { 'superpowers@m': [{ version: '6.0.0' }], 'ui-ux-pro-max@ui-ux-pro-max-skill': [{ version: '9.0.0' }] } })
     await skill(join(home, '.claude/skills'), 'design-motion-principles')
     const first = check({ home, cwd, env: {} })
-    expect(first.out).toMatch(/superpowers 6\.0\.0 \(tested: v7\.0\.2; update: /)
+    expect(first.out).toMatch(new RegExp(`superpowers 6\\.0\\.0 \\(tested: ${esc(tested('superpowers'))}; update: `))
     expect(first.out).not.toMatch(/ui-ux-pro-max|design-motion|archify/)
     expect(first.out).toMatch(/Do not run the updates yourself/)
     await put(join(home, '.claude/forge/companions-notified.json'), JSON.stringify(first.notified))
