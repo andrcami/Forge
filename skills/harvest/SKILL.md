@@ -50,6 +50,27 @@ Ambiguous defaults to **project**.
 Remove skill lines describing a state that has since closed. A stale line is
 worse than no line.
 
+## 5. Fold in the scorer findings
+
+Run `forge scores findings --unharvested`. For each finding, take each
+unmet point as a lesson
+candidate and put it through the same four questions. A point that is
+about this project (a missing flow) is a project lesson or a
+`status.md` gap; a point that is about how Forge's phase did its work
+(non-goals came out as disclaimers) is a portable candidate, tagged
+`skill:<phase>` and `source:scorer`. Search the library first: if the
+same point failed in another project, reuse that lesson's id so the
+write becomes its second sighting.
+A portable lesson from a point gets the id `scorer-<scorer slug>-<point
+slug>` (for example `scorer-scope-non-goals-are-decisions`), so the same
+point failing in another project lands on the same lesson.
+When done, run `forge scores done <stage>` for each stage handled, so
+the same points are not proposed again — including points the person
+declined.
+
+Use the id that `forge scores findings` prints under each unmet point
+(`lesson id:`). Do not compute it.
+
 ## How to write it
 
 Everything this pass writes or proposes follows Simplified Technical English:

@@ -98,9 +98,10 @@ A wrong guess costs one correction, so guess rather than asking cold.
 
 Write `docs/forge/scope.md` from `references/templates/scope.md`.
 
-Then present it and **ask for explicit approval**. On approval, write
-`docs/forge/state.json` with the class and surfaces (on a revision, change only
-these two fields and keep the rest):
+Once the user has confirmed the size class, write `docs/forge/state.json` with
+the class and surfaces. Do this before you grade the scope, because `forge score`
+needs the file. On a revision, change only `sizeClass` and `hasUI` and keep
+everything else (including `scores`):
 
 ```json
 {
@@ -112,9 +113,25 @@ these two fields and keep the rest):
 }
 ```
 
-Then run `forge approve scope`. It stamps the approval, closes an escalation
-that scope owns, and prints the next stage. If `forge gate scope` listed gates,
-ask each one first, and on a yes run `forge approve scope --gate <name>`.
+## Grade it
+
+Run `forge score scope`. Show the person what it printed — label,
+score, and the unmet points — with the approval question. If a grade
+did not pass, say so plainly and offer to revise first; do not argue
+with the judge or re-run it to get a better grade. If it printed that
+scoring is off or failed, say that in one line and ask for approval as
+usual.
+
+When the person revises the document, run `forge score scope` again before you
+ask again.
+
+## Approval
+
+Present the scope and **ask for explicit approval**. Approval is
+`forge approve scope` and nothing else: do not write `state.json` at approval.
+The command stamps the approval, closes an escalation that scope owns, and prints
+the next stage. If `forge gate scope` listed gates, ask each one first, and on a
+yes run `forge approve scope --gate <name>`.
 
 Do not stamp the approval until the user has actually approved. The gate is the
 approval, not the document.

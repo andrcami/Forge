@@ -97,6 +97,20 @@ Draw the module boundaries, so the user approves a picture as well as prose.
 The diagram shows the document and never adds a module or contract the document
 lacks. When the architecture changes, redraw it from the new document.
 
+### Grade it
+
+Run `forge score architecture`. Show the person what it printed — label,
+score, and the unmet points — with the approval question. If a grade
+did not pass, say so plainly and offer to revise first; do not argue
+with the judge or re-run it to get a better grade. If it printed that
+scoring is off or failed, say that in one line and ask for approval as
+usual.
+
+When the person revises the document, run `forge score architecture` again
+before you ask again.
+
+### Approve it
+
 Present it and **ask for explicit approval**. Ask each gate `forge gate
 architecture` listed, and on a yes run `forge approve architecture --gate
 <name>`. On approval, run `forge approve architecture`; never edit `approvals`

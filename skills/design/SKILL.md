@@ -112,6 +112,16 @@ The review gate names **what** must hold — breakpoints, themes, the
 accessibility floor, reduced motion. The build phase's `qa` skill turns it into
 Playwright checks; do not specify test code here.
 
+Run `forge score design`. Show the person what it printed — label,
+score, and the unmet points — with the approval question. If a grade
+did not pass, say so plainly and offer to revise first; do not argue
+with the judge or re-run it to get a better grade. If it printed that
+scoring is off or failed, say that in one line and ask for approval as
+usual.
+
+When the person revises the document, run `forge score design` again before you
+ask again.
+
 Present it and **ask for explicit approval**. Ask each gate `forge gate design`
 listed, and on a yes run `forge approve design --gate <name>`. On approval, run
 `forge approve design`.

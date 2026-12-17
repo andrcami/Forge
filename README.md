@@ -71,6 +71,24 @@ for it, and add human sign-off gates to any stage. It cannot remove what Forge
 requires. `/forge:stage <name>` runs a project stage. The format is in
 [`references/blueprint.md`](references/blueprint.md).
 
+### Scorers
+
+Before it asks for approval, Forge grades the scope, architecture, and design
+documents. An independent judge reads each document against a rubric and picks a
+label (for example `decisive`, `usable`, or `thin`). The grade appears with the
+approval question. It never blocks a phase: you decide.
+
+- `forge score <stage>` grades a stage. `forge scores` lists the latest grades.
+- A document approved below the pass mark is recorded as a finding.
+- The harvest skill turns each unmet rubric point into a lesson candidate. A
+  point that fails in two projects becomes a confirmed lesson.
+- A project adds its own scorers in `docs/forge/scorers/<slug>/scorer.md`.
+- `"scoring": false` in `.forge.json` or `~/.claude/forge/config.json` turns it
+  off. `"scoring": { "model": "opus" }` sets the judge model (default `sonnet`).
+
+The file format, the CLI, and the settings are in
+[`references/scorers.md`](references/scorers.md).
+
 ### Design skills
 
 The design phase and the generated `design-system` skill detect and wire these
