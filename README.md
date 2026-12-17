@@ -210,18 +210,19 @@ CI keeps it true: a pull request whose skills score differently fails until the
 table matches.
 
 <!-- skill-checks:start -->
-**8 of 8 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
+**9 of 9 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
 licence, Unicode smuggling, code risk, link integrity and quality, with a quality score of 70 or more.
 
 | Skill | Verdict | Quality / 100 | Findings (critical / high / medium / low) |
 |---|---|---|---|
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
-| `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 8 |
+| `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
 | `design` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
 | `scope` | ✅ pass | 86.5 (B) | 0 / 0 / 4 / 9 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
+| `stage` | ✅ pass | 84.8 (B) | 0 / 0 / 5 / 10 |
 | `store` | ✅ pass | 91.5 (A) | 0 / 0 / 5 / 6 |
 <!-- skill-checks:end -->
 
