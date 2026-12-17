@@ -1,6 +1,6 @@
 ---
 name: stage
-description: Run a stage that the project's own blueprint (docs/forge/blueprint.json) adds to Forge's phases, such as a threat model or a schema review, from the prompt the project wrote for it. Use when `forge flow next` or `forge gate` names `/forge:stage <name>`.
+description: Run a stage that the project's own blueprint (docs/forge/blueprint.json) adds to Forge's phases, such as a threat model or a schema review, from the prompt the project wrote for it. Use when `forge flow next` or `forge gate` names a `/forge:stage` command.
 ---
 
 # Project stage
