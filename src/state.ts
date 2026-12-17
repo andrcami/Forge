@@ -1,7 +1,9 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
+import { FORGE_BLUEPRINT, gateProblems, type Blueprint } from './blueprint.js'
 
-export type Phase = 'scope' | 'architecture' | 'design' | 'build'
+/** Forge's phases are scope, architecture, design and build; a project's blueprint may add more. */
+export type Phase = string
 export type SizeClass = 'throwaway' | 'tool' | 'product'
 
 export interface Escalation {
@@ -19,6 +21,10 @@ export interface ForgeState {
   hasUI?: boolean | null
   approvals: Partial<Record<Phase, string | null>>
   escalation: Escalation | null
+  /** Answers to a stage's human gates, set by `forge approve <stage> --gate <name>`. */
+  gates?: Record<Phase, Record<string, { approved: string; note?: string }>>
+  /** Set by build: how the plan runs. */
+  execution?: { parallel: boolean; maxAgents: number; decided?: string }
 }
 
 export class PhaseGateError extends Error {}
@@ -41,60 +47,14 @@ export async function writeState(projectDir: string, state: ForgeState): Promise
 }
 
 /**
- * The gate. Scope always runs. Architecture needs an approved scope. Design needs
- * an approved architecture and UI in scope. Build needs an approved architecture,
- * and an approved design when UI is in scope — except for a throwaway, which skips
- * both. An open escalation blocks everything — the project is parked on a
- * conflict, not waiting on progress.
+ * The gate, as the blueprint states it (references/blueprint.json, extended by
+ * the project's docs/forge/blueprint.json when one is passed). Scope always runs.
+ * Architecture needs an approved scope. Design needs an approved architecture and
+ * UI in scope. Build needs an approved architecture, and an approved design when
+ * UI is in scope — except for a throwaway, which skips both. An open escalation
+ * parks the project: only the phase that owns it may run, to resolve it.
  */
-export function assertPhaseAllowed(state: ForgeState | null, phase: Phase): void {
-  if (state?.escalation) {
-    throw new PhaseGateError(
-      `an escalation raised by the ${state.escalation.from} phase is open and owned by ` +
-      `the ${state.escalation.owner} phase:\n  conflict: ${state.escalation.conflict}\n` +
-      `  proposal: ${state.escalation.proposal}\n` +
-      `Resolve it before continuing.`,
-    )
-  }
-
-  if (phase === 'scope') return
-  if (!state) {
-    throw new PhaseGateError(`cannot run ${phase}: no scope has been captured — run /forge:scope first`)
-  }
-
-  if (phase === 'architecture' && !state.approvals.scope) {
-    throw new PhaseGateError('cannot run architecture: the scope is not approved yet')
-  }
-
-  if (phase === 'design') {
-    if (!state.approvals.scope) {
-      throw new PhaseGateError('cannot run design: the scope is not approved yet')
-    }
-    if (state.sizeClass === 'throwaway') {
-      throw new PhaseGateError('cannot run design: a throwaway skips the design phase — run /forge:build')
-    }
-    if (state.hasUI === false) {
-      throw new PhaseGateError('cannot run design: the scope puts no user-facing UI in scope')
-    }
-    if (!state.approvals.architecture) {
-      throw new PhaseGateError('cannot run design: the architecture is not approved yet')
-    }
-  }
-
-  if (phase === 'build') {
-    if (!state.approvals.scope) {
-      throw new PhaseGateError('cannot run build: the scope is not approved yet')
-    }
-    if (state.sizeClass !== 'throwaway' && !state.approvals.architecture) {
-      throw new PhaseGateError(
-        `cannot run build: the architecture is not approved yet ` +
-        `(a ${state.sizeClass} project does not skip the architecture phase)`,
-      )
-    }
-    if (state.sizeClass !== 'throwaway' && state.hasUI === true && !state.approvals.design) {
-      throw new PhaseGateError(
-        'cannot run build: the design is not approved yet (UI is in scope) — run /forge:design',
-      )
-    }
-  }
+export function assertPhaseAllowed(state: ForgeState | null, phase: Phase, bp: Blueprint = FORGE_BLUEPRINT): void {
+  const problems = gateProblems(bp, state, phase)
+  if (problems.length) throw new PhaseGateError(problems.join('\n'))
 }

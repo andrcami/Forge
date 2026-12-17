@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "stages": {
+    "threat-model": {
+      "prompt": { "file": "docs/forge/stages/threat-model.md" },
+      "outputs": ["docs/forge/threat-model.md"],
+      "requires": ["architecture"],
+      "skip": [{ "when": { "sizeClass": ["throwaway", "tool"] }, "reason": "only a product gets a threat model" }],
+      "gates": { "security-signoff": { "prompt": "Does the security owner accept the residual risks?" } }
+    },
+    "architecture": {
+      "gates": { "schema-signoff": { "prompt": "Does the data owner approve the schema?", "when": { "sizeClass": ["product"] } } }
+    },
+    "build": { "requires": ["threat-model"] }
+  }
+}

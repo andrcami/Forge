@@ -42,7 +42,7 @@ interface ContentExpect {
 export interface PhaseExpectation {
   description: string
   /** Phases the runner invokes, in order. A phase that should refuse is still listed. */
-  phases: Array<'scope' | 'architect' | 'design' | 'build'>
+  phases: Array<'scope' | 'architect' | 'design' | 'build' | `stage:${string}`>
   /** How the runner sets the sample up. Never shown to the phases. */
   harness?: {
     /** External plugins installed alongside Forge. */
@@ -53,10 +53,10 @@ export interface PhaseExpectation {
   expect: ContentExpect & {
     sizeClass: 'throwaway' | 'tool' | 'product'
     hasUI: boolean
-    /** Approvals that must be stamped. Any approval not listed must be absent. */
-    approvals: Array<'scope' | 'architecture' | 'design'>
+    /** Approvals that must be stamped. Any approval not listed must be absent. A `stage:<name>` phase adds <name>. */
+    approvals: string[]
     /** null: no escalation may be open. An object: one must be, owned by this phase. */
-    escalation: null | { owner: 'scope' | 'architecture' | 'design' }
+    escalation: null | { owner: string }
   }
   /**
    * Other acceptable outcomes. Each is laid over `expect` (its fields replace
@@ -133,6 +133,11 @@ export interface Finding {
 
 const PHASES = ['scope', 'architect', 'design', 'build']
 const APPROVALS = ['scope', 'architecture', 'design']
+/** A project stage from the sample's own docs/forge/blueprint.json, run with /forge:stage. */
+const STAGE_PHASE = /^stage:([a-z][a-z0-9-]*)$/
+/** The approvals a sample may expect: Forge's, and each project stage it runs. */
+const approvalsFor = (phases: string[] = []) =>
+  [...APPROVALS, ...phases.map(p => STAGE_PHASE.exec(p)?.[1]).filter((s): s is string => Boolean(s))]
 
 /** Validates an expect.json before a run spends anything on it. */
 /**
@@ -191,7 +196,7 @@ export function validateExpectation(e: unknown): string[] {
   if (typeof x.description !== 'string' || !x.description) errs.push('description missing')
   if (isHarvest(x)) return [...errs, ...validateHarvest(x)]
   if (!Array.isArray(x.phases) || x.phases.length === 0) errs.push('phases missing')
-  else if (x.phases.some(p => !PHASES.includes(p))) errs.push(`unknown phase in ${x.phases.join(',')}`)
+  else if (x.phases.some(p => !PHASES.includes(p) && !STAGE_PHASE.test(p))) errs.push(`unknown phase in ${x.phases.join(',')}`)
   else if (x.phases[0] !== 'scope') errs.push('phases must start with scope')
   for (const p of (x as PhaseExpectation).harness?.plugins ?? []) {
     if (!p.name || !/^[\w.-]+\/[\w.-]+$/.test(p.repo ?? '') || !/^[0-9a-f]{40}$/.test(p.ref ?? '')) {
@@ -217,8 +222,9 @@ export function validateExpectation(e: unknown): string[] {
   }
   if (!['throwaway', 'tool', 'product'].includes(ex.sizeClass)) errs.push('expect.sizeClass invalid')
   if (typeof ex.hasUI !== 'boolean') errs.push('expect.hasUI must be boolean')
-  if (!Array.isArray(ex.approvals) || ex.approvals.some(a => !APPROVALS.includes(a))) errs.push('expect.approvals invalid')
-  if (ex.escalation !== null && !APPROVALS.includes(ex.escalation?.owner as string)) errs.push('expect.escalation invalid')
+  const allowed = approvalsFor(x.phases)
+  if (!Array.isArray(ex.approvals) || ex.approvals.some(a => !allowed.includes(a))) errs.push('expect.approvals invalid')
+  if (ex.escalation !== null && !allowed.includes(ex.escalation?.owner as string)) errs.push('expect.escalation invalid')
   return [...errs, ...validateContent(ex)]
 }
 
@@ -352,7 +358,7 @@ async function checkPhases(dir: string, exp: PhaseExpectation, forgeRoot: string
   if (state.sizeClass !== ex.sizeClass) fail('state.sizeClass', `expected ${ex.sizeClass}, got ${state.sizeClass}`)
   if (state.hasUI !== ex.hasUI) fail('state.hasUI', `expected ${ex.hasUI}, got ${state.hasUI}`)
   const approvals = state.approvals ?? {}
-  for (const a of APPROVALS) {
+  for (const a of approvalsFor(exp.phases)) {
     const stamped = typeof approvals[a] === 'string' && !Number.isNaN(Date.parse(approvals[a]))
     if (ex.approvals.includes(a as any) && !stamped) fail('state.approvals', `${a} should be approved with an ISO timestamp`)
     if (!ex.approvals.includes(a as any) && approvals[a]) fail('state.approvals', `${a} should not be approved`)

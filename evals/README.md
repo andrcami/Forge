@@ -217,6 +217,7 @@ asking, and to approve unless `## Approvals` says otherwise.
 {
   "description": "one line: what this sample proves",
   "phases": ["scope", "architect", "design", "build"],   // run in order; a phase expected to refuse is still listed
+                                                         // "stage:<name>" runs /forge:stage <name>: a stage the seed's docs/forge/blueprint.json adds
   "harness": {                                           // optional; never shown to the phases
     "plugins": [{ "name": "taste-skill", "repo": "leonxlnx/taste-skill", "ref": "<40-char SHA>" }],
     "e2e": true                                          // also run the generated e2e command
@@ -224,7 +225,7 @@ asking, and to approve unless `## Approvals` says otherwise.
   "expect": {
     "sizeClass": "tool",
     "hasUI": true,
-    "approvals": ["scope", "architecture", "design"],      // exactly these are stamped
+    "approvals": ["scope", "architecture", "design"],      // exactly these are stamped (plus any stage:<name> the sample runs)
     "escalation": null,                                    // or { "owner": "scope" }
     "skills": { "present": ["qa"], "absent": ["database"] },
     "files":  { "present": ["DESIGN.md"], "absent": [] },

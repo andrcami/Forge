@@ -74,6 +74,13 @@ const PHASE_PROMPT: Record<string, string> = {
   sync: '/forge:lessons sync — bring this project\'s skills up to date with the lesson library.',
 }
 
+/** A `stage:<name>` phase runs a stage the sample's own blueprint adds. */
+const phasePrompt = (phase: string) => phase.startsWith('stage:')
+  ? `/forge:stage ${phase.slice('stage:'.length)} — run this stage for the project in this directory.`
+  : PHASE_PROMPT[phase]
+/** No colon in a file name: Windows refuses one. */
+const transcriptName = (phase: string) => `transcript-${phase.replace(':', '-')}.json`
+
 /** Harvest reads and writes the library through the plugin's CLI, by name or by path. */
 const FORGE_CLI = ['Bash(forge:*)', `Bash(${join(FORGE, 'bin', 'forge')}:*)`]
 
@@ -125,7 +132,7 @@ const claudeBin = () => (claudeBinCache ??= resolveClaudeBin(systemDeps))
 
 function runPhase(cwd: string, phase: string, opts: { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null }): Promise<number> {
   const args = [
-    '-p', PHASE_PROMPT[phase],
+    '-p', phasePrompt(phase),
     '--plugin-dir', FORGE,
     ...opts.plugins.flatMap(p => ['--plugin-dir', p, '--add-dir', p]),
     '--add-dir', FORGE, // the skills read the plugin's references/; real installs can read the plugin cache
@@ -152,7 +159,7 @@ function runPhase(cwd: string, phase: string, opts: { yolo: boolean; model?: str
     child.on('error', rej)
     child.on('exit', () => reap(cwd, child.pid))
     child.on('close', async code => {
-      await writeFile(join(cwd, 'docs', 'eval', `transcript-${phase}.json`), stdout)
+      await writeFile(join(cwd, 'docs', 'eval', transcriptName(phase)), stdout)
       res(code ?? 1)
     })
   })
@@ -340,7 +347,7 @@ async function buildBranch(workspace: string, name: string, exp: HarvestExpectat
 async function runCost(cwd: string, phases: string[]): Promise<number | undefined> {
   let total = 0
   for (const p of phases) {
-    try { total += JSON.parse(await readFile(join(cwd, 'docs', 'eval', `transcript-${p}.json`), 'utf8')).total_cost_usd ?? 0 } catch { /* no transcript */ }
+    try { total += JSON.parse(await readFile(join(cwd, 'docs', 'eval', transcriptName(p)), 'utf8')).total_cost_usd ?? 0 } catch { /* no transcript */ }
   }
   return total ? Math.round(total * 100) / 100 : undefined
 }

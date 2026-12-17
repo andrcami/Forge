@@ -1,0 +1,36 @@
+{
+  "$comment": "Forge's phase graph. The forge CLI reads it: forge flow, forge gate, forge approve. A project may extend it with docs/forge/blueprint.json (see references/blueprint.md).",
+  "version": 1,
+  "stages": {
+    "scope": {
+      "command": "/forge:scope",
+      "outputs": ["docs/forge/scope.md"],
+      "approval": true
+    },
+    "architecture": {
+      "command": "/forge:architect",
+      "outputs": ["docs/forge/architecture.md", "docs/context/decisions.md"],
+      "approval": true,
+      "requires": ["scope"],
+      "skip": [
+        { "when": { "sizeClass": ["throwaway"] }, "reason": "a throwaway skips the architecture phase — run /forge:build" }
+      ]
+    },
+    "design": {
+      "command": "/forge:design",
+      "outputs": ["DESIGN.md"],
+      "approval": true,
+      "requires": ["scope", "architecture"],
+      "skip": [
+        { "when": { "sizeClass": ["throwaway"] }, "reason": "a throwaway skips the design phase — run /forge:build" },
+        { "when": { "hasUI": false }, "reason": "the scope puts no user-facing UI in scope" }
+      ]
+    },
+    "build": {
+      "command": "/forge:build",
+      "outputs": [".claude/skills/", "CLAUDE.md", "docs/context/"],
+      "approval": false,
+      "requires": ["scope", "architecture", { "stage": "design", "when": { "hasUI": true } }]
+    }
+  }
+}
