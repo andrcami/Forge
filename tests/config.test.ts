@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { loadConfig, DEFAULT_CONFIG, resolveConfig, PROJECT_FILE } from '../src/config.js'
 
 let home: string
@@ -50,12 +50,13 @@ describe('loadConfig', () => {
   it('reads dashboard.projectRoots and expands ~', async () => {
     const dir = join(home, '.claude', 'forge')
     await mkdir(dir, { recursive: true })
+    const abs = resolve(tmpdir(), 'dev-Projects')
     await writeFile(join(dir, 'config.json'), JSON.stringify({
       store: { backend: 'local', path: '~/l' },
-      dashboard: { projectRoots: ['~/code', 'C:/dev-Projects'] },
+      dashboard: { projectRoots: ['~/code', abs] },
     }))
     const cfg = await loadConfig(home)
-    expect(cfg.dashboard?.projectRoots).toEqual([join(home, 'code'), 'C:/dev-Projects'])
+    expect(cfg.dashboard?.projectRoots).toEqual([join(home, 'code'), abs])
   })
 
   it('leaves dashboard undefined when absent', async () => {
@@ -79,6 +80,13 @@ describe('loadConfig', () => {
       dashboard: { projectRoots: ['~/code', 42] },
     }))
     await expect(loadConfig(home)).rejects.toThrow(/dashboard\.projectRoots/)
+    for (const bad of ['', '   ']) {
+      await writeFile(join(dir, 'config.json'), JSON.stringify({
+        store: { backend: 'local', path: '~/l' },
+        dashboard: { projectRoots: [bad] },
+      }))
+      await expect(loadConfig(home)).rejects.toThrow(/dashboard\.projectRoots/)
+    }
   })
 })
 

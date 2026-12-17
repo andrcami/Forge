@@ -38,7 +38,7 @@ export async function loadConfig(home: string = homedir()): Promise<ForgeConfig>
   const config: ForgeConfig = { store: { ...parsed.store, path: expand(parsed.store.path, home) } }
   if (parsed.dashboard !== undefined) {
     const roots = (parsed.dashboard as { projectRoots?: unknown } | null)?.projectRoots
-    if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string')) {
+    if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string' && r.trim() !== '')) {
       throw new Error(`dashboard.projectRoots in ${file} must be an array of strings`)
     }
     config.dashboard = { projectRoots: roots.map((r) => expand(r, home)) }
