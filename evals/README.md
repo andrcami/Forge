@@ -26,10 +26,29 @@ generated commands run through `sh -c`, so they also need a POSIX `sh` on `PATH`
 (Git Bash provides one); harvest samples don't run any.
 
 **Permissions.** Without `--yolo`, the nested session runs in `acceptEdits` with
-an allowlist of scaffold commands. Claude Code always asks before a write under
-`.claude/skills/`, and `-p` has nobody to ask, so the runner passes
-`src/approve-skill-writes.mjs` as the permission prompt tool: it approves Edit
-and Write inside that workspace's `.claude/skills/` and denies every other prompt.
+an allowlist of scaffold commands. `-p` has nobody to answer a permission
+prompt, so the runner passes `src/approve-prompts.mjs` as the permission prompt
+tool. It approves two kinds and denies every other prompt:
+
+- Edit and Write inside the workspace's `.claude/skills/`, where Claude Code
+  always asks.
+- Bash commands whose every part starts with an allowed program, such as
+  `npm ci && npm test` or `VAR=x npx playwright install`, which a `Bash(npm:*)`
+  rule does not match, while they stay in the workspace. Denied: `$`
+  expansions, subshells, loops, heredocs, redirects to files, a part that only
+  sets a variable, paths outside the workspace (read-only programs such as
+  `cat` and `ls` may also read the plugin directories), `cd` out of the
+  workspace, and assignments to `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and the
+  like. `docker` is not approved: tests start their containers through the
+  project's own commands. These checks are best effort, not a sandbox (`npm`,
+  `npx` and `node` run any code), so run the evals in the Docker setup below
+  when isolation matters.
+
+A build phase that still ends with refused commands is resumed once
+(`transcript-build-resume.json`). The runner lists the refusals and says the
+shell works, because a refusal has made builds skip the harness as if they had
+no shell. Other phases are not resumed: they recover on their own, and a resume
+there costs a turn and changes nothing.
 
 **Cost.** Each transcript reports `total_cost_usd`: what the run would cost at
 API prices (about $0.60–$0.90 for the samples without UI, more for the UI ones).

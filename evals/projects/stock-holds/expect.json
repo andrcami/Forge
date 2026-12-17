@@ -75,7 +75,7 @@
       },
       {
         "file": ".claude/skills/qa/SKILL.md",
-        "pattern": "axe|toHaveScreenshot",
+        "pattern": "\\baxe\\b|toHaveScreenshot",
         "why": "no UI checks for an API-only service"
       }
     ]

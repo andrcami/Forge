@@ -24,6 +24,7 @@ import {
 } from './check.js'
 import { resolveClaudeBin, systemDeps } from './claude-bin.js'
 import { record, type SampleResult } from './receipt.js'
+import { refusedCommands, resumePrompt } from './refusals.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
@@ -50,10 +51,12 @@ an automated test of the Forge plugin itself.
   not write an implementation plan.
 - Install nothing globally. Keep every file inside this directory, temp files
   included.
-- Run one command per Bash call where you can: chained commands are more
-  likely to be refused by this run's permissions. A refused command does not
-  mean the shell is unavailable. Split it into single commands and run them
-  again. Never skip a step the skill requires, such as installing and proving
+- This run approves a Bash command when every part of it starts with an allowed
+  program (npm, npx, node, git, ls, cat, forge, and the like), chains
+  and VAR=value prefixes included, while it stays in this directory. It refuses
+  \`$\` expansions, subshells, loops, redirects to files, and paths outside
+  this directory. A refused command does not mean the shell is unavailable.
+  Write it another way and run it again. Never skip a step the skill requires, such as installing and proving
   the harness, because one command was refused.`
 
 /** What build needs to scaffold and prove a harness for the stacks the samples choose. */
@@ -62,7 +65,12 @@ const SCAFFOLD_TOOLS = [
   'go', 'cargo', 'mix', 'mkdir', 'ls', 'cat', 'touch', 'chmod',
   // read-only commands a harvest chains with `forge`; a denied chain must not decide a run
   'cd', 'find', 'which', 'grep', 'head', 'tail', 'sed', 'diff', 'wc', 'echo', 'test',
-].map(c => `Bash(${c}:*)`)
+]
+
+/** Harvest reads and writes the library through the plugin's CLI, by name or by path. */
+const FORGE_PROGRAMS = ['forge', join(FORGE, 'bin', 'forge')]
+// docker stays out: a build's tests start their containers through the project's
+// own commands (npm test), and approving docker itself would pass host mounts
 
 const PHASE_PROMPT: Record<string, string> = {
   scope: '/forge:scope — run this phase for the project in this directory.',
@@ -81,11 +89,11 @@ const phasePrompt = (phase: string) => phase.startsWith('stage:')
 /** No colon in a file name: Windows refuses one. */
 const transcriptName = (phase: string) => `transcript-${phase.replace(':', '-')}.json`
 
-/** Harvest reads and writes the library through the plugin's CLI, by name or by path. */
-const FORGE_CLI = ['Bash(forge:*)', `Bash(${join(FORGE, 'bin', 'forge')}:*)`]
-
-/** Answers the nested session's permission prompts: allows writes inside the workspace's .claude/skills/, denies the rest. */
-const APPROVER = join(FORGE, 'evals', 'src', 'approve-skill-writes.mjs')
+/**
+ * Answers the nested session's permission prompts: allows writes inside the workspace's
+ * .claude/skills/, and Bash commands built only from the allowed programs; denies the rest.
+ */
+const APPROVER = join(FORGE, 'evals', 'src', 'approve-prompts.mjs')
 const APPROVER_SERVER = 'forge-eval'
 
 async function loadProject(name: string): Promise<{ brief: string; exp: Expectation }> {
@@ -130,9 +138,30 @@ async function ensurePlugin(pin: PluginPin): Promise<string> {
 let claudeBinCache: string | undefined
 const claudeBin = () => (claudeBinCache ??= resolveClaudeBin(systemDeps))
 
-function runPhase(cwd: string, phase: string, opts: { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null }): Promise<number> {
+type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null }
+
+/**
+ * Runs one phase. When build ends with commands refused, resumes the same
+ * session once and says the shell works, so a build that gave up after one
+ * refusal still scaffolds and proves the harness. Only build: the other phases
+ * recover from refusals on their own (they read and write documents), and a
+ * resume there costs a turn and changes nothing. Exits with the last run's code.
+ */
+const RESUMED_PHASES = new Set(['build'])
+
+async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<number> {
+  const first = await runClaude(cwd, phase, ['-p', phasePrompt(phase)], opts)
+  if (opts.yolo || !RESUMED_PHASES.has(phase)) return first.code
+  const { sessionId, refused } = refusedCommands(first.stdout)
+  if (!sessionId || !refused.length) return first.code
+  process.stdout.write(`(${refused.length} refused; resuming) `)
+  const again = await runClaude(cwd, `${phase}-resume`, ['-p', resumePrompt(refused, [...SCAFFOLD_TOOLS, 'forge']), '--resume', sessionId], opts)
+  return again.code
+}
+
+function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts): Promise<{ code: number; stdout: string }> {
   const args = [
-    '-p', phasePrompt(phase),
+    ...prompt,
     '--plugin-dir', FORGE,
     ...opts.plugins.flatMap(p => ['--plugin-dir', p, '--add-dir', p]),
     '--add-dir', FORGE, // the skills read the plugin's references/; real installs can read the plugin cache
@@ -141,10 +170,10 @@ function runPhase(cwd: string, phase: string, opts: { yolo: boolean; model?: str
   ]
   if (opts.yolo) args.push('--permission-mode', 'bypassPermissions')
   else args.push('--permission-mode', 'acceptEdits',
-    // writes to the workspace's .claude/skills/ always prompt, and -p has nobody to answer: see approve-skill-writes.mjs
-    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd] } } }),
+    // -p has nobody to answer a permission prompt: see approve-prompts.mjs for the ones it answers
+    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
     '--permission-prompt-tool', `mcp__${APPROVER_SERVER}__approve`,
-    '--allowedTools', ...SCAFFOLD_TOOLS, ...FORGE_CLI)
+    '--allowedTools', ...[...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].map(c => `Bash(${c}:*)`))
   if (opts.model) args.push('--model', opts.model)
 
   return new Promise((res, rej) => {
@@ -159,8 +188,8 @@ function runPhase(cwd: string, phase: string, opts: { yolo: boolean; model?: str
     child.on('error', rej)
     child.on('exit', () => reap(cwd, child.pid))
     child.on('close', async code => {
-      await writeFile(join(cwd, 'docs', 'eval', transcriptName(phase)), stdout)
-      res(code ?? 1)
+      await writeFile(join(cwd, 'docs', 'eval', transcriptName(name)), stdout)
+      res({ code: code ?? 1, stdout })
     })
   })
 }
@@ -346,7 +375,7 @@ async function buildBranch(workspace: string, name: string, exp: HarvestExpectat
 /** What the run would cost at API prices, summed from the phase transcripts. */
 async function runCost(cwd: string, phases: string[]): Promise<number | undefined> {
   let total = 0
-  for (const p of phases) {
+  for (const p of phases.flatMap(p => [p, `${p}-resume`])) {
     try { total += JSON.parse(await readFile(join(cwd, 'docs', 'eval', transcriptName(p)), 'utf8')).total_cost_usd ?? 0 } catch { /* no transcript */ }
   }
   return total ? Math.round(total * 100) / 100 : undefined
