@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { readState, type ForgeState } from './state.js'
 import { readProjectLessons } from './project-lessons.js'
@@ -14,15 +15,19 @@ export interface ProjectInfo {
   /**
    * ok: state file read. no-state: the folder exists but has no
    * docs/forge/state.json, so Forge's phases never ran or the file was lost.
-   * missing: the folder is gone. unreadable: the state file is not valid.
+   * no-forge: a git repo found by the scan with no state file and no project
+   * lessons. missing: the folder is gone. unreadable: the state file is not valid.
    */
-  status: 'ok' | 'no-state' | 'missing' | 'unreadable'
+  status: 'ok' | 'no-state' | 'no-forge' | 'missing' | 'unreadable'
   error?: string
   state: ForgeState | null
   diagrams: { name: string; file: string }[]
   graph: { html: string | null; report: string | null }
   source: ('registry' | 'scan')[]
 }
+
+/** How many folder levels below a project root the scan looks. */
+export const SCAN_DEPTH = 3
 
 /** Identity of a path: resolved, and case-folded on Windows. */
 const keyOf = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p))
@@ -104,12 +109,38 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
     info.error = (e as Error).message
   }
   if (info.status === 'ok' && info.state === null) {
-    info.status = 'no-state'
-    info.error = 'docs/forge/state.json not found'
+    if (source.includes('registry') || await hasProjectLessons(path)) {
+      info.status = 'no-state'
+      info.error = 'docs/forge/state.json not found'
+    } else {
+      info.status = 'no-forge'
+    }
   }
   info.diagrams = await diagramsOf(path)
   info.graph = await graphOf(path)
   return info
+}
+
+/**
+ * Walks a root to SCAN_DEPTH levels. A folder with a state file, project
+ * lessons or .git (a folder, or a file in a worktree) is a project, and the
+ * walk does not go inside it. Hidden folders and node_modules are skipped,
+ * and so are links, so a link loop cannot trap the walk.
+ */
+async function scan(dir: string, depth: number, add: (path: string) => void): Promise<void> {
+  let entries: Dirent[]
+  try { entries = await readdir(dir, { withFileTypes: true }) } catch { return }
+  for (const e of entries) {
+    if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue
+    const child = join(dir, e.name)
+    if (await exists(join(child, 'docs', 'forge', 'state.json')) ||
+        await exists(join(child, '.git')) ||
+        await hasProjectLessons(child)) {
+      add(child)
+      continue
+    }
+    if (depth < SCAN_DEPTH) await scan(child, depth + 1, add)
+  }
 }
 
 export async function listProjects(home: string, roots: string[]): Promise<ProjectInfo[]> {
@@ -121,15 +152,9 @@ export async function listProjects(home: string, roots: string[]): Promise<Proje
     else found.set(key, { path: resolve(path), source: new Set([source]) })
   }
   for (const p of await readRegistry(home)) add(p, 'registry')
-  for (const root of roots) {
-    let children: string[]
-    try { children = await readdir(root) } catch { continue }
-    for (const c of children) {
-      const dir = join(root, c)
-      if (await exists(join(dir, 'docs', 'forge', 'state.json')) || await hasProjectLessons(dir)) add(dir, 'scan')
-    }
-  }
+  for (const root of roots) await scan(root, 1, dir => add(dir, 'scan'))
   const infos = await Promise.all([...found.values()].map(({ path, source }) =>
     inspect(path, (['registry', 'scan'] as const).filter(s => source.has(s)))))
-  return infos.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
+  const plain = (p: ProjectInfo) => (p.status === 'no-forge' ? 1 : 0)
+  return infos.sort((a, b) => plain(a) - plain(b) || a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
 }

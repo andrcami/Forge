@@ -364,4 +364,31 @@ describe('forge projects', () => {
     expect(await run('projects', 'list', '--json')).toBe(0)
     expect(JSON.parse(out[0])).toEqual([])
   })
+
+  it('roots add, list and remove edit dashboard.projectRoots and keep the store', async () => {
+    const file = join(home, '.claude', 'forge', 'config.json')
+    await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+    await writeFile(file, JSON.stringify({ store: { backend: 'local', path: '~/lessons' }, extra: 1 }))
+    const dir = join(root, 'code')
+    expect(await run('projects', 'roots', 'add', dir)).toBe(0)
+    expect(await run('projects', 'roots', 'add', dir)).toBe(0)
+    let saved = JSON.parse(await readFile(file, 'utf8'))
+    expect(saved.dashboard.projectRoots).toEqual([dir])
+    expect(saved.store).toEqual({ backend: 'local', path: '~/lessons' })
+    expect(saved.extra).toBe(1)
+    out.length = 0
+    expect(await run('projects', 'roots', 'list')).toBe(0)
+    expect(out).toEqual([dir])
+    expect(await run('projects', 'roots', 'remove', dir)).toBe(0)
+    saved = JSON.parse(await readFile(file, 'utf8'))
+    expect(saved.dashboard.projectRoots).toEqual([])
+  })
+
+  it('roots add with no config file writes one the store can still load', async () => {
+    const dir = join(root, 'code')
+    expect(await run('projects', 'roots', 'add', dir)).toBe(0)
+    const saved = JSON.parse(await readFile(join(home, '.claude', 'forge', 'config.json'), 'utf8'))
+    expect(saved.store.backend).toBe('local')
+    expect(saved.dashboard.projectRoots).toEqual([dir])
+  })
 })

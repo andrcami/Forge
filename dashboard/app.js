@@ -42,7 +42,7 @@ const tags = list => h('span', null, (list || []).map(t => h('span', { class: 't
 const fileUrl = (projectId, rel) =>
   `/files/${encodeURIComponent(TOKEN)}/${projectId}/${rel.split('/').map(encodeURIComponent).join('/')}`
 
-const state = { overview: null, lessons: null, projects: null, selected: null, sub: 'diagrams', diagram: null }
+const state = { overview: null, lessons: null, projects: null, selected: null, sub: 'diagrams', diagram: null, showPlain: true }
 
 // ---------- tabs ----------
 const TABS = ['overview', 'lessons', 'projects']
@@ -365,11 +365,18 @@ function renderProjects() {
   const root = clear($('tab-projects'))
   const o = state.overview
   if (o && o.projectsError) root.append(h('p', { class: 'warn', text: `Could not read projects: ${o.projectsError}` }))
-  const list = state.projects
-  if (!list.length) {
-    root.append(h('p', { class: 'muted', text: 'No projects found. Set dashboard.projectRoots in the Forge config, or run forge projects add in a project.' }))
+  const all = state.projects
+  if (!all.length) {
+    root.append(h('p', { class: 'muted', text: 'No projects found. Run forge projects roots add <folder> to choose where to look, or forge projects add in a project.' }))
     return
   }
+  const plain = all.filter(p => p.status === 'no-forge').length
+  if (plain) {
+    root.append(h('label', { class: 'muted' },
+      h('input', { type: 'checkbox', checked: state.showPlain, onchange: e => { state.showPlain = e.target.checked; renderProjects() } }),
+      ` Show git repos without Forge (${plain})`))
+  }
+  const list = state.showPlain ? all : all.filter(p => p.status !== 'no-forge')
   const body = h('tbody')
   for (const p of list) {
     const s = p.state
@@ -388,7 +395,11 @@ function renderProjects() {
     body))
   root.append(h('div', { id: 'detail' }))
   if (state.selected && list.some(p => p.id === state.selected)) renderDetail()
+  else state.selected = null
 }
+
+const NO_FORGE = 'Forge is not used in this git repo: it has no docs/forge/state.json and no project lessons. ' +
+  'Its graph and diagrams still show here if it has them.'
 
 const NO_STATE = 'Forge is not set up in this project: it has lessons in .claude/skills but no docs/forge/state.json, ' +
   'so its phase and approvals are unknown. Its lessons, graph and diagrams still show here.'
@@ -397,6 +408,7 @@ function statusCell(p) {
   if (p.status === 'no-state') {
     return h('td', null, h('span', { class: 'warn', title: NO_STATE, text: 'Forge not set up' }))
   }
+  if (p.status === 'no-forge') return h('td', null, h('span', { class: 'tag', title: NO_FORGE, text: 'no Forge' }))
   return h('td', { class: p.status === 'ok' ? '' : 'bad', text: p.error ? `${p.status}: ${p.error}` : p.status })
 }
 
@@ -415,9 +427,10 @@ function renderDetail() {
   box.append(h('h2', { text: p.name }), h('div', { class: 'subtabs' }, SUBS.map(([key, label]) =>
     h('button', { 'aria-selected': String(state.sub === key), text: label, onclick: () => { state.sub = key; renderDetail() } }))))
   if (p.status === 'no-state') box.append(h('p', { class: 'warn', text: NO_STATE }))
+  if (p.status === 'no-forge') box.append(h('p', { class: 'muted', text: NO_FORGE }))
   const pane = h('div')
   box.append(pane)
-  if (p.status !== 'ok' && p.status !== 'no-state' && !p.diagrams.length && !p.graph.html && !p.graph.report) {
+  if ((p.status === 'missing' || p.status === 'unreadable') && !p.diagrams.length && !p.graph.html && !p.graph.report) {
     pane.append(h('p', { class: 'muted', text: p.error || p.status }))
     return
   }

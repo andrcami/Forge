@@ -21,6 +21,9 @@
  *   forge projects add [dir]   (default: this project's git root; lets `forge dashboard` find it)
  *   forge projects remove <dir>
  *   forge projects list [--json]
+  forge projects roots add|remove <dir>
+  forge projects roots list
+ *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
  *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
@@ -34,7 +37,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { simpleGit } from 'simple-git'
-import { loadConfig, resolveConfig, PROJECT_FILE } from './config.js'
+import { addProjectRoot, loadConfig, removeProjectRoot, resolveConfig, PROJECT_FILE } from './config.js'
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
@@ -249,6 +252,21 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     // the project registry needs no library
     if (group === 'projects') {
+      if (cmd === 'roots') {
+        const [sub, target] = args.positional
+        if (sub === 'list') {
+          const roots = (await loadConfig(io.home)).dashboard?.projectRoots ?? []
+          if (!roots.length) io.out('no project roots — run: forge projects roots add <dir>')
+          for (const r of roots) io.out(r)
+          return 0
+        }
+        if (sub !== 'add' && sub !== 'remove') throw new UsageError('use: forge projects roots add|remove <dir>, or roots list')
+        if (!target) throw new UsageError(`projects roots ${sub} needs a folder`)
+        const dir = expand(target)
+        if (sub === 'add') io.out((await addProjectRoot(io.home, dir)) ? `added ${dir}` : `already listed: ${dir}`)
+        else io.out((await removeProjectRoot(io.home, dir)) ? `removed ${dir}` : `not listed: ${dir}`)
+        return 0
+      }
       if (cmd === 'add') {
         const dir = args.positional[0] ? expand(args.positional[0]) : await projectRoot(io.cwd)
         io.out((await registerProject(io.home, dir)) ? `registered ${dir}` : `already registered: ${dir}`)

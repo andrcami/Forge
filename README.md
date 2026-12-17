@@ -198,17 +198,21 @@ The dashboard always uses the machine config, never a project's `.forge.json`.
 It reads the config once, when it starts: restart `forge dashboard` after
 changing it.
 It finds projects registered with `forge projects add` (the scope phase does this
-for you), and the direct children of any folder listed in
-`~/.claude/forge/config.json`:
+for you), and projects inside the folders listed in `~/.claude/forge/config.json`:
 
 ```json
 "dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
 ```
 
-A child folder shows when it has `docs/forge/state.json`, or project lessons
-under `.claude/skills`. A folder with lessons but no state file is marked
-"Forge not set up": its phase is unknown, but its lessons, graph and diagrams
-still show.
+`forge projects roots add <dir>`, `forge projects roots remove <dir>` and
+`forge projects roots list` edit that list for you.
+
+The search goes up to 3 folder levels below each root. A folder is a project
+when it has `docs/forge/state.json`, project lessons under `.claude/skills`, or
+`.git`; the search does not go inside a project, `node_modules` or hidden
+folders. A folder with lessons but no state file is marked "Forge not set up".
+A git repo with neither is marked "no Forge" and listed last; a checkbox hides
+those. Both still show their graph and diagrams.
 
 The server listens on 127.0.0.1 only and needs the random token in the URL it
 prints; project pages show in a sandboxed frame.

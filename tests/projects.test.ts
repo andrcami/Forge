@@ -95,6 +95,37 @@ describe('projects', () => {
     expect(p.status).toBe('no-state')
   })
 
+  it('lists a git repo without Forge as no-forge, after the Forge projects', async () => {
+    await mkdir(join(roots, 'aaa-plain', '.git'), { recursive: true })
+    await project('zzz-forge')
+    const list = await listProjects(home, [roots])
+    expect(list.map(p => [p.name, p.status])).toEqual([['zzz-forge', 'ok'], ['aaa-plain', 'no-forge']])
+  })
+
+  it('counts a .git file (a worktree) as a git repo', async () => {
+    await mkdir(join(roots, 'wt'), { recursive: true })
+    await writeFile(join(roots, 'wt', '.git'), 'gitdir: elsewhere\n')
+    const list = await listProjects(home, [roots])
+    expect(list.map(p => p.name)).toEqual(['wt'])
+  })
+
+  it('finds projects up to 3 levels below a root, not deeper', async () => {
+    await mkdir(join(roots, 'clients', 'acme', '.git'), { recursive: true })
+    await project('api', STATE, join(roots, 'work', 'team'))
+    await mkdir(join(roots, 'a', 'b', 'c', 'deep', '.git'), { recursive: true })
+    const list = await listProjects(home, [roots])
+    expect(list.map(p => p.name).sort()).toEqual(['acme', 'api'])
+  })
+
+  it('does not look inside a git repo, node_modules or hidden folders', async () => {
+    await mkdir(join(roots, 'outer', '.git'), { recursive: true })
+    await project('inner', STATE, join(roots, 'outer'))
+    await mkdir(join(roots, 'node_modules', 'pkg', '.git'), { recursive: true })
+    await mkdir(join(roots, '.cache', 'pkg', '.git'), { recursive: true })
+    const list = await listProjects(home, [roots])
+    expect(list.map(p => p.name)).toEqual(['outer'])
+  })
+
   it('lists diagrams only with an archify source', async () => {
     const dir = await project('a')
     const f = join(dir, 'docs', 'forge')
