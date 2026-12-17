@@ -26,6 +26,11 @@
  *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
+ *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
+ *   forge flow next [--json]               (the stage to run next)
+ *   forge flow check                       (validate docs/forge/blueprint.json)
+ *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
+ *   forge approve <stage> [--gate <name>] [--note "<text>"]
  *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
@@ -48,6 +53,8 @@ import { companionRows, withLatest, type CompanionRow } from './companions.js'
 import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
+import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
+import { readState, writeState } from './state.js'
 
 const STATE_TEXT: Record<string, string> = {
   current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
@@ -80,6 +87,8 @@ export interface CliIO {
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
   untilStopped?: () => Promise<void>
+  /** for `forge approve`: the timestamp to stamp; defaults to now */
+  now?: () => string
 }
 
 /** Opens a URL in the default browser. The URL is ours (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. */
@@ -123,6 +132,11 @@ const USAGE = `usage:
   forge projects list [--json]
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
+  forge flow [--json | --mermaid]
+  forge flow next [--json]
+  forge flow check
+  forge gate <stage> [--json]
+  forge approve <stage> [--gate <name>] [--note "<text>"]
   forge dashboard [--port <n>] [--no-open]
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
@@ -132,7 +146,7 @@ similar hides retired lessons unless --status asks for them; --min defaults to 0
 interface Args { positional: string[]; flags: Map<string, string[]>; bools: Set<string> }
 
 function parseArgs(argv: string[]): Args {
-  const valued = new Set(['--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port'])
+  const valued = new Set(['--gate', '--note', '--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port'])
   const out: Args = { positional: [], flags: new Map(), bools: new Set() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -179,6 +193,95 @@ function summary(l: Lesson): string {
   return `${l.status.padEnd(9)} ${l.id}  [${l.tags.join(', ')}]\n    ${rule}${extra}`
 }
 
+const STATUS_TEXT: Record<StageView['status'], string> = {
+  approved: 'approved', skipped: 'skipped', ready: 'ready', waiting: 'waiting', parked: 'parked',
+}
+
+function describeStage(v: StageView, isNext: boolean): string[] {
+  const head = `${(isNext ? '→ ' : '  ')}${v.name.padEnd(16)} ${STATUS_TEXT[v.status].padEnd(9)} ${v.command}${v.origin === 'project' ? '  (project stage)' : ''}`
+  const lines = [head]
+  for (const w of v.why) lines.push(`      ${w.split('\n')[0]}`)
+  for (const g of v.gates) lines.push(`      gate ${g.name}: ${g.answered ? 'approved' : 'not yet answered'} — ${g.prompt}`)
+  return lines
+}
+
+/** forge flow / forge gate / forge approve: the blueprint, against this project's state. Needs no lesson library. */
+async function flowCommand(argv: string[], io: CliIO): Promise<number> {
+  const root = await projectRoot(io.cwd)
+  const bp: Blueprint = await loadBlueprint(root)
+  const state = await readState(root)
+  const [verb, ...rest] = argv
+  const args = parseArgs(rest)
+  const json = args.bools.has('--json')
+
+  if (verb === 'flow') {
+    const sub = args.positional[0]
+    if (sub === 'check') {
+      const own = Object.values(bp.stages).filter(s => s.origin === 'project').length
+      io.out(bp.extendedBy
+        ? `${PROJECT_BLUEPRINT} is valid: ${Object.keys(bp.stages).length} stages, ${own} of them the project's`
+        : `no ${PROJECT_BLUEPRINT} — this project uses Forge's blueprint as it is`)
+      return 0
+    }
+    if (sub === 'next') {
+      const n = next(bp, state)
+      if (json) io.out(JSON.stringify(n, null, 2))
+      else if (!n) io.out('every stage is approved or skipped — the flow is complete')
+      else io.out(`next: ${n.name} — ${n.command}${n.why.length && n.status !== 'ready' && !state?.escalation ? `\n  ${n.why.join('\n  ')}` : ''}` +
+        (state?.escalation ? `\n  (an escalation owned by ${n.name} is open; this run resolves it)` : ''))
+      return 0
+    }
+    if (sub) throw new UsageError(`unknown flow command: ${sub}`)
+    if (args.bools.has('--mermaid')) { io.out(mermaid(bp, state)); return 0 }
+    const views = view(bp, state)
+    if (json) { io.out(JSON.stringify({ blueprint: bp.extendedBy ?? 'forge', stages: views }, null, 2)); return 0 }
+    const n = next(bp, state)?.name
+    io.out([
+      `blueprint: Forge's${bp.extendedBy ? `, extended by ${bp.extendedBy}` : ''}`,
+      ...(state ? [`size class: ${state.sizeClass ?? 'not set'}, UI in scope: ${state.hasUI ?? 'not set'}`] : ['no docs/forge/state.json yet']),
+      ...views.flatMap(v => describeStage(v, v.name === n)),
+    ].join('\n'))
+    return 0
+  }
+
+  const stage = args.positional[0]
+  if (!stage) throw new UsageError(`${verb} needs a stage name`)
+
+  if (verb === 'gate') {
+    const problems = gateProblems(bp, state, stage)
+    const s = bp.stages[stage]
+    if (json) {
+      io.out(JSON.stringify({ stage, ok: problems.length === 0, problems,
+        ...(s ? { command: s.command, outputs: s.outputs, prompt: s.prompt ?? null,
+          gates: view(bp, state).find(v => v.name === stage)?.gates ?? [] } : {}) }, null, 2))
+      return problems.length ? 1 : 0
+    }
+    if (problems.length) { for (const p of problems) io.err(p); return 1 }
+    const v = view(bp, state).find(x => x.name === stage)!
+    const lines = [`ok: ${stage} may run${state?.escalation?.owner === stage ? ' — it owns the open escalation; resolve it' : ''}`]
+    if (s.outputs.length) lines.push(`outputs: ${s.outputs.join(', ')}`)
+    if (s.prompt) lines.push(typeof s.prompt === 'string' ? `prompt: ${s.prompt}` : `prompt: read ${s.prompt.file}`)
+    for (const g of v.gates) {
+      lines.push(`gate ${g.name} (${g.answered ? 'approved' : 'ask before approving the stage'}): ${g.prompt}`)
+    }
+    io.out(lines.join('\n'))
+    return 0
+  }
+
+  if (verb === 'approve') {
+    const now = io.now?.() ?? new Date().toISOString()
+    const { state: after, message } = approve(bp, state, stage, { gate: args.flags.get('--gate')?.[0], note: args.flags.get('--note')?.[0], now })
+    await writeState(root, after)
+    io.out(message)
+    if (!args.flags.has('--gate')) {
+      const n = next(bp, after)
+      io.out(n ? `next: ${n.name} — ${n.command}` : 'every stage is approved or skipped — the flow is complete')
+    }
+    return 0
+  }
+  throw new UsageError(`unknown command: ${verb}`)
+}
+
 export async function main(argv: string[], io: CliIO): Promise<number> {
   try {
     // `chat-style` takes its choice where other groups take a subcommand
@@ -202,6 +305,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       io.out(flags.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
       return 0
     }
+
+    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve') return await flowCommand(argv, io)
 
     if (argv[0] === 'dashboard') {
       const args = parseArgs(argv.slice(1))
@@ -451,6 +556,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     throw new UsageError(argv.length ? `unknown command: ${argv.slice(0, 2).join(' ')}` : 'no command')
   } catch (e) {
+    if (e instanceof BlueprintError) { io.err(`forge: ${e.message}`); return 1 }
     io.err(e instanceof UsageError ? `${e.message}\n\n${USAGE}` : `forge: ${(e as Error).message}`)
     return e instanceof UsageError ? 2 : 1
   }

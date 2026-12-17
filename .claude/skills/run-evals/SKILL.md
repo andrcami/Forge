@@ -48,3 +48,12 @@ the files being merged.
 - `--yolo` and `--no-verify` runs are for debugging and do not update the receipt.
 - Report each sample's PASS or FAIL as the runner printed it. If a run was
   stopped or did not finish, say that it did not run.
+
+## Lessons
+
+- Run the evals in a worktree of their own. Another session can switch the
+  branch in a shared checkout during the run. Then the run tests a mix of
+  files, and its receipt entry goes onto the wrong branch. (PR: blueprint)
+- Check each skill description for angle brackets before you run the evals.
+  SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
+  out of date. (PR #27)

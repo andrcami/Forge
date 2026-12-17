@@ -18,9 +18,16 @@ the harness can be proven before the first feature exists.
 
 ## Before starting
 
-Read `docs/forge/state.json`. **Refuse to run** if the scope is unapproved, or if
-the architecture is unapproved and the class is not `throwaway`, or if UI is in
-scope (`hasUI`) and the design is unapproved. An open escalation blocks everything.
+The phase order lives in the blueprint (`references/blueprint.json`, extended
+by the project's `docs/forge/blueprint.json` when it has one), and the `forge`
+CLI enforces it. While the plugin is enabled `forge` is on the Bash PATH; if it
+is not found, call `${CLAUDE_PLUGIN_ROOT}/bin/forge`.
+
+Run `forge gate build`. **If it exits non-zero, refuse to run**: relay what it
+printed and what would unblock it. With Forge's blueprint, build needs an
+approved scope, an approved architecture unless the class is `throwaway`, and an
+approved design when UI is in scope; a project's blueprint can add stages build
+waits for. An open escalation blocks everything. Read `docs/forge/state.json`.
 
 Read `docs/forge/architecture.md` — it decides which skills exist. When UI is in
 scope, read `DESIGN.md` — it decides what the design-system skill says.

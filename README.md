@@ -42,12 +42,34 @@ What it gives you:
 | `/forge:architect` | 2 — Architecture | `docs/forge/architecture.md`, stack decision |
 | `/forge:design` | 3 — Design (UI only) | `DESIGN.md`, visual + motion direction, lead design skills |
 | `/forge:build` | 4 — Build | generated skills (incl. design-system, qa, security), test harness incl. Playwright, `docs/context/`, `CLAUDE.md`; asks whether the plan runs with parallel agents or one at a time |
+| `/forge:stage <name>` | project stage | a stage the project's own blueprint adds, run from its prompt |
 | `/forge:harvest` | ongoing | lessons folded back into skills and the library |
 | `/forge:lessons` | ongoing | import, list, retire, purge |
 
 Ceremony scales with the size class set in phase 1: a `throwaway` skips
 architecture and design entirely; a `product` gets the full comparison and the
 full gate list. The design phase runs only when a surface has user-facing UI.
+
+### The blueprint
+
+The phase order and the gates between phases are data, not prose:
+`references/blueprint.json`, after the
+[Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s blueprints.
+Every phase checks it through the CLI, so the rules live in one tested place:
+
+```bash
+forge flow                 # each stage: approved, skipped, ready, waiting, or parked
+forge flow next            # what to run next
+forge flow --mermaid       # the graph, marked with this project's progress
+forge gate architecture    # exit 0 when the stage may run now; otherwise, why not
+forge approve architecture # stamp the approval, after the person said yes
+```
+
+A project can extend it with its own `docs/forge/blueprint.json`: add a stage
+with its own prompt (a threat model, a schema review), make Forge's stages wait
+for it, and add human sign-off gates to any stage. It cannot remove what Forge
+requires. `/forge:stage <name>` runs a project stage. The format is in
+[`references/blueprint.md`](references/blueprint.md).
 
 ### Design skills
 
@@ -233,18 +255,19 @@ CI keeps it true: a pull request whose skills score differently fails until the
 table matches.
 
 <!-- skill-checks:start -->
-**8 of 8 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
+**9 of 9 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
 licence, Unicode smuggling, code risk, link integrity and quality, with a quality score of 70 or more.
 
 | Skill | Verdict | Quality / 100 | Findings (critical / high / medium / low) |
 |---|---|---|---|
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
-| `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 8 |
+| `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
 | `design` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
 | `scope` | ✅ pass | 86.5 (B) | 0 / 0 / 4 / 9 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
+| `stage` | ✅ pass | 84.8 (B) | 0 / 0 / 5 / 10 |
 | `store` | ✅ pass | 91.5 (A) | 0 / 0 / 5 / 6 |
 <!-- skill-checks:end -->
 
@@ -393,7 +416,8 @@ samples, the receipt and the with/without cases are described in
 
 ## Design
 
-`docs/superpowers/specs/2026-08-31-forge-framework-design.md`
+`docs/superpowers/specs/2026-08-31-forge-framework-design.md`; the blueprint:
+`docs/superpowers/specs/2026-12-17-forge-blueprint-design.md`
 
 ## Contributing
 

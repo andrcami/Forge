@@ -109,6 +109,28 @@ describe('checkProject', () => {
       .toContain('anyOf "x": expect.sizeClass invalid')
   })
 
+  it('accepts a project stage phase, and its approval only when the sample runs it', () => {
+    const staged: PhaseExpectation = {
+      ...apiTool,
+      phases: ['scope', 'architect', 'stage:threat-model', 'build'],
+      expect: { ...apiTool.expect, approvals: ['scope', 'architecture', 'threat-model'] },
+    }
+    expect(validateExpectation(staged)).toEqual([])
+    expect(validateExpectation({ ...staged, phases: ['scope', 'architect', 'build'] })).toContain('expect.approvals invalid')
+    expect(validateExpectation({ ...staged, phases: ['scope', 'stage:Bad'] }).join()).toMatch(/unknown phase/)
+  })
+
+  it('fails a project stage approval that was expected but not stamped', async () => {
+    await goodApiWorkspace()
+    const staged: PhaseExpectation = {
+      ...apiTool,
+      phases: ['scope', 'architect', 'stage:threat-model', 'build'],
+      expect: { ...apiTool.expect, approvals: ['scope', 'architecture', 'threat-model'] },
+    }
+    const found = (await checkProject(dir, staged, FORGE)).map(f => f.message)
+    expect(found).toContain('threat-model should be approved with an ISO timestamp')
+  })
+
   it('accepts a pin with a skill directory and a track, and rejects bad ones', () => {
     const pin = { name: 'archify', repo: 'tt-a1i/archify', ref: 'a'.repeat(40) }
     const withPin = (p: object) => validateExpectation({ ...apiTool, harness: { plugins: [{ ...pin, ...p }] } } as PhaseExpectation)

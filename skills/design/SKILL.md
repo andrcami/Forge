@@ -19,9 +19,14 @@ build phase turns into the `design-system` skill.
 
 ## Before starting
 
-Read `docs/forge/state.json`. **Refuse to run** if the scope or architecture is
-unapproved, if `hasUI` is `false`, or if an escalation is open — say which, and
-what would unblock it.
+The phase order lives in the blueprint (`references/blueprint.json`, extended
+by the project's `docs/forge/blueprint.json` when it has one), and the `forge`
+CLI enforces it. While the plugin is enabled `forge` is on the Bash PATH; if it
+is not found, call `${CLAUDE_PLUGIN_ROOT}/bin/forge`.
+
+Run `forge gate design`. **If it exits non-zero, refuse to run**: relay what it
+printed (an unapproved scope or architecture, no UI in scope, an open
+escalation) and what would unblock it. Note any gates it lists.
 
 Read `docs/forge/scope.md` — users, core flows, surfaces, and the **brand and
 feel** answers. Read `docs/forge/architecture.md` for the frontend stack: it
@@ -107,8 +112,9 @@ The review gate names **what** must hold — breakpoints, themes, the
 accessibility floor, reduced motion. The build phase's `qa` skill turns it into
 Playwright checks; do not specify test code here.
 
-Present it and **ask for explicit approval**. On approval, stamp
-`approvals.design` in `state.json`.
+Present it and **ask for explicit approval**. Ask each gate `forge gate design`
+listed, and on a yes run `forge approve design --gate <name>`. On approval, run
+`forge approve design`.
 
 Ceremony scales with the size class:
 
@@ -132,4 +138,5 @@ with `"from": "design"`.
 
 ## Next
 
-`/forge:build`. State that, and stop.
+State the next stage that `forge approve design` printed (with Forge's
+blueprint, `/forge:build`), and stop.
