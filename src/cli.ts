@@ -44,6 +44,7 @@ import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } f
 import { companionStatus } from '../hooks/companion-check.mjs'
 import { gitLsRemote, newestTag, type LsRemote } from './pin-check.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
+import { loadScorers, ScorerError } from './scorers.js'
 import { readState, writeState } from './state.js'
 
 interface CompanionRow {
@@ -209,10 +210,11 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
   if (verb === 'flow') {
     const sub = args.positional[0]
     if (sub === 'check') {
+      const scorers = await loadScorers(root, bp)
       const own = Object.values(bp.stages).filter(s => s.origin === 'project').length
       io.out(bp.extendedBy
-        ? `${PROJECT_BLUEPRINT} is valid: ${Object.keys(bp.stages).length} stages, ${own} of them the project's`
-        : `no ${PROJECT_BLUEPRINT} — this project uses Forge's blueprint as it is`)
+        ? `${PROJECT_BLUEPRINT} is valid: ${Object.keys(bp.stages).length} stages, ${own} of them the project's, ${scorers.length} scorers`
+        : `no ${PROJECT_BLUEPRINT} — this project uses Forge's blueprint as it is, ${scorers.length} scorers`)
       return 0
     }
     if (sub === 'next') {
@@ -494,7 +496,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     throw new UsageError(argv.length ? `unknown command: ${argv.slice(0, 2).join(' ')}` : 'no command')
   } catch (e) {
-    if (e instanceof BlueprintError) { io.err(`forge: ${e.message}`); return 1 }
+    if (e instanceof BlueprintError || e instanceof ScorerError) { io.err(`forge: ${e.message}`); return 1 }
     io.err(e instanceof UsageError ? `${e.message}\n\n${USAGE}` : `forge: ${(e as Error).message}`)
     return e instanceof UsageError ? 2 : 1
   }
