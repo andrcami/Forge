@@ -105,6 +105,9 @@ Then present it and **ask for explicit approval**. On approval, write
 }
 ```
 
+After you write `state.json`, run `forge projects add`. The dashboard then
+finds this project.
+
 Do not stamp the approval until the user has actually approved. The gate is the
 approval, not the document.
 

@@ -347,3 +347,21 @@ describe('forge companions', () => {
     expect(out.join('\n')).not.toMatch(/latest|upstream/)
   })
 })
+
+describe('forge projects', () => {
+  it('add then list --json shows the project; remove drops it', async () => {
+    const proj = join(root, 'My Proj')
+    await mkdir(join(proj, 'docs', 'forge'), { recursive: true })
+    await writeFile(join(proj, 'docs', 'forge', 'state.json'),
+      JSON.stringify({ phase: 'scope', sizeClass: 'tool', approvals: {}, escalation: null }))
+    expect(await run('projects', 'add', proj)).toBe(0)
+    expect(await run('projects', 'list', '--json')).toBe(0)
+    const listed = JSON.parse(out[out.length - 1])
+    expect(listed.map((p: { name: string }) => p.name)).toEqual(['My Proj'])
+    expect(listed[0].source).toEqual(['registry'])
+    expect(await run('projects', 'remove', proj)).toBe(0)
+    out.length = 0
+    expect(await run('projects', 'list', '--json')).toBe(0)
+    expect(JSON.parse(out[0])).toEqual([])
+  })
+})

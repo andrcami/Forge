@@ -18,6 +18,9 @@
  *   forge store init --repo <owner/name|git-url> --path <dir> [--create] [--import <dir>] [--force]
  *   forge store init --local [--path <dir>] [--import <dir>] [--force]
  *   forge store init --project [--repo … --path …]   (this project's .forge.json; clones what it names)
+ *   forge projects add [dir]   (default: this project's git root; lets `forge dashboard` find it)
+ *   forge projects remove <dir>
+ *   forge projects list [--json]
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
  *
@@ -29,11 +32,12 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { simpleGit } from 'simple-git'
-import { resolveConfig, PROJECT_FILE } from './config.js'
+import { loadConfig, resolveConfig, PROJECT_FILE } from './config.js'
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, similarPairs } from './similarity.js'
 import { initStore } from './setup.js'
+import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { companionStatus } from '../hooks/companion-check.mjs'
@@ -112,6 +116,9 @@ const USAGE = `usage:
   forge store init --repo <owner/name|git-url> --path <dir> [--create] [--import <dir>] [--force]
   forge store init --local [--path <dir>] [--import <dir>] [--force]
   forge store init --project [--repo <owner/name|git-url> --path <dir>] [--create] [--force]
+  forge projects add [dir]
+  forge projects remove <dir>
+  forge projects list [--json]
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
 
@@ -224,6 +231,29 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out,
       })
       return main(['store', 'info'], io)
+    }
+
+    // the project registry needs no library
+    if (group === 'projects') {
+      if (cmd === 'add') {
+        const dir = args.positional[0] ? expand(args.positional[0]) : await projectRoot(io.cwd)
+        io.out((await registerProject(io.home, dir)) ? `registered ${dir}` : `already registered: ${dir}`)
+        return 0
+      }
+      if (cmd === 'remove') {
+        if (!args.positional[0]) throw new UsageError('projects remove needs a project folder')
+        const dir = expand(args.positional[0])
+        io.out((await unregisterProject(io.home, dir)) ? `removed ${dir}` : `not registered: ${dir}`)
+        return 0
+      }
+      if (cmd === 'list') {
+        const projects = await listProjects(io.home, (await loadConfig(io.home)).dashboard?.projectRoots ?? [])
+        if (json) io.out(JSON.stringify(projects, null, 2))
+        else if (!projects.length) io.out('no projects — run: forge projects add')
+        else for (const p of projects) io.out(`${p.name}  ${p.status}  ${p.state?.phase ?? '-'}  ${p.path}`)
+        return 0
+      }
+      throw new UsageError(`unknown command: projects ${cmd ?? ''}`.trim())
     }
 
     // a lint: needs no library
