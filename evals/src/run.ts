@@ -165,6 +165,9 @@ function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts)
     '--plugin-dir', FORGE,
     ...opts.plugins.flatMap(p => ['--plugin-dir', p, '--add-dir', p]),
     '--add-dir', FORGE, // the skills read the plugin's references/; real installs can read the plugin cache
+    // only the plugins a sample names: skills and plugins the user installed on
+    // this machine (an Archify in ~/.claude/skills, say) must not leak into a run
+    '--setting-sources', 'project,local',
     '--append-system-prompt', HARNESS_PROMPT,
     '--output-format', 'json',
   ]
