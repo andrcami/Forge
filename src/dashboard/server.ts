@@ -14,8 +14,8 @@ import type { AddressInfo } from 'node:net'
 import { loadConfig } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
-import { companionRows, withLatest, type CompanionRow } from '../companions.js'
-import { gitLsRemote, type LsRemote } from '../pin-check.js'
+import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
+import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { apply, suggest, type Proposal, type RunClaude } from './optimise.js'
@@ -26,7 +26,8 @@ export interface DashboardDeps {
   staticDir: string
   /** null → Optimise disabled */
   runClaude: RunClaude | null
-  lsRemote?: LsRemote
+  /** reads upstream tags without blocking the event loop; defaults to async `git ls-remote` */
+  lsRemote?: LsRemoteAsync
   /** injected in tests */
   sync?: ReturnType<typeof createSync>
 }
@@ -183,7 +184,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/companions/latest') {
       route('GET')
-      return json(res, 200, withLatest(companions(), deps.lsRemote ?? gitLsRemote))
+      return json(res, 200, await withLatestAsync(companions(), deps.lsRemote ?? gitLsRemoteAsync))
     }
 
     if (path === '/api/lessons') {

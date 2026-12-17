@@ -205,7 +205,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const portArg = args.flags.get('--port')?.[0]
       const port = portArg === undefined ? 0 : Number(portArg)
       if (!/^\d+$/.test(portArg ?? '0') || port > 65535) throw new UsageError(`--port is a number from 0 to 65535, not ${portArg}`)
-      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), lsRemote: io.lsRemote }, port)
+      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
       io.out(`Forge dashboard: ${dash.url}`)
       if (!args.bools.has('--no-open')) {
         try { (io.openUrl ?? openInBrowser)(dash.url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }

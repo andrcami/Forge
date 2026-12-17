@@ -17,7 +17,8 @@
  * against companions.json). It runs no evals: the PR that carries the move
  * still needs the samples run and evals/receipt.json committed.
  */
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -42,8 +43,19 @@ export interface PinStatus {
 /** `git ls-remote [flags] <repo> [patterns]` output: one `<sha>\t<ref>` per line. */
 export type LsRemote = (repo: string, flags: string[], patterns?: string[]) => string
 
+const lsRemoteArgs = (repo: string, flags: string[], patterns: string[]) =>
+  ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns]
+
 export const gitLsRemote: LsRemote = (repo, flags, patterns = []) =>
-  execFileSync('git', ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns], { encoding: 'utf8', timeout: 60_000 })
+  execFileSync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })
+
+/** The same as LsRemote, without blocking the event loop (for the dashboard server). */
+export type LsRemoteAsync = (repo: string, flags: string[], patterns?: string[]) => Promise<string>
+
+const execFileAsync = promisify(execFile)
+
+export const gitLsRemoteAsync: LsRemoteAsync = async (repo, flags, patterns = []) =>
+  (await execFileAsync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })).stdout
 
 /** Every pin the samples use, one entry per repo and commit, with the samples that use it. */
 export async function collectPins(root: string): Promise<PinUse[]> {

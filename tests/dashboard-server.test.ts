@@ -68,7 +68,7 @@ const fakeSync = (start: () => Promise<void> = () => Promise.resolve()) => {
 }
 
 async function start(over: Partial<DashboardDeps> = {}) {
-  dash = await startDashboard({ home, staticDir, runClaude: null, sync: fakeSync(), lsRemote: () => '', ...over })
+  dash = await startDashboard({ home, staticDir, runClaude: null, sync: fakeSync(), lsRemote: async () => '', ...over })
   return dash
 }
 
@@ -183,6 +183,32 @@ describe('dashboard server: data', () => {
     const res = await send('/api/overview')
     expect(res.status).toBe(200)
     expect(res.json().sync.state).toBe('pulling')
+  })
+
+  it('answers the overview while an upstream companion lookup is still pending', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(r => { release = r })
+    const asked: string[] = []
+    await start({
+      lsRemote: async repo => {
+        asked.push(repo)
+        await gate
+        return `${'b'.repeat(40)}\trefs/tags/v99.0.0\n`
+      },
+    })
+    const latest = send('/api/companions/latest')
+    for (let i = 0; i < 100 && asked.length === 0; i++) await new Promise(r => setTimeout(r, 10))
+    expect(asked.length).toBeGreaterThan(0)
+    const overview = await send('/api/overview')
+    expect(overview.status).toBe(200)
+    let settled = false
+    void latest.then(() => { settled = true })
+    await new Promise(r => setTimeout(r, 20))
+    expect(settled).toBe(false)
+    release()
+    const rows = (await latest).json()
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((r: { latest: string }) => r.latest === 'v99.0.0')).toBe(true)
   })
 
   it('refresh starts a pull and returns the sync state', async () => {
