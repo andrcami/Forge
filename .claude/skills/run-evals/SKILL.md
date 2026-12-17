@@ -54,3 +54,6 @@ the files being merged.
 - Run the evals in a worktree of their own. Another session can switch the
   branch in a shared checkout during the run. Then the run tests a mix of
   files, and its receipt entry goes onto the wrong branch. (PR: blueprint)
+- Check each skill description for angle brackets before you run the evals.
+  SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
+  out of date. (PR #27)
