@@ -111,6 +111,10 @@ beforeEach(async () => {
   await writeFile(join(project, 'docs', 'forge', 'architecture.archify.json'), '{}')
   await writeFile(join(project, 'docs', 'forge', 'notes.txt'), 'notes')
   await writeFile(join(project, 'graphify-out', 'graph.html'), '<html>graph</html>')
+  await mkdir(join(project, 'lib', 'graphify-out'), { recursive: true })
+  await writeFile(join(project, 'lib', 'graphify-out', 'graph.html'), '<html>lib graph</html>')
+  await writeFile(join(project, 'lib', 'graphify-out', 'notes.txt'), 'lib notes')
+  await writeFile(join(project, 'lib', 'other.html'), '<html>other</html>')
   await writeFile(join(project, 'src', 'index.html'), '<html>source</html>')
   await writeFile(join(project, 'secret.txt'), 'project secret')
   await writeFile(join(tmp, 'roots', 'secret.txt'), 'outside secret')
@@ -274,6 +278,16 @@ describe('dashboard server: /files', () => {
     const graph = await send(filesPath('graphify-out/graph.html', id), { token: null })
     expect(graph.status).toBe(200)
     expect((await send(filesPath('docs/forge/architecture%2Ehtml', id), { token: null })).status).toBe(200)
+  })
+
+  it('serves a nested graphify-out, but nothing else in that folder tree', async () => {
+    await start()
+    const id = await projectId()
+    const nested = await send(filesPath('lib/graphify-out/graph.html', id), { token: null })
+    expect(nested.status).toBe(200)
+    expect(nested.text).toBe('<html>lib graph</html>')
+    expect((await send(filesPath('lib/other.html', id), { token: null })).status).toBe(404)
+    expect((await send(filesPath('lib/graphify-out/notes.txt', id), { token: null })).status).toBe(404)
   })
 
   it('returns 404 for traversal, bad extensions, other folders, wrong token, and unknown projects', async () => {

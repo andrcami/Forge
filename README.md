@@ -214,6 +214,11 @@ folders. A folder with lessons but no state file is marked "Forge not set up".
 A git repo with neither is marked "no Forge" and listed last; a checkbox hides
 those. Both still show their graph and diagrams.
 
+Diagrams come from `docs/forge/`. Graphs come from every `graphify-out/`
+folder in a project, hidden folders included, up to 6 levels down, skipping
+`node_modules`, `.git` and build output; with more than one, the Graph tab has
+a picker.
+
 The server listens on 127.0.0.1 only and needs the random token in the URL it
 prints; project pages show in a sandboxed frame.
 

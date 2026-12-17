@@ -141,6 +141,19 @@ describe('projects', () => {
     await mkdir(join(dir, 'graphify-out'))
     await writeFile(join(dir, 'graphify-out', 'graph.html'), '<html>')
     const [p] = await listProjects(home, [roots])
-    expect(p.graph).toEqual({ html: 'graphify-out/graph.html', report: null })
+    expect(p.graphs).toEqual([{ dir: 'graphify-out', html: 'graphify-out/graph.html', report: null }])
+  })
+
+  it('finds graphify-out anywhere in the repo, top level first, hidden folders included', async () => {
+    const dir = await project('a')
+    for (const d of ['graphify-out', 'lib/graphify-out', '.claude/graphify-out', 'node_modules/x/graphify-out', '.git/graphify-out']) {
+      await mkdir(join(dir, ...d.split('/')), { recursive: true })
+      await writeFile(join(dir, ...d.split('/'), 'graph.html'), '<html>')
+    }
+    await mkdir(join(dir, 'empty', 'graphify-out'), { recursive: true })
+    await writeFile(join(dir, 'lib', 'graphify-out', 'GRAPH_REPORT.md'), '# r')
+    const [p] = await listProjects(home, [roots])
+    expect(p.graphs.map(g => g.dir)).toEqual(['graphify-out', '.claude/graphify-out', 'lib/graphify-out'])
+    expect(p.graphs[2]).toEqual({ dir: 'lib/graphify-out', html: 'lib/graphify-out/graph.html', report: 'lib/graphify-out/GRAPH_REPORT.md' })
   })
 })

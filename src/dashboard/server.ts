@@ -4,7 +4,7 @@
  * /files carries it in the path, so files an embedded page loads by relative
  * path carry it too. The Host header must name this server (DNS-rebinding
  * guard). /files serves only files that resolve inside a project's docs/forge/
- * or graphify-out/, with an allowed extension.
+ * or one of the graphify-out/ folders listed for it, with an allowed extension.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
@@ -84,6 +84,9 @@ const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p)
  * `allowed` (folders under base) with an allowed extension; else null.
  * Resolving links first means a link cannot lead out of an allowed folder.
  */
+/** How long one project scan is reused. */
+const PROJECT_SCAN_TTL_MS = 3000
+
 async function guardedFile(base: string, segments: string[], allowed: string[]): Promise<string | null> {
   if (!segments.length || !TYPES[extname(segments.at(-1)!).toLowerCase()]) return null
   let real: string, realBase: string
@@ -140,7 +143,17 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   }
 
   const roots = () => config.dashboard?.projectRoots ?? []
-  const projects = () => listProjects(deps.home, roots())
+  // The scan walks every repo under the roots; one result serves the burst of
+  // requests a page makes (list, then its files) instead of a walk per request.
+  let scanned: { at: number; list: Promise<ProjectInfo[]> } | null = null
+  const projects = () => {
+    if (!scanned || Date.now() - scanned.at > PROJECT_SCAN_TTL_MS) {
+      const list = listProjects(deps.home, roots())
+      scanned = { at: Date.now(), list }
+      list.catch(() => { if (scanned?.list === list) scanned = null })
+    }
+    return scanned.list
+  }
   const library = () => readLibrary(config.store)
   const companions = (): CompanionRow[] => {
     try { return companionRows(deps.home, process.cwd()) } catch { return [] }
@@ -326,7 +339,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     if (!segments) return notFound(res)
     const p = await findProject(id).catch(() => null)
     if (!p) return notFound(res)
-    const file = await guardedFile(p.path, segments, [join('docs', 'forge'), 'graphify-out'])
+    const file = await guardedFile(p.path, segments, [join('docs', 'forge'), ...p.graphs.map(g => join(...g.dir.split('/')))])
     if (!file) return notFound(res)
     // Sandboxed even when opened in its own tab: an opaque origin cannot call the API.
     send(res, 200, await readFile(file), TYPES[extname(file).toLowerCase()], { 'content-security-policy': 'sandbox allow-scripts' })

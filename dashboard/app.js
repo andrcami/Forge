@@ -42,7 +42,7 @@ const tags = list => h('span', null, (list || []).map(t => h('span', { class: 't
 const fileUrl = (projectId, rel) =>
   `/files/${encodeURIComponent(TOKEN)}/${projectId}/${rel.split('/').map(encodeURIComponent).join('/')}`
 
-const state = { overview: null, lessons: null, projects: null, selected: null, sub: 'diagrams', diagram: null, showPlain: true }
+const state = { overview: null, lessons: null, projects: null, selected: null, sub: 'diagrams', diagram: null, graphDir: null, showPlain: true }
 
 // ---------- tabs ----------
 const TABS = ['overview', 'lessons', 'projects']
@@ -414,6 +414,7 @@ function statusCell(p) {
 
 function selectProject(id) {
   state.selected = id
+  state.graphDir = null
   state.sub = 'diagrams'
   state.diagram = null
   renderProjects()
@@ -430,7 +431,7 @@ function renderDetail() {
   if (p.status === 'no-forge') box.append(h('p', { class: 'muted', text: NO_FORGE }))
   const pane = h('div')
   box.append(pane)
-  if ((p.status === 'missing' || p.status === 'unreadable') && !p.diagrams.length && !p.graph.html && !p.graph.report) {
+  if ((p.status === 'missing' || p.status === 'unreadable') && !p.diagrams.length && !p.graphs.length) {
     pane.append(h('p', { class: 'muted', text: p.error || p.status }))
     return
   }
@@ -457,17 +458,31 @@ function diagramsPane(p, pane) {
   paint()
 }
 
+/** The graph the picker shows: the one chosen before, else the first (top-level) one. */
+function pickGraph(p, pane, kind) {
+  const have = p.graphs.filter(g => g[kind])
+  if (!have.length) { pane.append(h('p', { class: 'muted', text: 'Not generated yet.' })); return null }
+  const g = have.find(x => x.dir === state.graphDir) || have[0]
+  if (have.length > 1) {
+    pane.append(select('graph folder', have.map(x => x.dir), g.dir, v => { state.graphDir = v || null; renderDetail() }))
+  } else if (g.dir !== 'graphify-out') {
+    pane.append(h('p', { class: 'muted', text: g.dir }))
+  }
+  return g
+}
+
 function graphPane(p, pane) {
-  if (!p.graph.html) { pane.append(h('p', { class: 'muted', text: 'Not generated yet.' })); return }
-  pane.append(frame(fileUrl(p.id, p.graph.html), 'graph'))
+  const g = pickGraph(p, pane, 'html')
+  if (g) pane.append(frame(fileUrl(p.id, g.html), 'graph'))
 }
 
 async function reportPane(p, pane) {
-  if (!p.graph.report) { pane.append(h('p', { class: 'muted', text: 'Not generated yet.' })); return }
+  const g = pickGraph(p, pane, 'report')
+  if (!g) return
   const pre = h('pre', { text: 'Loading...' })
   pane.append(pre)
   try {
-    const res = await fetch(fileUrl(p.id, p.graph.report))
+    const res = await fetch(fileUrl(p.id, g.report))
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
     pre.textContent = await res.text()
   } catch (e) {

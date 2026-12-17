@@ -22,9 +22,24 @@ export interface ProjectInfo {
   error?: string
   state: ForgeState | null
   diagrams: { name: string; file: string }[]
-  graph: { html: string | null; report: string | null }
+  /** Every graphify-out folder found in the project, the top-level one first. Paths use '/'. */
+  graphs: ProjectGraph[]
   source: ('registry' | 'scan')[]
 }
+
+export interface ProjectGraph {
+  /** The graphify-out folder, relative to the project. */
+  dir: string
+  html: string | null
+  report: string | null
+}
+
+/** How deep graphsOf looks for graphify-out, and how many folders it reads at most. */
+const GRAPH_DEPTH = 6
+const GRAPH_DIR_LIMIT = 4000
+/** Folders that hold dependencies, build output or git data, never a graph worth showing. */
+const SKIP = new Set(['node_modules', '.git', '.next', '.nuxt', 'dist', 'build', 'out', 'target', 'vendor',
+  'coverage', '.venv', 'venv', '__pycache__', '.turbo', '.cache'])
 
 /** How many folder levels below a project root the scan looks. */
 export const SCAN_DEPTH = 3
@@ -79,13 +94,37 @@ async function diagramsOf(path: string): Promise<ProjectInfo['diagrams']> {
     .map(n => ({ name: n.slice(0, -5), file: `docs/forge/${n}` }))
 }
 
-async function graphOf(path: string): Promise<ProjectInfo['graph']> {
-  const html = 'graphify-out/graph.html'
-  const report = 'graphify-out/GRAPH_REPORT.md'
-  return {
-    html: (await exists(join(path, html))) ? html : null,
-    report: (await exists(join(path, report))) ? report : null,
+/**
+ * Finds every graphify-out folder in the project, hidden folders included
+ * (graphify can write to .claude/graphify-out), up to GRAPH_DEPTH levels and
+ * GRAPH_DIR_LIMIT folders read. Links are not followed.
+ */
+async function graphsOf(path: string): Promise<ProjectGraph[]> {
+  const found: string[] = []
+  let budget = GRAPH_DIR_LIMIT
+  const walk = async (rel: string[], depth: number): Promise<void> => {
+    if (budget-- <= 0) return
+    let entries: Dirent[]
+    try { entries = await readdir(join(path, ...rel), { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      if (!e.isDirectory() || SKIP.has(e.name)) continue
+      if (e.name === 'graphify-out') found.push([...rel, e.name].join('/'))
+      else if (depth < GRAPH_DEPTH) await walk([...rel, e.name], depth + 1)
+    }
   }
+  await walk([], 1)
+  const graphs: ProjectGraph[] = []
+  for (const dir of found) {
+    const html = `${dir}/graph.html`, report = `${dir}/GRAPH_REPORT.md`
+    const g = {
+      dir,
+      html: (await exists(join(path, ...html.split('/')))) ? html : null,
+      report: (await exists(join(path, ...report.split('/')))) ? report : null,
+    }
+    if (g.html || g.report) graphs.push(g)
+  }
+  const top = (g: ProjectGraph) => (g.dir === 'graphify-out' ? 0 : 1)
+  return graphs.sort((a, b) => top(a) - top(b) || a.dir.localeCompare(b.dir))
 }
 
 /** A folder that holds project lessons in .claude/skills, with or without Forge's state file. */
@@ -99,7 +138,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
   const info: ProjectInfo = {
     id: createHash('sha256').update(key).digest('hex').slice(0, 12),
     name: basename(path), path, status: 'ok', state: null,
-    diagrams: [], graph: { html: null, report: null }, source,
+    diagrams: [], graphs: [], source,
   }
   if (!(await isDir(path))) return { ...info, status: 'missing', error: 'folder not found' }
   try {
@@ -117,7 +156,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
     }
   }
   info.diagrams = await diagramsOf(path)
-  info.graph = await graphOf(path)
+  info.graphs = await graphsOf(path)
   return info
 }
 
