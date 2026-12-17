@@ -205,6 +205,11 @@ for you), and the direct children of any folder listed in
 "dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
 ```
 
+A child folder shows when it has `docs/forge/state.json`, or project lessons
+under `.claude/skills`. A folder with lessons but no state file is marked
+"Forge not set up": its phase is unknown, but its lessons, graph and diagrams
+still show.
+
 The server listens on 127.0.0.1 only and needs the random token in the URL it
 prints; project pages show in a sandboxed frame.
 

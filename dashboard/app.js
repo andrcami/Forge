@@ -381,13 +381,23 @@ function renderProjects() {
       h('td', { text: approvals(s) }),
       h('td', { class: s && s.escalation ? 'bad' : '', text: s && s.escalation ? `${s.escalation.from} -> ${s.escalation.owner}` : '' }),
       h('td', { text: String(p.lessonCount) }),
-      h('td', { class: p.status === 'ok' ? '' : 'bad', text: p.error ? `${p.status}: ${p.error}` : p.status })))
+      statusCell(p)))
   }
   root.append(h('table', null,
     h('thead', null, h('tr', null, ['Project', 'Phase', 'Size', 'UI', 'Approvals', 'Escalation', 'Lessons', 'Status'].map(t => h('th', { text: t })))),
     body))
   root.append(h('div', { id: 'detail' }))
   if (state.selected && list.some(p => p.id === state.selected)) renderDetail()
+}
+
+const NO_STATE = 'Forge is not set up in this project: it has lessons in .claude/skills but no docs/forge/state.json, ' +
+  'so its phase and approvals are unknown. Its lessons, graph and diagrams still show here.'
+
+function statusCell(p) {
+  if (p.status === 'no-state') {
+    return h('td', null, h('span', { class: 'warn', title: NO_STATE, text: 'Forge not set up' }))
+  }
+  return h('td', { class: p.status === 'ok' ? '' : 'bad', text: p.error ? `${p.status}: ${p.error}` : p.status })
 }
 
 function selectProject(id) {
@@ -404,9 +414,10 @@ function renderDetail() {
   const box = clear($('detail'))
   box.append(h('h2', { text: p.name }), h('div', { class: 'subtabs' }, SUBS.map(([key, label]) =>
     h('button', { 'aria-selected': String(state.sub === key), text: label, onclick: () => { state.sub = key; renderDetail() } }))))
+  if (p.status === 'no-state') box.append(h('p', { class: 'warn', text: NO_STATE }))
   const pane = h('div')
   box.append(pane)
-  if (p.status !== 'ok' && !p.diagrams.length && !p.graph.html && !p.graph.report) {
+  if (p.status !== 'ok' && p.status !== 'no-state' && !p.diagrams.length && !p.graph.html && !p.graph.report) {
     pane.append(h('p', { class: 'muted', text: p.error || p.status }))
     return
   }

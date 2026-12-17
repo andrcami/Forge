@@ -71,6 +71,30 @@ describe('projects', () => {
     expect(by.fine.status).toBe('ok')
   })
 
+  it('lists a folder with project lessons but no state file as no-state', async () => {
+    const dir = join(roots, 'legacy')
+    await mkdir(join(dir, '.claude', 'skills', 'api'), { recursive: true })
+    await writeFile(join(dir, '.claude', 'skills', 'api', 'SKILL.md'),
+      '# api\n\n## Lessons\n\n- Retry the webhook once on 502.\n')
+    await mkdir(join(roots, 'skills-no-lessons', '.claude', 'skills', 'x'), { recursive: true })
+    await writeFile(join(roots, 'skills-no-lessons', '.claude', 'skills', 'x', 'SKILL.md'), '# x\n')
+    await project('fine')
+    const list = await listProjects(home, [roots])
+    expect(list.map(p => p.name)).toEqual(['fine', 'legacy'])
+    const legacy = list.find(p => p.name === 'legacy')!
+    expect(legacy.status).toBe('no-state')
+    expect(legacy.state).toBeNull()
+    expect(legacy.source).toEqual(['scan'])
+  })
+
+  it('marks a registered folder whose state file is gone as no-state', async () => {
+    const dir = await project('a', STATE, tmp)
+    await registerProject(home, dir)
+    await rm(join(dir, 'docs', 'forge', 'state.json'))
+    const [p] = await listProjects(home, [])
+    expect(p.status).toBe('no-state')
+  })
+
   it('lists diagrams only with an archify source', async () => {
     const dir = await project('a')
     const f = join(dir, 'docs', 'forge')

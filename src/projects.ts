@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { readState, type ForgeState } from './state.js'
+import { readProjectLessons } from './project-lessons.js'
 
 /** Joined under home. Content: { projects: string[] } of absolute project paths. */
 export const REGISTRY = ['.claude', 'forge', 'projects.json']
@@ -10,7 +11,12 @@ export interface ProjectInfo {
   id: string
   name: string
   path: string
-  status: 'ok' | 'missing' | 'unreadable'
+  /**
+   * ok: state file read. no-state: the folder exists but has no
+   * docs/forge/state.json, so Forge's phases never ran or the file was lost.
+   * missing: the folder is gone. unreadable: the state file is not valid.
+   */
+  status: 'ok' | 'no-state' | 'missing' | 'unreadable'
   error?: string
   state: ForgeState | null
   diagrams: { name: string; file: string }[]
@@ -77,6 +83,12 @@ async function graphOf(path: string): Promise<ProjectInfo['graph']> {
   }
 }
 
+/** A folder that holds project lessons in .claude/skills, with or without Forge's state file. */
+async function hasProjectLessons(dir: string): Promise<boolean> {
+  if (!(await isDir(join(dir, '.claude', 'skills')))) return false
+  try { return (await readProjectLessons(dir)).length > 0 } catch { return false }
+}
+
 async function inspect(path: string, source: ProjectInfo['source']): Promise<ProjectInfo> {
   const key = keyOf(path)
   const info: ProjectInfo = {
@@ -92,7 +104,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
     info.error = (e as Error).message
   }
   if (info.status === 'ok' && info.state === null) {
-    info.status = 'missing'
+    info.status = 'no-state'
     info.error = 'docs/forge/state.json not found'
   }
   info.diagrams = await diagramsOf(path)
@@ -114,7 +126,7 @@ export async function listProjects(home: string, roots: string[]): Promise<Proje
     try { children = await readdir(root) } catch { continue }
     for (const c of children) {
       const dir = join(root, c)
-      if (await exists(join(dir, 'docs', 'forge', 'state.json'))) add(dir, 'scan')
+      if (await exists(join(dir, 'docs', 'forge', 'state.json')) || await hasProjectLessons(dir)) add(dir, 'scan')
     }
   }
   const infos = await Promise.all([...found.values()].map(({ path, source }) =>
