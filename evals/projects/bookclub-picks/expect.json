@@ -47,7 +47,7 @@
       },
       {
         "file": ".claude/skills/qa/SKILL.md",
-        "pattern": "axe",
+        "pattern": "\\baxe\\b",
         "why": "a tool with UI gets an axe scan on each flow's pages"
       },
       {
