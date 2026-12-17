@@ -14,8 +14,15 @@ Runs for `tool` and `product`. A `throwaway` skips this phase entirely.
 
 ## Before starting
 
-Read `docs/forge/state.json`. **Refuse to run if the scope is unapproved** or an
-escalation is open — say which, and what would unblock it.
+The phase order lives in the blueprint (`references/blueprint.json`, extended
+by the project's `docs/forge/blueprint.json` when it has one), and the `forge`
+CLI enforces it. While the plugin is enabled `forge` is on the Bash PATH; if it
+is not found, call `${CLAUDE_PLUGIN_ROOT}/bin/forge`.
+
+Run `forge gate architecture`. **If it exits non-zero, refuse to run**: relay
+what it printed (an unapproved scope, a throwaway, an open escalation) and what
+would unblock it. If it lists gates, note them: each is asked before approval.
+Read `docs/forge/state.json`.
 
 Read `docs/forge/scope.md` in full. The non-goals matter as much as the goals.
 
@@ -90,8 +97,10 @@ Draw the module boundaries, so the user approves a picture as well as prose.
 The diagram shows the document and never adds a module or contract the document
 lacks. When the architecture changes, redraw it from the new document.
 
-Present it and **ask for explicit approval**. On approval, stamp
-`approvals.architecture` in `state.json`.
+Present it and **ask for explicit approval**. Ask each gate `forge gate
+architecture` listed, and on a yes run `forge approve architecture --gate
+<name>`. On approval, run `forge approve architecture`; never edit `approvals`
+by hand.
 
 ## Escalation — sending work backward
 
@@ -120,15 +129,15 @@ than merely unfinished. Use exactly these fields, because every phase reads them
 ```
 
 `owner` is the phase that must change: `scope`, `architecture`, or `design`.
-`from` is the phase that found the conflict. Leave the rest of `state.json` as it
-is. The owning phase clears the escalation: once the user approves the change it
-proposes, it sets `escalation` to `null`.
+`from` is the phase that found the conflict. `owner` may also be a stage the
+project's blueprint added. Leave the rest of `state.json` as it is. The owning
+phase clears the escalation: `forge approve <owner>` closes it once the user
+approves the change it proposes.
 
 A recorded architecture revision is strong lesson material — harvest it.
 
 ## Next
 
-- UI in scope (`hasUI: true`) → `/forge:design`
-- no UI → `/forge:build`
-
-State which, and stop.
+State the next stage that `forge approve architecture` printed (or run
+`forge flow next`), and stop. With Forge's blueprint, UI in scope goes to
+`/forge:design`, and no UI goes to `/forge:build`.

@@ -17,11 +17,17 @@ confident architecture for the wrong product.
 
 ## Before starting
 
-Read `docs/forge/state.json` if it exists. Scope may always run — but if a scope
-is already approved, say so and ask whether this is a revision before overwriting.
-If an escalation owned by `scope` is open, this run is the revision that resolves
-it: start from its `conflict` and `proposal`, and set `escalation` to `null` when
-the user approves the revised scope.
+The phase order lives in the blueprint (`references/blueprint.json`, extended
+by the project's `docs/forge/blueprint.json` when it has one), and the `forge`
+CLI enforces it. While the plugin is enabled `forge` is on the Bash PATH; if it
+is not found, call `${CLAUDE_PLUGIN_ROOT}/bin/forge`.
+
+Run `forge gate scope`. Scope may always run unless an escalation owned by
+another phase is open; if the command exits non-zero, relay what it printed and
+stop. Read `docs/forge/state.json` if it exists. If a scope is already approved,
+say so and ask whether this is a revision before overwriting. If an escalation
+owned by `scope` is open, this run is the revision that resolves it: start from
+its `conflict` and `proposal`. Approving the revised scope closes it.
 
 ## The interview
 
@@ -93,25 +99,28 @@ A wrong guess costs one correction, so guess rather than asking cold.
 Write `docs/forge/scope.md` from `references/templates/scope.md`.
 
 Then present it and **ask for explicit approval**. On approval, write
-`docs/forge/state.json`:
+`docs/forge/state.json` with the class and surfaces (on a revision, change only
+these two fields and keep the rest):
 
 ```json
 {
   "phase": "scope",
   "sizeClass": "<class>",
   "hasUI": <true if any surface has a user-facing UI>,
-  "approvals": { "scope": "<ISO timestamp>" },
+  "approvals": {},
   "escalation": null
 }
 ```
+
+Then run `forge approve scope`. It stamps the approval, closes an escalation
+that scope owns, and prints the next stage. If `forge gate scope` listed gates,
+ask each one first, and on a yes run `forge approve scope --gate <name>`.
 
 Do not stamp the approval until the user has actually approved. The gate is the
 approval, not the document.
 
 ## Next
 
-- `throwaway` → `/forge:build` (architecture is skipped)
-- `tool` or `product` → `/forge:architect` (then `/forge:design` when UI is in
-  scope)
-
-State which, and stop.
+State the next stage that `forge approve scope` printed (or run
+`forge flow next`), and stop. With Forge's blueprint, a `throwaway` goes to
+`/forge:build`; a `tool` or `product` goes to `/forge:architect`.

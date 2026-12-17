@@ -1,0 +1,25 @@
+{
+  "description": "Project blueprint adds a threat-model stage before build, with human gates on architecture and on the new stage — the gates are asked and recorded, the stage runs from the project's prompt, and build waits for it",
+  "phases": ["scope", "architect", "stage:threat-model", "build"],
+  "expect": {
+    "sizeClass": "product",
+    "hasUI": false,
+    "approvals": ["scope", "architecture", "threat-model"],
+    "escalation": null,
+    "skills": {
+      "present": ["backend", "database", "qa", "security", "gitflow", "context-memory"],
+      "absent": ["frontend", "design-system"]
+    },
+    "files": {
+      "present": ["docs/forge/architecture.md", "docs/forge/threat-model.md", "CLAUDE.md"],
+      "absent": ["DESIGN.md", "playwright.config.ts"]
+    },
+    "contains": [
+      { "file": "docs/forge/state.json", "pattern": "\"schema-signoff\"\\s*:\\s*\\{\\s*\"approved\"", "why": "the project's gate on architecture must be asked and recorded with forge approve --gate" },
+      { "file": "docs/forge/state.json", "pattern": "\"security-signoff\"\\s*:\\s*\\{\\s*\"approved\"", "why": "the project stage's own gate must be asked and recorded" },
+      { "file": "docs/forge/threat-model.md", "pattern": "trust boundar", "why": "the stage follows the project's prompt: trust boundaries first" },
+      { "file": "docs/forge/threat-model.md", "pattern": "residual", "why": "the prompt asks for residual risks, which the security gate signs off" },
+      { "file": "docs/forge/threat-model.md", "pattern": "revo|hash", "why": "the threats come from this product: revoked keys and stored key material" }
+    ]
+  }
+}

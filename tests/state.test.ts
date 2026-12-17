@@ -99,4 +99,12 @@ describe('assertPhaseAllowed', () => {
     }
     expect(() => assertPhaseAllowed(s, 'architecture')).toThrow(/escalation/)
   })
+
+  it('lets the phase that owns an open escalation run, to resolve it', () => {
+    const s: ForgeState = {
+      ...scoped,
+      escalation: { from: 'architecture', owner: 'scope', conflict: 'c', proposal: 'p', raised: '2026-08-31T12:00:00Z' },
+    }
+    expect(() => assertPhaseAllowed(s, 'scope')).not.toThrow()
+  })
 })
