@@ -21,7 +21,7 @@
           { "point": "Riskiest assumptions say how v1 finds out", "met": true, "note": "Each assumption names the signal." },
           { "point": "Surfaces and size class are stated", "met": true, "note": "HTTP API only; size class tool, with a reason." }
         ],
-        "graded": "docs/forge/scope.md",
+        "graded": "2026-12-10T09:55:00.000Z",
         "digest": "0000000000000000000000000000000000000000000000000000000000000000",
         "model": "sonnet"
       }

@@ -116,6 +116,24 @@ describe('forge score', () => {
     expect(t).toContain('note 4')
   })
 
+  it('keeps what was written to state.json while the judge was running', async () => {
+    const verdict = await verdictFor('scope', 'thin', 2)
+    runner = async () => {
+      const s = await readJson()
+      await writeFile(stateFile(), JSON.stringify({
+        ...s, approvals: { scope: NOW }, escalation: { reason: 'mid-judge' },
+        scores: { architect: { Other: { failed: 'x', graded: NOW } } },
+      }))
+      return { text: verdict }
+    }
+    expect(await run('score', 'scope')).toBe(0)
+    const s = await readJson()
+    expect(s.approvals.scope).toBe(NOW)
+    expect(s.escalation).toEqual({ reason: 'mid-judge' })
+    expect(s.scores.architect.Other.failed).toBe('x')
+    expect(s.scores.scope['Scope quality'].label).toBe('thin')
+  })
+
   it('reports a pass', async () => {
     runner = reply(await verdictFor('scope', 'decisive', 5))
     expect(await run('score', 'scope')).toBe(0)
@@ -178,6 +196,16 @@ describe('forge approve — findings', () => {
     const lines = out.join('\n').split('\n')
     expect(lines.at(-1)).toMatch(/^next:/)
     expect(lines.findIndex(l => /finding/i.test(l))).toBeLessThan(lines.length - 1)
+  })
+
+  it('a second approval of a below-pass stage appends a second finding', async () => {
+    runner = reply(await verdictFor('scope', 'thin', 2))
+    await run('score', 'scope')
+    expect(await run('approve', 'scope')).toBe(0)
+    expect(await run('approve', 'scope')).toBe(0)
+    const s = await readJson()
+    expect(s.findings).toHaveLength(2)
+    expect(s.findings.map((f: any) => f.stage)).toEqual(['scope', 'scope'])
   })
 
   it('still approves when a scorer file is malformed, and says why', async () => {

@@ -47,7 +47,7 @@ silent workaround for a contradiction.
 
 ## Grade it
 
-Run `forge score <name>`. Show the person what it printed — label,
+Run `forge score <name>`. Run it in the foreground with a 10-minute Bash timeout (600000 ms), because the judge can take minutes. Show the person what it printed — label,
 score, and the unmet points — with the approval question. If a grade
 did not pass, say so plainly and offer to revise first; do not argue
 with the judge or re-run it to get a better grade. If it printed that

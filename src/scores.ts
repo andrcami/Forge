@@ -165,7 +165,9 @@ export async function scoresCommand(c: ScoresContext): Promise<number> {
     try {
       const { state, lines, scored } = await scoreStage(c.root, stage, { runner: c.judge ?? claudeRunner(settings.model), model: settings.model, now: () => c.now })
       if (!scored) { c.out(json ? '{}' : lines.join('\n')); return 0 }
-      await writeState(c.root, state)
+      // The judge takes minutes; re-read so only this stage's scores replace what is on disk now.
+      const fresh = await readState(c.root) ?? state
+      await writeState(c.root, { ...fresh, scores: { ...fresh.scores, [stage]: state.scores![stage] } })
       c.out(json ? JSON.stringify(state.scores![stage], null, 2) : lines.join('\n'))
       return 0
     } catch (e) {

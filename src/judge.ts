@@ -116,6 +116,9 @@ export async function judge(scorer: Scorer, docs: JudgeDoc[], run: JudgeRunner):
   return { failed: `The judge's reply was invalid twice: ${lastError}` }
 }
 
+/** How long a timed-out judge gets to exit on SIGTERM before it is sent SIGKILL. */
+const KILL_GRACE_MS = 2000
+
 /** No tools, no MCP, no saved session, and no user settings (so no plugins or hooks). */
 export const judgeArgs = (model: string): string[] =>
   ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '']
@@ -139,8 +142,12 @@ export function claudeRunner(model: string, opts: { timeoutMs?: number; env?: No
     let settled = false
     const finish = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f() } }
     const timer = setTimeout(() => {
+      // SIGTERM first; a child that ignores it is killed outright after the grace period.
       child.kill()
-      finish(() => reject(new Error(`claude timed out after ${Math.round(timeoutMs / 1000)}s`)))
+      const hard = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* already gone */ } }, KILL_GRACE_MS)
+      hard.unref()
+      child.once('close', () => clearTimeout(hard))
+      finish(() => reject(new Error(`claude timed out after ${timeoutMs >= 1000 ? Math.round(timeoutMs / 1000) + 's' : timeoutMs + 'ms'}`)))
     }, timeoutMs)
     child.stdout.setEncoding('utf8').on('data', (d: string) => { stdout += d })
     child.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d })

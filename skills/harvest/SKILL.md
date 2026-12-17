@@ -59,17 +59,15 @@ about this project (a missing flow) is a project lesson or a
 `status.md` gap; a point that is about how Forge's phase did its work
 (non-goals came out as disclaimers) is a portable candidate, tagged
 `skill:<phase>` and `source:scorer`. Search the library first: if the
-same point failed in another project, reuse that lesson's id so the
-write becomes its second sighting.
-A portable lesson from a point gets the id `scorer-<scorer slug>-<point
-slug>` (for example `scorer-scope-non-goals-are-decisions`), so the same
-point failing in another project lands on the same lesson.
+same point failed in another project, use the same lesson id so the
+write becomes its second sighting. Use the lesson id that `forge scores
+findings` prints under each unmet point (`lesson id:`); it has the form
+`scorer-<scorer slug>-<point slug>` (for example
+`scorer-scope-non-goals-are-decisions`), so the same point failing in
+another project lands on the same lesson. Do not compute it.
 When done, run `forge scores done <stage>` for each stage handled, so
 the same points are not proposed again — including points the person
 declined.
-
-Use the id that `forge scores findings` prints under each unmet point
-(`lesson id:`). Do not compute it.
 
 ## How to write it
 

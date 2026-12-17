@@ -168,4 +168,34 @@ describe('claudeRunner', () => {
     const run = claudeRunner('sonnet', { env: { ...process.env, FORGE_JUDGE_CMD: script } })
     expect(await run('hello')).toEqual({ text: '{"x":5}', costUsd: 0 })
   })
+  const stub = (body: string) => {
+    const script = join(mkdtempSync(join(tmpdir(), 'judge-stub-')), 'stub.mjs')
+    writeFileSync(script, body)
+    return script
+  }
+  it('times out a judge that never answers, as a failure and not a hang', async () => {
+    const script = stub(`setInterval(() => {}, 1000)`)
+    const run = claudeRunner('sonnet', { timeoutMs: 200, env: { ...process.env, FORGE_JUDGE_CMD: script } })
+    const t0 = Date.now()
+    const r = await judge(scorer, [{ path: 'docs/scope.md', text: 'x', role: 'graded' }], run)
+    expect('failed' in r && r.failed).toMatch(/timed out/)
+    expect(Date.now() - t0).toBeLessThan(5000)
+  })
+  it.skipIf(process.platform === 'win32')('settles even when the judge ignores SIGTERM', async () => {
+    const script = stub(`process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)`)
+    const run = claudeRunner('sonnet', { timeoutMs: 200, env: { ...process.env, FORGE_JUDGE_CMD: script } })
+    await expect(run('x')).rejects.toThrow(/timed out/)
+  })
+  it('reports a missing binary as a failure, not a throw', async () => {
+    const prev = process.env.CLAUDE_BIN
+    process.env.CLAUDE_BIN = join(tmpdir(), 'no-such-dir', 'no-such-claude')
+    try {
+      const env = { ...process.env }
+      delete env.FORGE_JUDGE_CMD
+      const r = await judge(scorer, [{ path: 'docs/scope.md', text: 'x', role: 'graded' }], claudeRunner('sonnet', { env }))
+      expect('failed' in r && r.failed).toMatch(/ENOENT|no-such-claude/)
+    } finally {
+      if (prev === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = prev
+    }
+  })
 })

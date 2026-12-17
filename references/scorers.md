@@ -79,6 +79,7 @@ The score comes from the label the judge picks. The judge does not give a number
 Notes:
 
 - `forge score` needs `docs/forge/state.json`. The scope phase writes it first.
+- The judge can take minutes, so run `forge score` in the foreground with a 10-minute Bash timeout (600000 ms); the Bash tool's default of 2 minutes can cut it off.
 - A stage with no scorer prints "no scorer grades <stage>" and exits 0.
 - If a scorer fails (no `claude`, timeout, or invalid output twice), `forge score`
   prints the reason, records it, and exits 0.
