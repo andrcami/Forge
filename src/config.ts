@@ -5,6 +5,8 @@ import type { StoreConfig } from './store/types.js'
 
 export interface ForgeConfig {
   store: StoreConfig
+  /** Machine-only: where `forge dashboard` looks for projects. Roots are expanded like store.path. */
+  dashboard?: { projectRoots: string[] }
 }
 
 export const DEFAULT_CONFIG: ForgeConfig = {
@@ -33,7 +35,15 @@ export async function loadConfig(home: string = homedir()): Promise<ForgeConfig>
   if (backend !== 'local' && backend !== 'git') {
     throw new Error(`unknown store backend in ${file}: ${String(backend)}`)
   }
-  return { store: { ...parsed.store, path: expand(parsed.store.path, home) } }
+  const config: ForgeConfig = { store: { ...parsed.store, path: expand(parsed.store.path, home) } }
+  if (parsed.dashboard !== undefined) {
+    const roots = (parsed.dashboard as { projectRoots?: unknown } | null)?.projectRoots
+    if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string')) {
+      throw new Error(`dashboard.projectRoots in ${file} must be an array of strings`)
+    }
+    config.dashboard = { projectRoots: roots.map((r) => expand(r, home)) }
+  }
+  return config
 }
 
 /** The project file that overrides the machine config for one project. */

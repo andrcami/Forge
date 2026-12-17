@@ -46,6 +46,40 @@ describe('loadConfig', () => {
     }))
     await expect(loadConfig(home)).rejects.toThrow(/backend/)
   })
+
+  it('reads dashboard.projectRoots and expands ~', async () => {
+    const dir = join(home, '.claude', 'forge')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'config.json'), JSON.stringify({
+      store: { backend: 'local', path: '~/l' },
+      dashboard: { projectRoots: ['~/code', 'C:/dev-Projects'] },
+    }))
+    const cfg = await loadConfig(home)
+    expect(cfg.dashboard?.projectRoots).toEqual([join(home, 'code'), 'C:/dev-Projects'])
+  })
+
+  it('leaves dashboard undefined when absent', async () => {
+    const dir = join(home, '.claude', 'forge')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'config.json'), JSON.stringify({ store: { backend: 'local', path: '~/l' } }))
+    const cfg = await loadConfig(home)
+    expect(cfg.dashboard).toBeUndefined()
+  })
+
+  it('rejects projectRoots that is not an array of strings', async () => {
+    const dir = join(home, '.claude', 'forge')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'config.json'), JSON.stringify({
+      store: { backend: 'local', path: '~/l' },
+      dashboard: { projectRoots: '~/code' },
+    }))
+    await expect(loadConfig(home)).rejects.toThrow(/dashboard\.projectRoots/)
+    await writeFile(join(dir, 'config.json'), JSON.stringify({
+      store: { backend: 'local', path: '~/l' },
+      dashboard: { projectRoots: ['~/code', 42] },
+    }))
+    await expect(loadConfig(home)).rejects.toThrow(/dashboard\.projectRoots/)
+  })
 })
 
 describe('resolveConfig — per-project override', () => {
