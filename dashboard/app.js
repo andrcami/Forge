@@ -121,7 +121,7 @@ function renderOverview(o) {
     tile(st.nearDuplicatePairs, 'near-duplicate pairs'),
     tile(o.projectLessonTotal, 'project lessons')))
 
-  const opt = h('button', { class: 'action primary', text: 'Optimise lessons', disabled: !o.optimiseAvailable, onclick: startOptimise })
+  const opt = h('button', { id: 'optimise-btn', class: 'action primary', text: 'Optimise lessons', disabled: !o.optimiseAvailable || optimiseActive, onclick: startOptimise })
   root.append(h('div', { class: 'toolbar' }, opt,
     o.optimiseAvailable ? null : h('span', { class: 'muted', text: 'Unavailable: claude is not on PATH.' })))
 
@@ -134,10 +134,18 @@ function renderOverview(o) {
   if (st.nearDuplicateTags && st.nearDuplicateTags.length) {
     root.append(h('p', { class: 'muted', text: 'Similar tags: ' + st.nearDuplicateTags.map(p => p.join(' / ')).join(', ') }))
   }
+  if (st.newest && st.newest.length) {
+    root.append(h('h2', { text: 'Newest lessons' }),
+      h('ul', { class: 'newest' }, st.newest.map(n =>
+        h('li', null, h('span', { class: 'id', text: n.id }), ' ', h('span', { class: 'muted', text: n.date })))))
+  }
 
   root.append(h('h2', { text: 'Companions' }), companionsTable(o.companions || []))
   loadLatest()
 }
+
+// Red only when something needs doing; "newer than tested" and the like are neutral.
+const stateClass = s => (s === 'current' ? 'good' : s === 'BEHIND' || s === 'not installed' ? 'bad' : 'muted')
 
 function companionsTable(rows) {
   if (!rows.length) return h('p', { class: 'muted', text: 'No companions reported.' })
@@ -149,7 +157,7 @@ function companionsTable(rows) {
       h('td', { text: r.tag }),
       h('td', { text: r.installed || '-' }),
       h('td', { class: 'latest', text: '...' }),
-      h('td', { class: r.state === 'current' ? 'good' : 'bad', text: r.state }),
+      h('td', { class: stateClass(r.state), text: r.state }),
       h('td', null, needs ? h('code', { text: r.update }) : null)))
   }
   return h('table', null,
@@ -235,35 +243,52 @@ function lessonCard(l) {
 
 // ---------- optimise ----------
 let optimiseTimer = null
+let optimiseActive = false // a run is starting or going; the button stays off until it ends
+let optimiseRun = null // the run the panel shows; a poll for any other run stops
+
+function setOptimiseActive(on) {
+  optimiseActive = on
+  const btn = $('optimise-btn')
+  if (btn) btn.disabled = on || !(state.overview && state.overview.optimiseAvailable)
+}
 
 async function startOptimise() {
-  const box = clear($('optimise'))
-  const panel = h('div', { class: 'panel' })
-  box.append(panel)
-  const status = h('p', { text: 'Starting...' })
-  const results = h('div')
-  panel.append(h('h2', { text: 'Optimise lessons' }), status, results)
+  if (optimiseActive) return
+  setOptimiseActive(true)
+  const box = $('optimise')
   let runId
   try {
     runId = (await api('/api/optimise', { method: 'POST' })).runId
   } catch (e) {
-    status.className = 'bad'
-    status.textContent = errText(e)
+    // Keep whatever the panel showed; just say why this start failed.
+    box.prepend(h('p', { class: 'bad', text: `Could not start Optimise: ${errText(e)}` }))
+    setOptimiseActive(false)
     return
   }
   clearTimeout(optimiseTimer)
+  optimiseRun = runId
+  const panel = h('div', { class: 'panel' })
+  const status = h('p', { text: 'Starting...' })
+  const results = h('div')
+  panel.append(h('h2', { text: 'Optimise lessons' }), status, results)
+  clear(box).append(panel)
   const poll = async () => {
+    if (optimiseRun !== runId) return
     let run
     try { run = await api(`/api/optimise/${encodeURIComponent(runId)}`) } catch (e) {
+      if (optimiseRun !== runId) return
       status.className = 'bad'
       status.textContent = errText(e)
+      setOptimiseActive(false)
       return
     }
+    if (optimiseRun !== runId) return
     if (!run.finished) {
       status.textContent = `Looking at groups: ${run.done}/${run.total}`
       optimiseTimer = setTimeout(poll, 1000)
       return
     }
+    setOptimiseActive(false)
     if (run.error) {
       status.className = 'bad'
       status.textContent = `Optimise failed: ${run.error}`
@@ -299,8 +324,17 @@ function proposalCard(p) {
       btn.disabled = true
       try {
         const r = await api('/api/apply', { method: 'POST', body: { proposalId: p.id } })
-        const removed = (r.removed || []).length
-        clear(result).append(h('p', { class: 'good', text: `Applied: ${r.lesson.id} (${removed} removed).` }))
+        const removed = r.removed || []
+        const dropped = r.droppedTags || []
+        const what = `${r.lesson.id}${removed.length ? ` (removed ${removed.join(', ')})` : ''}`
+        clear(result)
+        if (r.pushError) {
+          result.append(h('p', { class: 'warn', text: `Merged locally, push failed: ${r.pushError}. Push the lesson library clone by hand. Kept ${what}.` }))
+        } else {
+          const where = r.pushed === true ? 'merged and pushed' : 'merged (no remote, nothing to push)'
+          result.append(h('p', { class: 'good', text: `Applied: ${what}, ${where}.` }))
+        }
+        result.append(h('p', { class: 'muted', text: dropped.length ? `Dropped tags: ${dropped.join(', ')}` : 'No tags dropped.' }))
         loadOverview()
       } catch (e) {
         btn.disabled = false

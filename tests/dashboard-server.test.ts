@@ -9,6 +9,8 @@ import { serializeLesson, type Lesson } from '../src/lesson.js'
 import type { RunClaude } from '../src/dashboard/optimise.js'
 import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
+import { LocalStore } from '../src/store/local.js'
+import type { MergeResult } from '../src/store/types.js'
 
 function lesson(id: string, body: string, tags: string[], project: string, status: Lesson['status'] = 'observed'): Lesson {
   return {
@@ -391,6 +393,83 @@ describe('dashboard server: optimise and apply', () => {
     const r2 = await send('/api/apply', { method: 'POST', body: { proposalId: merge.id } })
     expect(r2.status).toBe(409)
     expect(r2.json().error).toMatch(/changed since/)
+  })
+
+  /** A store over the test library whose merge runs `merge` in place of the real one. */
+  function storeWith(merge: (real: LocalStore, into: Lesson, from: string[]) => Promise<MergeResult>, calls: string[] = []) {
+    return () => {
+      const real = new LocalStore(lib)
+      return Object.assign(Object.create(real) as LocalStore, {
+        merge: (into: Lesson, from: string[]) => { calls.push('merge'); return merge(real, into, from) },
+      })
+    }
+  }
+
+  async function mergeProposal() {
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    return run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+  }
+
+  it('a local store reports pushed: null and the dropped tags', async () => {
+    await start({ runClaude: async () => MERGE_REPLY })
+    const applied = await send('/api/apply', { method: 'POST', body: { proposalId: (await mergeProposal()).id } })
+    expect(applied.status).toBe(200)
+    expect(applied.json().pushed).toBeNull()
+    expect(applied.json().droppedTags).toEqual(['domain:auth'])
+  })
+
+  it('merged locally but the push failed: 200 with pushed false and the reason; the proposal is dropped', async () => {
+    const createStore = storeWith(async (real, into, from) => {
+      await real.merge(into, from) // the local commit lands…
+      throw new Error('push rejected: remote unreachable') // …then the push fails
+    })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const proposal = await mergeProposal()
+    const res = await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })
+    expect(res.status).toBe(200)
+    const body = res.json()
+    expect(body.pushed).toBe(false)
+    expect(body.pushError).toMatch(/push rejected/)
+    expect(body.lesson.id).toBe('http-client-timeout')
+    expect(body.removed).toEqual(['outbound-request-timeouts'])
+    expect(body.droppedTags).toEqual(['domain:auth'])
+    expect((await send('/api/lessons')).json()).toHaveLength(2)
+    expect((await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })).status).toBe(404)
+  })
+
+  it('a failure before the merge lands is 500 with the message, and the proposal stays', async () => {
+    const createStore = storeWith(async () => { throw new Error('could not pull the lesson library: offline') })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const proposal = await mergeProposal()
+    const res = await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })
+    expect(res.status).toBe(500)
+    expect(res.json().error).toMatch(/could not pull/)
+    expect((await send('/api/lessons')).json()).toHaveLength(3)
+    // still applicable once the cause is fixed: a retry is not called stale
+    const again = await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })
+    expect(again.status).toBe(500)
+    expect(again.json().error).not.toMatch(/changed since/)
+  })
+
+  it('apply waits for an in-flight sync before merging', async () => {
+    let release!: () => void
+    let syncs = 0
+    const calls: string[] = []
+    const sync = fakeSync(() => {
+      syncs++
+      if (syncs === 1) return Promise.resolve()
+      return new Promise<void>(r => { release = () => { calls.push('sync done'); r() } })
+    })
+    const createStore = storeWith((real, into, from) => real.merge(into, from), calls)
+    await start({ runClaude: async () => MERGE_REPLY, createStore, sync })
+    const proposal = await mergeProposal()
+    await send('/api/refresh', { method: 'POST' })
+    const applied = send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })
+    await new Promise(r => setTimeout(r, 50))
+    expect(calls).toEqual([])
+    release()
+    expect((await applied).status).toBe(200)
+    expect(calls).toEqual(['sync done', 'merge'])
   })
 })
 

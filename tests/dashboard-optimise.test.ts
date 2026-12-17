@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
 import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { apply, buildPrompt, claudeRunner, groupPairs, suggest, toProposal, type Proposal, type RunClaude } from '../src/dashboard/optimise.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 import { LocalStore } from '../src/store/local.js'
@@ -158,7 +160,7 @@ describe('suggest', () => {
     expect(proposals[0].verdict).toBe('invalid')
     expect(proposals[0].error).toContain('claude exited with code 1')
     expect(proposals[1].verdict).toBe('distinct')
-    expect(progress).toEqual([[1, 2], [2, 2]])
+    expect(progress).toEqual([[0, 2], [1, 2], [2, 2]])
   })
   it('leaves retired lessons out of every group', async () => {
     const old = lesson('old-http-timeout', a.body, a.tags, 'zeta', 'retired')
@@ -246,5 +248,40 @@ describe('claudeRunner', () => {
   it('is a function when the binary exists', () => {
     const deps = { platform: 'linux' as const, env: { PATH: '/usr/bin' }, exists: (p: string) => p === join('/usr/bin', 'claude'), npmRoot: () => null, where: () => [] }
     expect(typeof claudeRunner(1000, deps)).toBe('function')
+  })
+
+  /** A spawn stand-in that records its args and replies with a JSON envelope. */
+  function fakeSpawn(calls: string[][]) {
+    return ((_bin: string, args: readonly string[]) => {
+      calls.push([...args])
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: () => true,
+      })
+      child.stdin.on('finish', () => {
+        child.stdout.end(JSON.stringify({ result: 'ok' }))
+        child.stderr.end()
+        setImmediate(() => child.emit('close', 0))
+      })
+      return child
+    }) as unknown as typeof import('node:child_process').spawn
+  }
+  const linuxDeps = (env: Record<string, string>) => ({
+    platform: 'linux' as const, env: { PATH: '/usr/bin', ...env },
+    exists: (p: string) => p === join('/usr/bin', 'claude'), npmRoot: () => null, where: () => [],
+  })
+
+  it('pins the model: sonnet by default', async () => {
+    const calls: string[][] = []
+    const run = claudeRunner(1000, linuxDeps({}), fakeSpawn(calls))!
+    expect(await run('hi')).toBe('ok')
+    const i = calls[0].indexOf('--model')
+    expect(i).toBeGreaterThan(-1)
+    expect(calls[0][i + 1]).toBe('sonnet')
+  })
+  it('pins the model: FORGE_OPTIMISE_MODEL overrides it', async () => {
+    const calls: string[][] = []
+    const run = claudeRunner(1000, linuxDeps({ FORGE_OPTIMISE_MODEL: 'opus' }), fakeSpawn(calls))!
+    await run('hi')
+    expect(calls[0][calls[0].indexOf('--model') + 1]).toBe('opus')
   })
 })

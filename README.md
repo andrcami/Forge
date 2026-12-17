@@ -189,9 +189,14 @@ near-duplicates, companion versions, and each Forge project with its phase,
 diagrams, graphify graph and project lessons. **Optimise lessons** asks Claude
 (the `claude` CLI, no tools) which near-duplicate lessons state one rule; nothing
 changes until you press **Apply** on a suggestion, which merges through the store
-like `forge lessons merge`.
+like `forge lessons merge`. Optimise runs Claude on the `sonnet` model; set
+`FORGE_OPTIMISE_MODEL` (for example `FORGE_OPTIMISE_MODEL=opus`) before starting
+the dashboard to use another. If Apply commits the merge but the push fails, the
+page says so and the merge stays in the local clone until you push it.
 
 The dashboard always uses the machine config, never a project's `.forge.json`.
+It reads the config once, when it starts: restart `forge dashboard` after
+changing it.
 It finds projects registered with `forge projects add` (the scope phase does this
 for you), and the direct children of any folder listed in
 `~/.claude/forge/config.json`:

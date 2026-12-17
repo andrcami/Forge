@@ -17,8 +17,9 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
+import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
-import { apply, suggest, type Proposal, type RunClaude } from './optimise.js'
+import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
 
 export interface DashboardDeps {
   home: string
@@ -30,7 +31,12 @@ export interface DashboardDeps {
   lsRemote?: LsRemoteAsync
   /** injected in tests */
   sync?: ReturnType<typeof createSync>
+  /** injected in tests; defaults to the configured store */
+  createStore?: (config: StoreConfig) => LessonStore
 }
+
+/** POST /api/apply's answer. `pushed` is null for a store that does not push. */
+export interface ApplyResponse extends MergeResult { pushed: boolean | null; pushError?: string }
 
 export interface Dashboard { url: string; token: string; port: number; close(): Promise<void> }
 
@@ -109,6 +115,29 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let running: string | null = null
   let applying = false
   let boundPort = 0
+  // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
+  let syncing: Promise<void> = Promise.resolve()
+  const startSync = () => {
+    syncing = sync.start().catch(() => { /* a failed pull is kept in sync.status() */ })
+  }
+  const makeStore = deps.createStore ?? createStore
+  const pushes = config.store.backend === 'git' && !!config.store.remote
+
+  /**
+   * After a failed merge: did it land in the local clone anyway (GitStore
+   * commits, then pushes)? Read from disk, with no pull, since the remote may
+   * be what failed. Landed means the kept lesson has the merged body and no
+   * other source answers under its own id.
+   */
+  async function landedLocally(p: Proposal): Promise<MergeResult | null> {
+    const merged = p.merged!
+    const { lessons } = await library().catch(() => ({ lessons: [] as Proposal['sources'] }))
+    const kept = lessons.find(l => l.id === merged.id)
+    if (!kept || kept.body !== merged.body) return null
+    const removed = p.sources.map(s => s.id).filter(id => id !== merged.id)
+    if (removed.some(id => lessons.some(l => l.id === id))) return null
+    return { lesson: kept, removed, droppedTags: p.droppedTags }
+  }
 
   const roots = () => config.dashboard?.projectRoots ?? []
   const projects = () => listProjects(deps.home, roots())
@@ -214,7 +243,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/refresh') {
       route('POST')
-      void sync.start()
+      startSync()
       return json(res, 200, sync.status())
     }
 
@@ -266,11 +295,21 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (applying) throw new HttpError(409, 'another Apply is still running')
       applying = true
       try {
-        const result = await apply(proposal, createStore(config.store))
-        proposals.delete(proposalId)
-        return json(res, 200, result)
-      } catch (e) {
-        throw new HttpError(409, message(e))
+        await syncing
+        try {
+          const result = await apply(proposal, makeStore(config.store))
+          proposals.delete(proposalId)
+          const body: ApplyResponse = { ...result, pushed: pushes ? true : null }
+          return json(res, 200, body)
+        } catch (e) {
+          if (e instanceof StaleProposalError) throw new HttpError(409, e.message)
+          const landed = await landedLocally(proposal)
+          if (!landed) throw new HttpError(500, message(e))
+          // Committed in the clone, not pushed: report it as done locally so a retry is not called stale.
+          proposals.delete(proposalId)
+          const body: ApplyResponse = { ...landed, pushed: false, pushError: message(e) }
+          return json(res, 200, body)
+        }
       } finally {
         applying = false
       }
@@ -330,7 +369,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   })
   boundPort = (server.address() as AddressInfo).port
   // Pull in the background; the page reads the local clone meanwhile. A failed pull is kept in sync.status().
-  void sync.start()
+  startSync()
 
   return {
     url: `http://127.0.0.1:${boundPort}/?t=${token}`,

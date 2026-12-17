@@ -20,6 +20,8 @@ import type { LessonStore, MergeResult } from '../store/types.js'
 export type RunClaude = (prompt: string) => Promise<string>
 
 const DEFAULT_TIMEOUT_MS = 120_000
+/** Overridden by FORGE_OPTIMISE_MODEL. */
+const DEFAULT_MODEL = 'sonnet'
 
 /** True when `bin` names a file that exists, directly or on PATH. */
 function binExists(bin: string, deps: ClaudeBinDeps): boolean {
@@ -34,14 +36,20 @@ function binExists(bin: string, deps: ClaudeBinDeps): boolean {
  * A runner for `claude -p`, or null when the binary cannot be found. The CLI
  * runs with no tools and no MCP servers, takes the prompt on stdin (no shell
  * quoting on Windows), and replies with its JSON envelope; this returns the
- * envelope's `result`.
+ * envelope's `result`. The model is FORGE_OPTIMISE_MODEL, else sonnet.
  */
-export function claudeRunner(timeoutMs: number = DEFAULT_TIMEOUT_MS, deps: ClaudeBinDeps = systemDeps): RunClaude | null {
+export function claudeRunner(
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  deps: ClaudeBinDeps = systemDeps,
+  spawnFn: typeof spawn = spawn,
+): RunClaude | null {
   const bin = resolveClaudeBin(deps)
   if (!binExists(bin, deps)) return null
-  const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence']
+  // Pinned so verdicts do not drift with the user's default model.
+  const model = deps.env.FORGE_OPTIMISE_MODEL || DEFAULT_MODEL
+  const args = ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence']
   return prompt => new Promise<string>((resolve, reject) => {
-    const child = spawn(bin, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawnFn(bin, args, { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     let stdout = ''
     let stderr = ''
     let settled = false
@@ -209,6 +217,7 @@ export async function suggest(
   const groups = groupPairs(similarPairs(active, opts.min ?? SIMILAR_MIN), opts.cap ?? 10)
     .filter(g => g.every(l => l.status !== 'retired'))
   const proposals: Proposal[] = []
+  opts.onProgress?.(0, groups.length)
   for (const group of groups) {
     try {
       proposals.push(toProposal(group, await run(buildPrompt(group))))
@@ -224,6 +233,11 @@ export async function suggest(
 }
 
 const CHANGED = 'lessons changed since this suggestion — run Optimise again'
+
+/** Apply refused because a source changed since the proposal was made; nothing was written. */
+export class StaleProposalError extends Error {
+  constructor() { super(CHANGED) }
+}
 const sameTags = (x: string[], y: string[]) => JSON.stringify([...x].sort()) === JSON.stringify([...y].sort())
 
 /**
@@ -234,7 +248,7 @@ export async function apply(p: Proposal, store: LessonStore): Promise<MergeResul
   if (p.verdict !== 'merge' || !p.merged) throw new Error(`only a merge proposal can be applied (this one is ${p.verdict})`)
   for (const s of p.sources) {
     const now = await store.read(s.id)
-    if (!now || now.id !== s.id || now.body !== s.body || !sameTags(now.tags, s.tags)) throw new Error(CHANGED)
+    if (!now || now.id !== s.id || now.body !== s.body || !sameTags(now.tags, s.tags)) throw new StaleProposalError()
   }
   // The merged lesson carries the kept source's evidence, and that source is in
   // `from` too; the store folds evidence by project and ref, so none is doubled.
