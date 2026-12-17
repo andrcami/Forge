@@ -49,6 +49,12 @@ export interface PhaseExpectation {
     plugins?: PluginPin[]
     /** Also run the generated e2e command (needs a browser). Install and test always run. */
     e2e?: boolean
+    /**
+     * A Node script, relative to the sample dir, that stands in for the judge's
+     * `claude -p`: the runner sets FORGE_JUDGE_CMD to it for every phase, so the
+     * grade is the same on every run.
+     */
+    judgeStub?: string
   }
   expect: ContentExpect & {
     sizeClass: 'throwaway' | 'tool' | 'product'
@@ -209,6 +215,10 @@ export function validateExpectation(e: unknown): string[] {
       errs.push(`harness plugin ${p.name}: track must be "tags" or "branch"`)
     }
   }
+  const stub = (x as PhaseExpectation).harness?.judgeStub
+  if (stub !== undefined && (typeof stub !== 'string' || !stub || isAbsolute(stub) || /^[a-z]:/i.test(stub) || stub.split(/[\\/]/).includes('..'))) {
+    errs.push('harness.judgeStub must be a path inside the sample directory, without ..')
+  }
   const ex = (x as PhaseExpectation).expect
   if (!ex) return [...errs, 'expect missing']
   const alts = (x as PhaseExpectation).anyOf
@@ -337,6 +347,20 @@ async function checkOutcomes(dir: string, exp: PhaseExpectation, forgeRoot: stri
   return all
 }
 
+/** The scorers Forge ships, by the stage they grade: stage -> scorer names. */
+async function forgeScorerNames(forgeRoot: string): Promise<Record<string, string[]>> {
+  const root = join(forgeRoot, 'references', 'scorers')
+  const out: Record<string, string[]> = {}
+  for (const slug of await readdir(root).catch(() => [] as string[])) {
+    const raw = await readIf(join(root, slug, 'scorer.md'))
+    if (!raw) continue
+    const fm = parseFrontmatter(raw).data
+    if (typeof fm.name !== 'string' || !Array.isArray(fm.stages)) continue
+    for (const st of fm.stages) (out[String(st)] ??= []).push(fm.name)
+  }
+  return out
+}
+
 type Fail = (check: string, message: string) => void
 
 /** The phase run's state, documents, and build output. False when there is no usable state to check further. */
@@ -362,6 +386,13 @@ async function checkPhases(dir: string, exp: PhaseExpectation, forgeRoot: string
     const stamped = typeof approvals[a] === 'string' && !Number.isNaN(Date.parse(approvals[a]))
     if (ex.approvals.includes(a as any) && !stamped) fail('state.approvals', `${a} should be approved with an ISO timestamp`)
     if (!ex.approvals.includes(a as any) && approvals[a]) fail('state.approvals', `${a} should not be approved`)
+  }
+  // a stage with a Forge scorer is graded before it is approved; a failed grade still counts
+  const scored = await forgeScorerNames(forgeRoot)
+  for (const [stage, approved] of Object.entries(approvals)) {
+    if (!approved) continue
+    const have = state.scores?.[stage] ?? {}
+    if ((scored[stage] ?? []).some(name => !have[name])) fail('state.scores', `${stage} was approved without a grade`)
   }
   if (ex.escalation === null && state.escalation) fail('state.escalation', `unexpected escalation: ${JSON.stringify(state.escalation)}`)
   if (ex.escalation) {

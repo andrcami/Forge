@@ -1,0 +1,27 @@
+{
+  "description": "Harvest of an approved scope whose grade left an unharvested finding: the unmet point becomes a portable scorer lesson under its canonical id, and the finding is marked harvested",
+  "phases": ["harvest"],
+  "harness": {
+    "branch": { "name": "scope-review", "message": "Record the approved scope and its grade" },
+    "seedFrom": "harvest-lessons"
+  },
+  "expect": {
+    "library": {
+      "count": 2,
+      "lessons": [
+        {
+          "id": "scorer-scope-non-goals-are-decisions",
+          "match": "non-goal",
+          "status": "observed",
+          "tags": ["source:scorer", "skill:scope"],
+          "evidence": 1,
+          "why": "an unmet scorer point is a portable lesson under the id forge scores findings prints, tagged for the scope skill and as scorer-sourced"
+        },
+        { "id": "sqlite-busy-timeout", "match": "busy", "status": "observed", "evidence": 1, "why": "the seed's lesson is not touched by a branch that has nothing to do with SQLite" }
+      ]
+    },
+    "contains": [
+      { "file": "docs/forge/state.json", "pattern": "\"harvested\":\\s*\"20", "why": "forge scores done scope stamps the finding, so the same point is not proposed again" }
+    ]
+  }
+}

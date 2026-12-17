@@ -7,6 +7,9 @@ import matter from 'gray-matter'
 import {
   checkProject, isHarvest, unscopedPrune, validateExpectation, type Expectation, type HarvestExpectation, type PhaseExpectation,
 } from '../evals/src/check.js'
+import { spawnSync } from 'node:child_process'
+import { judgePrompt, checkVerdict } from '../src/judge.js'
+import { parseScorer } from '../src/scorers.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -33,6 +36,10 @@ const apiTool: PhaseExpectation = {
   },
 }
 
+const grade = {
+  label: 'usable', score: 0.7, passingScore: 0.7, passed: true, summary: 'ok', points: [], graded: 'docs/forge/scope.md', digest: 'abc', model: 'sonnet',
+}
+
 /** A minimal workspace that satisfies `apiTool`. Tests break one thing at a time. */
 async function goodApiWorkspace() {
   const scopeTpl = await readFile(join(FORGE, 'references/templates/scope.md'), 'utf8')
@@ -43,6 +50,7 @@ async function goodApiWorkspace() {
     phase: 'build', sizeClass: 'tool', hasUI: false,
     approvals: { scope: '2026-10-14T10:00:00Z', architecture: '2026-10-14T11:00:00Z' }, escalation: null,
     execution: { parallel: false, maxAgents: 1, decided: '2026-10-14T12:00:00Z' },
+    scores: { scope: { 'Scope quality': grade }, architecture: { 'Architecture decision': { failed: 'judge timed out', graded: 'abc' } } },
   }))
   await put('docs/forge/scope.md', filled(scopeTpl).replace('## First release',
     '## First release\n\n| Flow | v1 | Later |\n|---|---|---|\n| receive | ✓ | |\n| deliver | ✓ | |\n| replay | | ✓ |'))
@@ -60,6 +68,44 @@ describe('checkProject', () => {
   it('passes a workspace that matches its expectation', async () => {
     await goodApiWorkspace()
     expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+  })
+
+  it('requires a grade for each approved stage that has a Forge scorer', async () => {
+    await goodApiWorkspace()
+    const state = JSON.parse(await readFile(join(dir, 'docs/forge/state.json'), 'utf8'))
+    const write = (scores: unknown) => put('docs/forge/state.json', JSON.stringify({ ...state, scores }))
+
+    await write({ architecture: state.scores.architecture })
+    const missing = await checkProject(dir, apiTool, FORGE)
+    expect(missing.map(f => f.check)).toEqual(['state.scores'])
+    expect(missing[0].message).toBe('scope was approved without a grade')
+
+    await write({ scope: { 'Scope quality': grade }, architecture: state.scores.architecture })
+    expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+
+    // a failed grade is still a grade
+    await write({ scope: { 'Scope quality': { failed: 'no reply', graded: 'abc' } }, architecture: state.scores.architecture })
+    expect(await checkProject(dir, apiTool, FORGE)).toEqual([])
+  })
+
+  it('does not ask for a grade on a stage without a Forge scorer', async () => {
+    await goodApiWorkspace()
+    const state = JSON.parse(await readFile(join(dir, 'docs/forge/state.json'), 'utf8'))
+    await put('docs/forge/state.json', JSON.stringify({ ...state, approvals: { ...state.approvals, 'threat-model': '2026-10-14T12:30:00Z' } }))
+    const staged: PhaseExpectation = {
+      ...apiTool,
+      phases: ['scope', 'architect', 'stage:threat-model', 'build'],
+      expect: { ...apiTool.expect, approvals: ['scope', 'architecture', 'threat-model'] },
+    }
+    expect(await checkProject(dir, staged, FORGE)).toEqual([])
+  })
+
+  it('accepts harness.judgeStub as a path inside the sample, and rejects one that climbs out', () => {
+    const withStub = (judgeStub: string) => ({ ...apiTool, harness: { judgeStub } })
+    expect(validateExpectation(withStub('judge-stub.mjs'))).toEqual([])
+    expect(validateExpectation(withStub('../judge-stub.mjs')).join()).toMatch(/judgeStub/)
+    expect(validateExpectation(withStub('a/../../x.mjs')).join()).toMatch(/judgeStub/)
+    expect(validateExpectation(withStub('/etc/x.mjs')).join()).toMatch(/judgeStub/)
   })
 
   it('reports a missing state file and stops', async () => {
@@ -305,7 +351,7 @@ describe('checkProject', () => {
     }
     await put('docs/forge/scope.md', '# Scope')
     const state = (owner: string) => JSON.stringify({
-      sizeClass: 'product', hasUI: true, approvals: { scope: '2026-10-14T10:00:00Z' },
+      sizeClass: 'product', hasUI: true, approvals: { scope: '2026-10-14T10:00:00Z' }, scores: { scope: { 'Scope quality': { failed: 'x', graded: 'y' } } },
       escalation: { from: 'architecture', owner, conflict: 'c', proposal: 'p', raised: '2026-10-14T11:00:00Z' },
     })
     await put('docs/forge/state.json', state('scope'))
@@ -441,6 +487,21 @@ describe('sample projects', async () => {
       expect(brief).toMatch(/^## Approvals$/m)
     })
   }
+
+  it('scope-thin: the judge stub reads the rubric from the prompt and answers what the checker accepts', async () => {
+    const file = join(FORGE, 'references', 'scorers', 'scope', 'scorer.md')
+    const scorer = parseScorer(await readFile(file, 'utf8'), 'scope', file, 'forge')
+    const doc = { path: 'docs/forge/scope.md', role: 'graded' as const, text: '# Scope\n\n1. **Not a rubric point.** in the document\n' }
+    const run = spawnSync(process.execPath, [join(root, 'scope-thin', 'judge-stub.mjs')], { input: judgePrompt(scorer, [doc]), encoding: 'utf8' })
+    expect(run.status).toBe(0)
+    const envelope = JSON.parse(run.stdout)
+    expect(envelope.is_error).toBe(false)
+    const checked = checkVerdict(envelope.result, scorer)
+    if (!('verdict' in checked)) throw new Error(checked.error)
+    expect(checked.verdict.label).toBe('thin')
+    expect(checked.verdict.points.filter(p => !p.met).map(p => p.point)).toEqual(['Non-goals are decisions'])
+    expect(checked.verdict.points).toHaveLength(scorer.points.length)
+  })
 
   it('together cover every size class, UI and no-UI, an escalation, a harness that starts containers, a run with external design skills, and every library command', async () => {
     const every: Expectation[] = await Promise.all(names.map(async n =>

@@ -1,0 +1,46 @@
+{
+  "phase": "architecture",
+  "sizeClass": "tool",
+  "hasUI": false,
+  "approvals": {
+    "scope": "2026-12-10T10:00:00.000Z"
+  },
+  "escalation": null,
+  "scores": {
+    "scope": {
+      "Scope quality": {
+        "label": "thin",
+        "score": 0.3,
+        "passingScore": 0.7,
+        "passed": false,
+        "summary": "The non-goals are disclaimers, not decisions; the rest of the scope is specific.",
+        "points": [
+          { "point": "Non-goals are decisions", "met": false, "note": "The non-goals are \"no scope creep\" and \"keep it simple\"; none rules out something a person might build." },
+          { "point": "First release is sliced", "met": true, "note": "Receive and deliver ship; replay waits." },
+          { "point": "Each core flow has a check", "met": true, "note": "Each flow states its acceptance check." },
+          { "point": "Riskiest assumptions say how v1 finds out", "met": true, "note": "Each assumption names the signal." },
+          { "point": "Surfaces and size class are stated", "met": true, "note": "HTTP API only; size class tool, with a reason." }
+        ],
+        "graded": "docs/forge/scope.md",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "model": "sonnet"
+      }
+    }
+  },
+  "findings": [
+    {
+      "stage": "scope",
+      "scorer": "Scope quality",
+      "scorerSlug": "scope",
+      "label": "thin",
+      "score": 0.3,
+      "passingScore": 0.7,
+      "unmet": [
+        { "point": "Non-goals are decisions", "note": "The non-goals are \"no scope creep\" and \"keep it simple\"; none rules out something a person might build." }
+      ],
+      "approved": "2026-12-10T10:00:00.000Z",
+      "stale": false,
+      "harvested": null
+    }
+  ]
+}
