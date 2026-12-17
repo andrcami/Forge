@@ -3,20 +3,42 @@
  * with LocalStore — never through GitStore, whose every read pulls first — so
  * the page opens at once, offline or not. A background pull refreshes it.
  */
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { LocalStore } from '../store/local.js'
 import type { StoreConfig } from '../store/types.js'
-import type { Lesson, LessonStatus } from '../lesson.js'
+import { parseLesson, type Lesson, type LessonStatus } from '../lesson.js'
 import { nearDuplicateTags, SIMILAR_MIN, similarPairs } from '../similarity.js'
 
 export function libraryDir(store: StoreConfig): string {
   return store.backend === 'git' ? join(store.path, store.subdir ?? 'lessons') : store.path
 }
 
-/** Reads the library as it is on disk. Never pulls. */
-export async function readLibrary(store: StoreConfig): Promise<Lesson[]> {
-  return new LocalStore(libraryDir(store)).list()
+export interface LibraryRead { lessons: Lesson[]; skipped: { file: string; error: string }[] }
+
+/**
+ * Reads the library as it is on disk. Never pulls. A file that does not parse
+ * is skipped and reported, so one bad lesson does not blank the overview.
+ */
+export async function readLibrary(store: StoreConfig): Promise<LibraryRead> {
+  const dir = libraryDir(store)
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { lessons: [], skipped: [] }
+    throw e
+  }
+  const lessons: Lesson[] = []
+  const skipped: LibraryRead['skipped'] = []
+  for (const file of names.filter(n => n.endsWith('.md')).sort()) {
+    try {
+      lessons.push(parseLesson(await readFile(join(dir, file), 'utf8')))
+    } catch (e) {
+      skipped.push({ file, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return { lessons, skipped }
 }
 
 export interface LessonStats {
@@ -69,18 +91,26 @@ export function createSync(
   pull: () => Promise<void> = () => simpleGit(store.path).pull().then(() => undefined),
 ): { status(): Sync; start(): Promise<void> } {
   let sync: Sync = { state: 'idle', at: null, error: null }
+  let inFlight: Promise<void> | null = null
   const now = () => new Date().toISOString()
+  // A git store with no remote keeps local commits only, as GitStore does.
+  const pulls = store.backend === 'git' && !!store.remote
+  async function run(): Promise<void> {
+    sync = { state: 'pulling', at: null, error: null }
+    try {
+      await pull()
+      sync = { state: 'done', at: now(), error: null }
+    } catch (e) {
+      sync = { state: 'failed', at: now(), error: e instanceof Error ? e.message : String(e) }
+    } finally {
+      inFlight = null
+    }
+  }
   return {
     status: () => ({ ...sync }),
-    async start() {
-      if (store.backend !== 'git') { sync = { state: 'done', at: now(), error: null }; return }
-      sync = { state: 'pulling', at: null, error: null }
-      try {
-        await pull()
-        sync = { state: 'done', at: now(), error: null }
-      } catch (e) {
-        sync = { state: 'failed', at: now(), error: e instanceof Error ? e.message : String(e) }
-      }
+    start() {
+      if (!pulls) { sync = { state: 'done', at: now(), error: null }; return Promise.resolve() }
+      return (inFlight ??= run())
     },
   }
 }

@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
-import { createSync, libraryDir, lessonStats } from '../src/dashboard/data.js'
-import type { Lesson } from '../src/lesson.js'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { createSync, libraryDir, lessonStats, readLibrary } from '../src/dashboard/data.js'
+import { serializeLesson, type Lesson } from '../src/lesson.js'
 
 function lesson(id: string, body: string, tags: string[], date: string, status: Lesson['status'] = 'observed'): Lesson {
   return {
@@ -60,20 +62,20 @@ describe('lessonStats', () => {
 
 describe('createSync', () => {
   it('records a failed pull without throwing', async () => {
-    const sync = createSync({ backend: 'git', path: '/x' }, async () => { throw new Error('offline') })
+    const sync = createSync({ backend: 'git', path: '/x', remote: 'r' }, async () => { throw new Error('offline') })
     expect(sync.status().state).toBe('idle')
     await expect(sync.start()).resolves.toBeUndefined()
     expect(sync.status()).toMatchObject({ state: 'failed', error: 'offline' })
     expect(sync.status().at).not.toBeNull()
   })
   it('records done after a successful pull', async () => {
-    const sync = createSync({ backend: 'git', path: '/x' }, async () => {})
+    const sync = createSync({ backend: 'git', path: '/x', remote: 'r' }, async () => {})
     await sync.start()
     expect(sync.status()).toMatchObject({ state: 'done', error: null })
   })
   it('is pulling while the pull runs', async () => {
     let release!: () => void
-    const sync = createSync({ backend: 'git', path: '/x' }, () => new Promise<void>(r => { release = r }))
+    const sync = createSync({ backend: 'git', path: '/x', remote: 'r' }, () => new Promise<void>(r => { release = r }))
     const p = sync.start()
     expect(sync.status().state).toBe('pulling')
     release(); await p
@@ -85,5 +87,43 @@ describe('createSync', () => {
     await sync.start()
     expect(sync.status().state).toBe('done')
     expect(pulled).toBe(false)
+  })
+})
+
+describe('createSync edge cases', () => {
+  it('git with no remote never pulls and is done', async () => {
+    let pulled = false
+    const sync = createSync({ backend: 'git', path: '/x' }, async () => { pulled = true })
+    await sync.start()
+    expect(sync.status()).toMatchObject({ state: 'done', error: null })
+    expect(pulled).toBe(false)
+  })
+  it('overlapping starts share one pull', async () => {
+    let calls = 0
+    let release!: () => void
+    const sync = createSync({ backend: 'git', path: '/x', remote: 'r' }, () => { calls++; return new Promise<void>(r => { release = r }) })
+    const p1 = sync.start(), p2 = sync.start()
+    expect(p2).toBe(p1)
+    release(); await p1
+    expect(calls).toBe(1)
+    const p3 = sync.start()
+    release(); await p3
+    expect(calls).toBe(2)
+  })
+})
+
+describe('readLibrary', () => {
+  it('skips a malformed file and reports it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'forge-lib-'))
+    await writeFile(join(dir, 'good-one.md'), serializeLesson({ ...c, id: 'good-one' }))
+    await writeFile(join(dir, 'bad.md'), '---\nid: Not Kebab\n---\nbody')
+    const r = await readLibrary({ backend: 'local', path: dir })
+    expect(r.lessons.map(l => l.id)).toEqual(['good-one'])
+    expect(r.skipped).toHaveLength(1)
+    expect(r.skipped[0].file).toBe('bad.md')
+    expect(r.skipped[0].error).toMatch(/id must be kebab-case/)
+  })
+  it('returns empty for a missing directory', async () => {
+    expect(await readLibrary({ backend: 'local', path: join(tmpdir(), 'forge-nope-xyz') })).toEqual({ lessons: [], skipped: [] })
   })
 })
