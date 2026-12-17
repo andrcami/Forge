@@ -60,7 +60,7 @@ for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('c
 let syncTimer = null
 
 async function loadOverview() {
-  const root = $('tab-overview')
+  const root = $('overview-body')
   let o
   try {
     o = await api('/api/overview')
@@ -94,7 +94,7 @@ function tile(value, label) {
 }
 
 function renderOverview(o) {
-  const root = clear($('tab-overview'))
+  const root = clear($('overview-body'))
   const st = o.stats
   const sync = o.sync || {}
   const syncLabel = { idle: 'not synced yet', pulling: 'pulling...', done: 'synced', failed: 'pull failed' }[sync.state] || sync.state
@@ -124,7 +124,6 @@ function renderOverview(o) {
   const opt = h('button', { class: 'action primary', text: 'Optimise lessons', disabled: !o.optimiseAvailable, onclick: startOptimise })
   root.append(h('div', { class: 'toolbar' }, opt,
     o.optimiseAvailable ? null : h('span', { class: 'muted', text: 'Unavailable: claude is not on PATH.' })))
-  root.append(h('div', { id: 'optimise' }))
 
   root.append(h('h2', { text: 'Top tags' }),
     h('div', null, st.byTag.slice(0, 15).map(([t, n]) => h('span', { class: 'tag', text: `${t} ${n}` }))))
@@ -158,9 +157,13 @@ function companionsTable(rows) {
     body)
 }
 
+let latestPromise = null // looked up once per page load; re-renders reuse it
+
 async function loadLatest() {
+  if (!latestPromise) latestPromise = api('/api/companions/latest')
   let rows
-  try { rows = await api('/api/companions/latest') } catch (e) {
+  try { rows = await latestPromise } catch (e) {
+    latestPromise = null // allow a retry on the next render
     for (const c of document.querySelectorAll('td.latest')) c.textContent = 'unavailable'
     return
   }
@@ -337,7 +340,7 @@ function renderProjects() {
   for (const p of list) {
     const s = p.state
     body.append(h('tr', { class: 'pick' + (state.selected === p.id ? ' selected' : ''), onclick: () => selectProject(p.id) },
-      h('td', { text: p.name }),
+      h('td', null, h('button', { class: 'linklike', text: p.name, onclick: ev => { ev.stopPropagation(); selectProject(p.id) } })),
       h('td', { text: s ? s.phase : '-' }),
       h('td', { text: s && s.sizeClass ? s.sizeClass : '-' }),
       h('td', { text: s && s.hasUI ? 'UI' : '' }),
@@ -449,7 +452,7 @@ async function lessonsPane(p, pane) {
 
 // ---------- start ----------
 if (!TOKEN) {
-  clear($('tab-overview')).append(h('p', { class: 'bad', text: 'No session token in the address. Open the URL printed by forge dashboard.' }))
+  clear($('overview-body')).append(h('p', { class: 'bad', text: 'No session token in the address. Open the URL printed by forge dashboard.' }))
 } else {
   loadOverview()
 }
