@@ -25,6 +25,10 @@
  *   forge flow check                       (validate docs/forge/blueprint.json)
  *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
  *   forge approve <stage> [--gate <name>] [--note "<text>"]
+ *   forge score <stage> [--json]           (an independent judge grades the stage's documents)
+ *   forge scores [--json]                  (the latest grades)
+ *   forge scores findings [--unharvested] [--json]
+ *   forge scores done <stage>              (mark the stage's findings as harvested)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -45,6 +49,8 @@ import { companionStatus } from '../hooks/companion-check.mjs'
 import { gitLsRemote, newestTag, type LsRemote } from './pin-check.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
+import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
+import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
 
 interface CompanionRow {
@@ -98,6 +104,8 @@ export interface CliIO {
   lsRemote?: LsRemote
   /** for `forge approve`: the timestamp to stamp; defaults to now */
   now?: () => string
+  /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
+  judge?: JudgeRunner
 }
 
 class UsageError extends Error {}
@@ -129,6 +137,10 @@ const USAGE = `usage:
   forge flow check
   forge gate <stage> [--json]
   forge approve <stage> [--gate <name>] [--note "<text>"]
+  forge score <stage> [--json]
+  forge scores [--json]
+  forge scores findings [--unharvested] [--json]
+  forge scores done <stage>
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -207,6 +219,11 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
   const args = parseArgs(rest)
   const json = args.bools.has('--json')
 
+  if (verb === 'score' || verb === 'scores') {
+    return scoresCommand({ root, bp, state, home: io.home, verb, positional: args.positional, bools: args.bools,
+      out: io.out, err: io.err, now: io.now?.() ?? new Date().toISOString(), judge: io.judge })
+  }
+
   if (verb === 'flow') {
     const sub = args.positional[0]
     if (sub === 'check') {
@@ -265,8 +282,16 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
   if (verb === 'approve') {
     const now = io.now?.() ?? new Date().toISOString()
     const { state: after, message } = approve(bp, state, stage, { gate: args.flags.get('--gate')?.[0], note: args.flags.get('--note')?.[0], now })
-    await writeState(root, after)
+    let final = after
+    const extra: string[] = []
+    if (!args.flags.has('--gate') && state?.scores?.[stage]) {
+      const recorded = recordFindings(after, stage, digestOf(await stageDocs(root, bp, stage)), now, await loadScorers(root, bp))
+      final = recorded.state
+      extra.push(...recorded.lines)
+    }
+    await writeState(root, final)
     io.out(message)
+    for (const l of extra) io.out(l)
     if (!args.flags.has('--gate')) {
       const n = next(bp, after)
       io.out(n ? `next: ${n.name} — ${n.command}` : 'every stage is approved or skipped — the flow is complete')
@@ -300,7 +325,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       return 0
     }
 
-    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve') return await flowCommand(argv, io)
+    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores') return await flowCommand(argv, io)
 
     const [group, cmd, ...rest] = argv
     const args = parseArgs(rest)

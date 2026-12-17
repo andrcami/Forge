@@ -219,8 +219,8 @@ export function extendBlueprint(base: Blueprint, raw: unknown, where = PROJECT_B
   return bp
 }
 
-const reqStage = (r: Requirement) => typeof r === 'string' ? r : r.stage
-const reqWhen = (r: Requirement) => typeof r === 'string' ? undefined : r.when
+export const reqStage = (r: Requirement) => typeof r === 'string' ? r : r.stage
+export const reqWhen = (r: Requirement) => typeof r === 'string' ? undefined : r.when
 
 /** Every requirement names a stage that ends in an approval, and the graph has no cycle. */
 function validate(bp: Blueprint, where: string): void {
