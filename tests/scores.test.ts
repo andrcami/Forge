@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../src/cli.js'
 import { loadBlueprint } from '../src/blueprint.js'
+import { digestOf } from '../src/scores.js'
 import { loadScorers, scorersFor } from '../src/scorers.js'
 import type { JudgeRunner } from '../src/judge.js'
 
@@ -78,6 +79,20 @@ describe('forge score — refusals', () => {
   })
 })
 
+describe('forge score — a stage no scorer grades', () => {
+  it('says so, exits 0, starts no judge and leaves state alone', async () => {
+    await writeState()
+    await writeDoc('docs/forge/blueprint.json', JSON.stringify({ version: 1, stages: { extra: { prompt: 'do it', outputs: ['extra.md'], requires: ['scope'] } } }))
+    await writeDoc('extra.md', '# extra')
+    await writeState({ approvals: { scope: NOW } })
+    const before = await readFile(stateFile(), 'utf8')
+    expect(await run('score', 'extra')).toBe(0)
+    expect(text()).toContain('no scorer grades extra')
+    expect(prompts).toEqual([])
+    expect(await readFile(stateFile(), 'utf8')).toBe(before)
+  })
+})
+
 describe('forge score', () => {
   beforeEach(async () => {
     await writeState()
@@ -135,6 +150,15 @@ describe('forge score', () => {
   })
 })
 
+describe('digestOf', () => {
+  it('is the same for LF and CRLF text and for any path order', () => {
+    const d = (path: string, text: string) => ({ path, text, role: 'graded' as const })
+    expect(digestOf([d('a.md', 'x\ny\n')])).toBe(digestOf([d('a.md', 'x\r\ny\r\n')]))
+    expect(digestOf([d('a.md', 'x\ny')])).toBe(digestOf([d('a.md', 'x\ry')]))
+    expect(digestOf([d('a.md', '1'), d('B.md', '2')])).toBe(digestOf([d('B.md', '2'), d('a.md', '1')]))
+  })
+})
+
 describe('forge approve — findings', () => {
   beforeEach(async () => {
     await writeState()
@@ -154,6 +178,16 @@ describe('forge approve — findings', () => {
     const lines = out.join('\n').split('\n')
     expect(lines.at(-1)).toMatch(/^next:/)
     expect(lines.findIndex(l => /finding/i.test(l))).toBeLessThan(lines.length - 1)
+  })
+
+  it('still approves when a scorer file is malformed, and says why', async () => {
+    runner = reply(await verdictFor('scope', 'thin', 2))
+    await run('score', 'scope')
+    await writeDoc('docs/forge/scorers/x/scorer.md', 'not a scorer')
+    out = []
+    expect(await run('approve', 'scope')).toBe(0)
+    expect((await readJson()).approvals.scope).toBe(NOW)
+    expect(text()).toMatch(/findings could not be recorded.*scorer\.md/s)
   })
 
   it('adds no finding for a passing grade', async () => {

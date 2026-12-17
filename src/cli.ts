@@ -285,9 +285,14 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
     let final = after
     const extra: string[] = []
     if (!args.flags.has('--gate') && state?.scores?.[stage]) {
-      const recorded = recordFindings(after, stage, digestOf(await stageDocs(root, bp, stage)), now, await loadScorers(root, bp))
-      final = recorded.state
-      extra.push(...recorded.lines)
+      // Scoring never blocks a phase: a scorer file that will not load costs the findings, not the approval.
+      try {
+        const recorded = recordFindings(after, stage, digestOf(await stageDocs(root, bp, stage)), now, await loadScorers(root, bp))
+        final = recorded.state
+        extra.push(...recorded.lines)
+      } catch (e) {
+        extra.push(`findings could not be recorded: ${(e as Error).message}`)
+      }
     }
     await writeState(root, final)
     io.out(message)

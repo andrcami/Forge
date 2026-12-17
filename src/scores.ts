@@ -53,8 +53,9 @@ export async function stageDocs(projectDir: string, bp: Blueprint, stage: string
 /** sha256 over the graded documents, sorted by path. */
 export function digestOf(docs: JudgeDoc[]): string {
   const h = createHash('sha256')
-  for (const d of docs.filter(x => x.role === 'graded').sort((a, b) => a.path.localeCompare(b.path))) {
-    h.update(`${d.path}\0${d.text}\0`)
+  // Plain comparison and LF line ends, so a checkout on another machine hashes the same.
+  for (const d of docs.filter(x => x.role === 'graded').sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
+    h.update(`${d.path}\0${d.text.replace(/\r\n?/g, '\n')}\0`)
   }
   return h.digest('hex')
 }
@@ -72,14 +73,14 @@ export function describeScore(name: string, e: ScoreEntry | FailedScore): string
 
 /** Judges each scorer for the stage in turn and returns the state with the stage's scores replaced. */
 export async function scoreStage(projectDir: string, stage: string,
-  deps: { runner: JudgeRunner; model: string; now: () => string }): Promise<{ state: ForgeState; lines: string[] }> {
+  deps: { runner: JudgeRunner; model: string; now: () => string }): Promise<{ state: ForgeState; lines: string[]; scored: boolean }> {
   const bp = await loadBlueprint(projectDir)
   const state = await readState(projectDir)
   if (!state) throw new ScoreRefusal(`there is no docs/forge/state.json — the ${order(bp)[0]} phase writes state.json first`)
   const problems = gateProblems(bp, state, stage)
   if (problems.length) throw new ScoreRefusal(problems.join('\n'))
   const scorers = scorersFor(await loadScorers(projectDir, bp), stage)
-  if (!scorers.length) throw new ScoreRefusal(`no scorer targets ${stage}`)
+  if (!scorers.length) return { state, lines: [`no scorer grades ${stage}`], scored: false }
   const docs = await stageDocs(projectDir, bp, stage)
   if (!docs.some(d => d.role === 'graded')) {
     throw new ScoreRefusal(`nothing to grade: ${stage} has no output file yet (${bp.stages[stage].outputs.join(', ') || 'it writes none'})`)
@@ -102,7 +103,7 @@ export async function scoreStage(projectDir: string, stage: string,
     }
     lines.push(...describeScore(scorer.name, results[scorer.name]))
   }
-  return { state: { ...state, scores: { ...state.scores, [stage]: results } }, lines }
+  return { state: { ...state, scores: { ...state.scores, [stage]: results } }, lines, scored: true }
 }
 
 /** At approval: flags a stale score and appends a finding for each score of the stage below its pass mark. */
@@ -162,7 +163,8 @@ export async function scoresCommand(c: ScoresContext): Promise<number> {
     const settings = scoringSettings(c.home, c.root)
     if (!settings.enabled) { c.out('scoring is off'); return 0 }
     try {
-      const { state, lines } = await scoreStage(c.root, stage, { runner: c.judge ?? claudeRunner(settings.model), model: settings.model, now: () => c.now })
+      const { state, lines, scored } = await scoreStage(c.root, stage, { runner: c.judge ?? claudeRunner(settings.model), model: settings.model, now: () => c.now })
+      if (!scored) { c.out(json ? '{}' : lines.join('\n')); return 0 }
       await writeState(c.root, state)
       c.out(json ? JSON.stringify(state.scores![stage], null, 2) : lines.join('\n'))
       return 0
