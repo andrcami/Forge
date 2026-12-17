@@ -33,7 +33,7 @@ comes from: this project's `.forge.json`, the machine config, or nothing yet.
   machine, or a teammate's project): run `forge store init --project`. It clones
   what the file names. Then go to step 7.
 - **A library is configured with no problems listed:** say so, and ask whether
-  the user wants to change it. If not, stop here.
+  the user wants to change it. If not, go to step 9.
 
 ## 3. Shared or this machine only
 
@@ -102,7 +102,7 @@ in the plugin settings (`/config`), so the next machine's setup is prefilled.
 ## 8. Chat style
 
 Run `forge chat-style`. It shows whether the user chose a style, and whether
-caveman is installed. If a choice is recorded, stop here.
+caveman is installed. If a choice is recorded, go to step 9.
 
 Ask once: "Do you want caveman mode for chat? Answers get terse. Code, commits,
 PRs, and Forge lessons stay normal." Then act on the answer.
@@ -133,3 +133,16 @@ sentences, so it reads more like normal text.
 
 Tell the user that the change takes effect in a new session. In chat, they can
 say "stop caveman" at any time.
+
+## 9. Projects folder
+
+Run `forge projects roots list`. If it lists a folder, stop here.
+
+`forge dashboard` shows the projects in these folders, up to 3 levels down.
+Ask once: "Which folder holds your projects? The dashboard looks there." Suggest
+the folder above this project's git root (the parent of
+`git rev-parse --show-toplevel`). The user can give more than one folder.
+
+- **A folder:** run `forge projects roots add <dir>` for each one.
+- **No folder:** skip. The dashboard still shows each project that ran
+  `forge projects add`.
