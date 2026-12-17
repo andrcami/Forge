@@ -35,7 +35,7 @@ import { simpleGit } from 'simple-git'
 import { loadConfig, resolveConfig, PROJECT_FILE } from './config.js'
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
-import { nearDuplicateTags, ruleOf, search, similarPairs } from './similarity.js'
+import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
 import { initStore } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
@@ -165,8 +165,6 @@ export function filterLessons(lessons: Lesson[], all: string[], any: string[], s
     (statuses.length === 0 || statuses.includes(l.status)) &&
     fitsStack(l, stacks))
 }
-
-export const SIMILAR_MIN = 0.35
 
 const round = (n: number) => Math.round(n * 100) / 100
 

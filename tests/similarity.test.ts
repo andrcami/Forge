@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nearDuplicateTags, search, similarity, similarPairs, tokens } from '../src/similarity.js'
-import { SIMILAR_MIN } from '../src/cli.js'
+import { nearDuplicateTags, search, SIMILAR_MIN, similarity, similarPairs, tokens } from '../src/similarity.js'
 import type { Lesson } from '../src/lesson.js'
 
 function lesson(id: string, body: string, tags = ['stack:any', 'skill:backend']): Lesson {
