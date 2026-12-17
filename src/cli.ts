@@ -23,6 +23,7 @@
  *   forge projects list [--json]
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
+ *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -30,7 +31,8 @@
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawn } from 'node:child_process'
 import { simpleGit } from 'simple-git'
 import { loadConfig, resolveConfig, PROJECT_FILE } from './config.js'
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
@@ -39,34 +41,13 @@ import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './
 import { initStore } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
-// @ts-expect-error — a plain .mjs hook, no type declarations
-import { companionStatus } from '../hooks/companion-check.mjs'
-import { gitLsRemote, newestTag, type LsRemote } from './pin-check.js'
-
-interface CompanionRow {
-  name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
-  /** upstream's newest release tag, when looked up */
-  latest?: string | null
-  /** whether that release is the one Forge was tested with; null when upstream could not be read */
-  latestTested?: boolean | null
-  latestError?: string
-}
+import { companionRows, withLatest, type CompanionRow } from './companions.js'
+import { gitLsRemote, type LsRemote } from './pin-check.js'
+import { claudeRunner } from './dashboard/optimise.js'
+import { startDashboard } from './dashboard/server.js'
 
 const STATE_TEXT: Record<string, string> = {
   current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
-}
-
-/** Each companion's newest upstream release, and whether Forge was tested with it. Never throws. */
-function withLatest(rows: CompanionRow[], lsRemote: LsRemote): CompanionRow[] {
-  return rows.map(r => {
-    try {
-      const newest = newestTag(lsRemote(r.repo, ['--tags']))
-      if (!newest) return { ...r, latest: null, latestTested: null, latestError: 'no release tags upstream' }
-      return { ...r, latest: newest.tag, latestTested: newest.sha === r.commit }
-    } catch (e) {
-      return { ...r, latest: null, latestTested: null, latestError: (e as Error).message.split('\n')[0] }
-    }
-  })
 }
 
 /** The companion table: what is installed, against what Forge was tested with and upstream's newest release. */
@@ -92,7 +73,25 @@ export interface CliIO {
   err: (s: string) => void
   /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
   lsRemote?: LsRemote
+  /** for `forge dashboard`: opens the URL; defaults to the system browser */
+  openUrl?: (url: string) => void
+  /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
+  untilStopped?: () => Promise<void>
 }
+
+/** Opens a URL in the default browser. The URL is ours (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. */
+function openInBrowser(url: string): void {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/.test(url)) throw new Error(`refusing to open ${url}`)
+  const [cmd, args, verbatim] = process.platform === 'win32' ? ['cmd', ['/d', '/c', 'start', '""', url], true]
+    : process.platform === 'darwin' ? ['open', [url], false] : ['xdg-open', [url], false]
+  const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim as boolean })
+  child.on('error', () => { /* the URL is printed; the user can open it */ })
+  child.unref()
+}
+
+const untilCtrlC = () => new Promise<void>(resolve => process.once('SIGINT', () => resolve()))
+
+const DASHBOARD_DIR = fileURLToPath(new URL('../dashboard/', import.meta.url))
 
 class UsageError extends Error {}
 
@@ -121,6 +120,7 @@ const USAGE = `usage:
   forge projects list [--json]
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
+  forge dashboard [--port <n>] [--no-open]
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -129,7 +129,7 @@ similar hides retired lessons unless --status asks for them; --min defaults to 0
 interface Args { positional: string[]; flags: Map<string, string[]>; bools: Set<string> }
 
 function parseArgs(argv: string[]): Args {
-  const valued = new Set(['--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from'])
+  const valued = new Set(['--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port'])
   const out: Args = { positional: [], flags: new Map(), bools: new Set() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -194,9 +194,25 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     if (argv[0] === 'companions') {
       const flags = parseArgs(argv.slice(1)).bools
-      let rows: CompanionRow[] = companionStatus({ home: io.home, cwd: io.cwd })
+      let rows: CompanionRow[] = companionRows(io.home, io.cwd)
       if (!flags.has('--offline')) rows = withLatest(rows, io.lsRemote ?? gitLsRemote)
       io.out(flags.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
+      return 0
+    }
+
+    if (argv[0] === 'dashboard') {
+      const args = parseArgs(argv.slice(1))
+      const portArg = args.flags.get('--port')?.[0]
+      const port = portArg === undefined ? 0 : Number(portArg)
+      if (!/^\d+$/.test(portArg ?? '0') || port > 65535) throw new UsageError(`--port is a number from 0 to 65535, not ${portArg}`)
+      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), lsRemote: io.lsRemote }, port)
+      io.out(`Forge dashboard: ${dash.url}`)
+      if (!args.bools.has('--no-open')) {
+        try { (io.openUrl ?? openInBrowser)(dash.url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
+      }
+      io.out('Press Ctrl+C to stop.')
+      await (io.untilStopped ?? untilCtrlC)()
+      await dash.close()
       return 0
     }
 

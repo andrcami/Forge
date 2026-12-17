@@ -1,0 +1,401 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { request } from 'node:http'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { safeSegments, startDashboard, type DashboardDeps } from '../src/dashboard/server.js'
+import { registerProject } from '../src/projects.js'
+import { serializeLesson, type Lesson } from '../src/lesson.js'
+import type { RunClaude } from '../src/dashboard/optimise.js'
+import type { Sync } from '../src/dashboard/data.js'
+import { main } from '../src/cli.js'
+
+function lesson(id: string, body: string, tags: string[], project: string, status: Lesson['status'] = 'observed'): Lesson {
+  return {
+    id, scope: 'portable', status, tags, body, retired_reason: null,
+    evidence: [{ project, ref: `PR #${id.length}`, date: '2026-10-03' }],
+  }
+}
+
+const A = lesson('http-client-timeout',
+  'Set a timeout on every outbound HTTP client. A client with no timeout blocks a worker for hours when the peer hangs.',
+  ['stack:next', 'domain:auth'], 'alpha')
+const B = lesson('outbound-request-timeouts',
+  'Set a timeout on each outbound HTTP request. Without a timeout, a hung upstream blocks the worker forever.',
+  ['stack:next', 'domain:network'], 'beta', 'confirmed')
+const C = lesson('verify-webhook-raw-body',
+  'Verify webhook signatures over the raw request body. A re-serialized JSON body changes the bytes, so every signature fails.',
+  ['stack:go', 'skill:backend'], 'gamma')
+
+const MERGE_REPLY = JSON.stringify({
+  verdict: 'merge',
+  reason: 'Both say: set a timeout on outbound HTTP calls.',
+  keep: 'http-client-timeout',
+  tags: ['stack:next', 'domain:network'],
+  body: 'Set a timeout on every outbound HTTP call. A call with no timeout blocks a worker when the peer hangs.',
+})
+
+let tmp: string, home: string, lib: string, project: string, staticDir: string
+let dash: Awaited<ReturnType<typeof startDashboard>> | null
+
+interface Res { status: number; headers: Record<string, string | string[] | undefined>; text: string; json: () => any }
+
+/** A raw request: the path goes on the wire as written (fetch would normalise `..` and `%2e%2e`). */
+function send(path: string, opts: { method?: string; headers?: Record<string, string>; body?: unknown; token?: string | null } = {}): Promise<Res> {
+  const port = dash!.port
+  const headers: Record<string, string> = { host: `127.0.0.1:${port}`, ...opts.headers }
+  const token = opts.token === undefined ? dash!.token : opts.token
+  if (token !== null) headers['x-forge-token'] = token
+  const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body)
+  if (payload) headers['content-type'] = 'application/json'
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method: opts.method ?? 'GET', headers }, res => {
+      let text = ''
+      res.setEncoding('utf8').on('data', d => { text += d }).on('end', () =>
+        resolve({ status: res.statusCode!, headers: res.headers, text, json: () => JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(payload)
+  })
+}
+
+const fakeSync = (start: () => Promise<void> = () => Promise.resolve()) => {
+  let state: Sync = { state: 'idle', at: null, error: null }
+  return {
+    status: () => state,
+    start: () => { state = { state: 'pulling', at: null, error: null }; return start() },
+  }
+}
+
+async function start(over: Partial<DashboardDeps> = {}) {
+  dash = await startDashboard({ home, staticDir, runClaude: null, sync: fakeSync(), lsRemote: () => '', ...over })
+  return dash
+}
+
+const filesPath = (rel: string, id: string, token = dash!.token) => `/files/${token}/${id}/${rel}`
+
+async function projectId(): Promise<string> {
+  const list = (await send('/api/projects')).json() as { id: string; name: string }[]
+  return list.find(p => p.name === 'Paths EMR')!.id
+}
+
+async function untilFinished(runId: string) {
+  for (let i = 0; i < 200; i++) {
+    const run = (await send(`/api/optimise/${runId}`)).json()
+    if (run.finished) return run
+    await new Promise(r => setTimeout(r, 10))
+  }
+  throw new Error('optimise run did not finish')
+}
+
+beforeEach(async () => {
+  dash = null
+  tmp = await mkdtemp(join(tmpdir(), 'forge-dash-'))
+  home = join(tmp, 'home')
+  lib = join(tmp, 'lib')
+  staticDir = join(tmp, 'static')
+  await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+  await mkdir(lib, { recursive: true })
+  for (const l of [A, B, C]) await writeFile(join(lib, `${l.id}.md`), serializeLesson(l))
+  await writeFile(join(home, '.claude', 'forge', 'config.json'), JSON.stringify({ store: { backend: 'local', path: lib } }))
+
+  project = join(tmp, 'roots', 'Paths EMR')
+  await mkdir(join(project, 'docs', 'forge'), { recursive: true })
+  await mkdir(join(project, 'src'), { recursive: true })
+  await mkdir(join(project, 'graphify-out'), { recursive: true })
+  await mkdir(join(project, '.claude', 'skills', 'backend'), { recursive: true })
+  await writeFile(join(project, 'docs', 'forge', 'state.json'), JSON.stringify({ phase: 'scope', sizeClass: 'tool', approvals: {}, escalation: null }))
+  await writeFile(join(project, 'docs', 'forge', 'architecture.html'), '<html>architecture</html>')
+  await writeFile(join(project, 'docs', 'forge', 'architecture.archify.json'), '{}')
+  await writeFile(join(project, 'docs', 'forge', 'notes.txt'), 'notes')
+  await writeFile(join(project, 'graphify-out', 'graph.html'), '<html>graph</html>')
+  await writeFile(join(project, 'src', 'index.html'), '<html>source</html>')
+  await writeFile(join(project, 'secret.txt'), 'project secret')
+  await writeFile(join(tmp, 'roots', 'secret.txt'), 'outside secret')
+  await writeFile(join(project, '.claude', 'skills', 'backend', 'SKILL.md'), [
+    '# Backend', '', '## Lessons', '',
+    '- Set client timeouts. (observed — portable: http-client-timeout)',
+    '- Retry idempotent calls only. (observed — portable: retry-idempotent-only)',
+    '- Use the shared logger. (observed — local-logger)', '',
+  ].join('\n'))
+  await registerProject(home, project)
+
+  await mkdir(staticDir, { recursive: true })
+  await writeFile(join(staticDir, 'index.html'), '<html>dashboard</html>')
+  await writeFile(join(staticDir, 'app.js'), 'console.log(1)')
+})
+
+afterEach(async () => {
+  await dash?.close()
+  await rm(tmp, { recursive: true, force: true })
+})
+
+describe('dashboard server: access', () => {
+  it('listens on 127.0.0.1 and prints a URL carrying the token', async () => {
+    await start()
+    expect(dash!.url).toBe(`http://127.0.0.1:${dash!.port}/?t=${dash!.token}`)
+    expect(dash!.token).toMatch(/^[0-9a-f]{32,}$/)
+  })
+
+  it('refuses /api without the token, or with a wrong one', async () => {
+    await start()
+    expect((await send('/api/overview', { token: null })).status).toBe(401)
+    expect((await send('/api/overview', { token: 'nope' })).status).toBe(401)
+  })
+
+  it('refuses a foreign Host header (DNS rebinding)', async () => {
+    await start()
+    expect((await send('/api/overview', { headers: { host: 'evil.com' } })).status).toBe(403)
+    expect((await send('/', { headers: { host: `evil.com:${dash!.port}` } })).status).toBe(403)
+    expect((await send('/api/overview', { headers: { host: `localhost:${dash!.port}` } })).status).toBe(200)
+  })
+
+  it('serves the page and its assets without the token, and nothing outside staticDir', async () => {
+    await start()
+    const page = await send('/?t=abc', { token: null })
+    expect(page.status).toBe(200)
+    expect(page.headers['content-type']).toMatch(/text\/html/)
+    expect(page.text).toContain('dashboard')
+    expect((await send('/app.js', { token: null })).headers['content-type']).toMatch(/javascript/)
+    for (const bad of ['/../lib/http-client-timeout.md', '/%2e%2e/home/.claude/forge/config.json', '/..%5chome%5c.claude%5cforge%5cconfig.json', '/nothing.html']) {
+      expect((await send(bad, { token: null })).status, bad).toBe(404)
+    }
+  })
+})
+
+describe('dashboard server: data', () => {
+  it('overview has the store, stats, companions, sync, and optimise flag', async () => {
+    await start()
+    const res = await send('/api/overview')
+    expect(res.status).toBe(200)
+    const o = res.json()
+    expect(o.store).toEqual({ backend: 'local', remote: null, path: lib })
+    expect(o.stats.total).toBe(3)
+    expect(o.skipped).toEqual([])
+    expect(o.projectLessonTotal).toBe(3)
+    expect(Array.isArray(o.companions)).toBe(true)
+    expect(o.sync.state).toBeDefined()
+    expect(o.optimiseAvailable).toBe(false)
+  })
+
+  it('overview answers while the background pull never ends', async () => {
+    await start({ sync: fakeSync(() => new Promise(() => {})) })
+    const res = await send('/api/overview')
+    expect(res.status).toBe(200)
+    expect(res.json().sync.state).toBe('pulling')
+  })
+
+  it('refresh starts a pull and returns the sync state', async () => {
+    let pulls = 0
+    await start({ sync: fakeSync(() => { pulls++; return Promise.resolve() }) })
+    const res = await send('/api/refresh', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json().state).toBe('pulling')
+    expect(pulls).toBe(2) // one at start, one for refresh
+  })
+
+  it('lists lessons, and projects with their lesson counts', async () => {
+    await start()
+    expect((await send('/api/lessons')).json().map((l: Lesson) => l.id).sort()).toEqual([A.id, B.id, C.id].sort())
+    const projects = (await send('/api/projects')).json()
+    const p = projects.find((x: { name: string }) => x.name === 'Paths EMR')
+    expect(p).toMatchObject({ status: 'ok', lessonCount: 3 })
+    expect(p.diagrams).toEqual([{ name: 'architecture', file: 'docs/forge/architecture.html' }])
+  })
+
+  it('marks portable project lessons that are in the library', async () => {
+    await start()
+    const id = await projectId()
+    const res = await send(`/api/projects/${id}/lessons`)
+    expect(res.status).toBe(200)
+    const rows = res.json()
+    expect(rows.map((r: { slug: string; inLibrary?: boolean }) => [r.slug, r.inLibrary])).toEqual([
+      ['http-client-timeout', true], ['retry-idempotent-only', false], ['local-logger', undefined],
+    ])
+    expect((await send('/api/projects/000000000000/lessons')).status).toBe(404)
+  })
+
+  it('a malformed project registry fails /api/projects with a clear error, and the overview still works', async () => {
+    await writeFile(join(home, '.claude', 'forge', 'projects.json'), '{not json')
+    await start()
+    const res = await send('/api/projects')
+    expect(res.status).toBe(500)
+    expect(res.json().error).toMatch(/projects\.json/)
+    const o = await send('/api/overview')
+    expect(o.status).toBe(200)
+    expect(o.json().projectsError).toMatch(/projects\.json/)
+  })
+
+  it('unknown /api routes are 404, wrong methods 405', async () => {
+    await start()
+    expect((await send('/api/nothing')).status).toBe(404)
+    expect((await send('/api/lessons', { method: 'POST' })).status).toBe(405)
+    expect((await send('/api/optimise')).status).toBe(405)
+  })
+})
+
+describe('dashboard server: /files', () => {
+  it('serves a diagram from a project in a folder with a space', async () => {
+    await start()
+    const id = await projectId()
+    const res = await send(filesPath('docs/forge/architecture.html', id), { token: null })
+    expect(res.status).toBe(200)
+    expect(res.text).toBe('<html>architecture</html>')
+    expect(res.headers['content-type']).toMatch(/text\/html/)
+    expect(res.headers['content-security-policy']).toMatch(/sandbox/)
+    const graph = await send(filesPath('graphify-out/graph.html', id), { token: null })
+    expect(graph.status).toBe(200)
+    expect((await send(filesPath('docs/forge/architecture%2Ehtml', id), { token: null })).status).toBe(200)
+  })
+
+  it('returns 404 for traversal, bad extensions, other folders, wrong token, and unknown projects', async () => {
+    await start()
+    const id = await projectId()
+    const bad = [
+      filesPath('../state.json', id),
+      filesPath('docs/forge/../../secret.txt', id),
+      filesPath('%2e%2e/%2e%2e/secret.txt', id),
+      filesPath('docs/forge/%2e%2e/%2e%2e/secret.txt', id),
+      filesPath('docs\\..\\..\\secret.txt', id),
+      filesPath('docs%5cforge%5c..%5c..%5csecret.txt', id),
+      filesPath('docs%2fforge%2f..%2f..%2fsecret.txt', id),
+      filesPath('docs/forge/notes.txt', id),
+      filesPath('src/index.html', id),
+      filesPath('docs/forge', id),
+      filesPath('docs/forge/', id),
+      filesPath(encodeURIComponent(join(project, 'docs', 'forge', 'architecture.html')), id),
+      filesPath('docs/forge/architecture.html%00.html', id),
+      filesPath('docs/forge/architecture.html', id, 'wrongtoken'),
+      filesPath('docs/forge/architecture.html', '000000000000'),
+      filesPath('docs/forge/architecture.html', '..'),
+      `/files/${dash!.token}`,
+    ]
+    for (const path of bad) {
+      const res = await send(path, { token: null })
+      expect(res.status, path).toBe(404)
+      expect(res.text, path).not.toMatch(/secret|source|notes/)
+    }
+  })
+
+  it('does not follow a link out of docs/forge', async () => {
+    await start()
+    const id = await projectId()
+    try {
+      await symlink(join(project, 'src'), join(project, 'docs', 'forge', 'out'), 'junction')
+    } catch {
+      return // links not permitted here
+    }
+    const res = await send(filesPath('docs/forge/out/index.html', id), { token: null })
+    expect(res.status).toBe(404)
+  })
+})
+
+describe('safeSegments', () => {
+  it('decodes each segment and rejects any that could step out', () => {
+    expect(safeSegments('docs/forge/a%20b.html')).toEqual(['docs', 'forge', 'a b.html'])
+    for (const bad of ['..', 'docs/../x.html', '%2e%2e/x.html', '%2E%2E/x.html', 'docs%2f..%2fx.html', 'docs%5cx.html',
+      'docs\\x.html', 'C:/x.html', 'C%3a%5cx.html', 'a.html%00', 'docs//x.html', '', '%E0%A4%A', 'x.html:stream']) {
+      expect(safeSegments(bad), bad).toBeNull()
+    }
+  })
+})
+
+describe('dashboard server: optimise and apply', () => {
+  it('with no claude, optimise is unavailable and refused', async () => {
+    await start({ runClaude: null })
+    expect((await send('/api/overview')).json().optimiseAvailable).toBe(false)
+    expect((await send('/api/optimise', { method: 'POST' })).status).toBe(409)
+  })
+
+  it('optimise → poll → apply merges the pair and the lesson list shrinks by one', async () => {
+    const prompts: string[] = []
+    const runClaude: RunClaude = async p => { prompts.push(p); return MERGE_REPLY }
+    await start({ runClaude })
+    expect((await send('/api/overview')).json().optimiseAvailable).toBe(true)
+    const started = await send('/api/optimise', { method: 'POST' })
+    expect(started.status).toBe(200)
+    const run = await untilFinished(started.json().runId)
+    expect(prompts.length).toBe(1)
+    expect(run.total).toBe(1)
+    expect(run.done).toBe(1)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+    expect(proposal).toBeDefined()
+
+    const applied = await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })
+    expect(applied.status).toBe(200)
+    expect(applied.json().lesson.id).toBe('http-client-timeout')
+    expect(applied.json().removed).toEqual(['outbound-request-timeouts'])
+    expect((await send('/api/lessons')).json()).toHaveLength(2)
+
+    // the same proposal cannot be applied twice
+    expect((await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })).status).toBe(404)
+  })
+
+  it('one run at a time: a second optimise while one runs is 409', async () => {
+    let release!: () => void
+    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    await start({ runClaude })
+    const first = await send('/api/optimise', { method: 'POST' })
+    expect(first.status).toBe(200)
+    expect((await send('/api/optimise', { method: 'POST' })).status).toBe(409)
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    await untilFinished(first.json().runId)
+    expect((await send('/api/optimise', { method: 'POST' })).status).toBe(200)
+  })
+
+  it('apply refuses an unknown id, a bad body, a non-merge proposal, and stale sources', async () => {
+    const replies = [JSON.stringify({ verdict: 'distinct', reason: 'different rules' })]
+    await start({ runClaude: async () => replies.shift() ?? MERGE_REPLY })
+    expect((await send('/api/apply', { method: 'POST', body: { proposalId: 'nope' } })).status).toBe(404)
+    expect((await send('/api/apply', { method: 'POST', body: [] })).status).toBe(400)
+    const bad = await send('/api/apply', { method: 'POST', body: undefined, headers: { 'content-type': 'application/json' } })
+    expect(bad.status).toBe(400)
+
+    let run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const distinct = run.proposals[0]
+    expect(distinct.verdict).toBe('distinct')
+    const r1 = await send('/api/apply', { method: 'POST', body: { proposalId: distinct.id } })
+    expect(r1.status).toBe(422)
+    expect(r1.json().error).toMatch(/only a merge/)
+
+    run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const merge = run.proposals[0]
+    await writeFile(join(lib, `${B.id}.md`), serializeLesson({ ...B, body: B.body + ' Changed elsewhere.' }))
+    const r2 = await send('/api/apply', { method: 'POST', body: { proposalId: merge.id } })
+    expect(r2.status).toBe(409)
+    expect(r2.json().error).toMatch(/changed since/)
+  })
+})
+
+describe('forge dashboard (CLI)', () => {
+  it('prints the URL and stops cleanly', async () => {
+    const out: string[] = [], err: string[] = []
+    const opened: string[] = []
+    const code = await main(['dashboard', '--no-open'], {
+      home, cwd: tmp, out: s => out.push(s), err: s => err.push(s),
+      openUrl: u => opened.push(u), untilStopped: () => Promise.resolve(),
+    })
+    expect(err).toEqual([])
+    expect(code).toBe(0)
+    expect(out.join('\n')).toMatch(/^Forge dashboard: http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/m)
+    expect(opened).toEqual([])
+  })
+
+  it('opens the browser unless --no-open', async () => {
+    const opened: string[] = []
+    const code = await main(['dashboard'], {
+      home, cwd: tmp, out: () => {}, err: () => {},
+      openUrl: u => opened.push(u), untilStopped: () => Promise.resolve(),
+    })
+    expect(code).toBe(0)
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?t=/)
+  })
+
+  it('rejects a bad --port', async () => {
+    const err: string[] = []
+    expect(await main(['dashboard', '--port', 'abc'], { home, cwd: tmp, out: () => {}, err: s => err.push(s) })).toBe(2)
+    expect(err.join('\n')).toMatch(/--port/)
+  })
+})

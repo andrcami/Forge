@@ -177,6 +177,32 @@ Tune them in `~/.claude/forge/config.json` (or a project's `.forge.json`):
 
 `"every": 0` turns off the turn count; `"lessonCheckpoints": false` turns off all four.
 
+### Dashboard
+
+```bash
+forge dashboard                 # starts a local page on 127.0.0.1 and opens it; Ctrl+C stops it
+forge dashboard --port 7400 --no-open
+```
+
+One page for the whole machine: library lesson counts by status, tag and stack,
+near-duplicates, companion versions, and each Forge project with its phase,
+diagrams, graphify graph and project lessons. **Optimise lessons** asks Claude
+(the `claude` CLI, no tools) which near-duplicate lessons state one rule; nothing
+changes until you press **Apply** on a suggestion, which merges through the store
+like `forge lessons merge`.
+
+The dashboard always uses the machine config, never a project's `.forge.json`.
+It finds projects registered with `forge projects add` (the scope phase does this
+for you), and the direct children of any folder listed in
+`~/.claude/forge/config.json`:
+
+```json
+"dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
+```
+
+The server listens on 127.0.0.1 only and needs the random token in the URL it
+prints; project pages show in a sandboxed frame.
+
 ## Skill checks
 
 Every pull request and every push to `main` runs
