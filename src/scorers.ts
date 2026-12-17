@@ -5,7 +5,7 @@
  * phase (references/scorers/<slug>/scorer.md); a project adds its own under
  * docs/forge/scorers/<slug>/scorer.md, validated as strictly as the blueprint.
  */
-import matter from 'gray-matter'
+import { parseFrontmatter } from './frontmatter.js'
 import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -34,6 +34,7 @@ export class ScorerError extends Error {}
 
 export const PROJECT_SCORERS = join('docs', 'forge', 'scorers')
 const FORGE_SCORERS = fileURLToPath(new URL('../references/scorers', import.meta.url))
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const KEYS = ['name', 'description', 'stages', 'labels', 'passingScore']
 // OFS fields Forge has no use for: no workers, no task scope, and every run is graded.
 const REFUSED = ['workers', 'scopeMode', 'samplingRate', 'output']
@@ -75,8 +76,8 @@ function parseLabels(v: unknown, passing: number, where: string): Label[] {
 }
 
 export function parseScorer(raw: string, slug: string, file: string, origin: 'forge' | 'project'): Scorer {
-  let parsed: matter.GrayMatterFile<string>
-  try { parsed = matter(raw) } catch (e) { fail(file, `frontmatter is not valid YAML (${(e as Error).message.split('\n')[0]})`) }
+  let parsed: { data: Record<string, unknown>; content: string }
+  try { parsed = parseFrontmatter(raw) } catch (e) { fail(file, `frontmatter is not valid YAML (${(e as Error).message.split('\n')[0]})`) }
   const o = parsed.data as Record<string, unknown>
   for (const k of Object.keys(o)) {
     if (REFUSED.includes(k)) fail(file, `"${k}" is not accepted: Forge has no workers or task scope, and every run is graded`)
@@ -91,8 +92,11 @@ export function parseScorer(raw: string, slug: string, file: string, origin: 'fo
   if (!rubric) fail(file, 'the rubric (the body) is empty')
   const points = rubricPoints(rubric)
   if (points.length === 0) fail(file, 'the rubric has no numbered point with a bold name, like "1. **Non-goals are decisions.** ..."')
-  const dup = points.find((p, i) => points.indexOf(p) !== i)
-  if (dup) fail(file, `two points are named "${dup}"`)
+  const slugs = points.map(slugify)
+  const empty = points.find((_, i) => !slugs[i])
+  if (empty !== undefined) fail(file, `the point "${empty}" has no letters or digits in its name`)
+  const dup = points.find((_, i) => slugs.indexOf(slugs[i]) !== i)
+  if (dup !== undefined) fail(file, `two points have the same name once written as a slug: "${dup}"`)
   return {
     slug, name: o.name, ...(o.description === undefined ? {} : { description: o.description }),
     stages: o.stages as string[], labels, passingScore: o.passingScore, rubric, points, origin, file,
@@ -102,12 +106,16 @@ export function parseScorer(raw: string, slug: string, file: string, origin: 'fo
 /** Every stage a scorer names exists and writes a file; no name is used twice. */
 export function validateScorers(scorers: Scorer[], bp: Blueprint): void {
   const names = new Map<string, Scorer>()
+  const slugsSeen = new Map<string, Scorer>()
   for (const s of scorers) {
     const first = names.get(s.name)
     if (first) {
       fail(s.file, `the name "${s.name}" is already used by ${first.file}; a project cannot replace a Forge scorer, and names are unique`)
     }
     names.set(s.name, s)
+    const sameSlug = slugsSeen.get(s.slug)
+    if (sameSlug) fail(s.file, `the directory name "${s.slug}" is already used by ${sameSlug.file}; a project cannot replace a Forge scorer, and slugs are unique`)
+    slugsSeen.set(s.slug, s)
     for (const stage of s.stages) {
       const st = bp.stages[stage]
       if (!st) fail(s.file, `stage "${stage}" is not in the blueprint (the stages are ${Object.keys(bp.stages).join(', ')})`)
@@ -126,6 +134,7 @@ async function readDir(dir: string, origin: 'forge' | 'project', shown: (slug: s
   }
   const out: Scorer[] = []
   for (const slug of slugs) {
+    if (!KEBAB.test(slug)) fail(shown(slug), 'a scorer directory is named in lower-case letters, digits and dashes (kebab-case)')
     let raw: string
     try { raw = await readFile(join(dir, slug, 'scorer.md'), 'utf8') } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') fail(shown(slug), 'a scorer directory needs a scorer.md')

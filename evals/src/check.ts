@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import matter from 'gray-matter'
+import { parseFrontmatter } from '../../src/frontmatter.js'
 import { parseLesson, styleWarnings, type Lesson } from '../../src/lesson.js'
 
 /** An external plugin a sample runs with, pinned so a run is reproducible. */
@@ -437,7 +437,7 @@ async function checkPhases(dir: string, exp: PhaseExpectation, forgeRoot: string
       const body = await readIf(join(dir, '.claude', 'skills', s, 'SKILL.md'))
       if (body === null) { fail('skill', `${s}: SKILL.md missing`); continue }
       let fm: Record<string, unknown>
-      try { fm = matter(body).data } catch (e) {
+      try { fm = parseFrontmatter(body).data } catch (e) {
         fail('skill', `${s}: frontmatter is not valid YAML, so the skill will not load — ${(e as Error).message.split('\n')[0]}`)
         continue
       }

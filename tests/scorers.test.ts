@@ -62,11 +62,19 @@ describe('parseScorer', () => {
   rejects('a score of 1.2', doc(`name: T\nstages: [scope]\nlabels:\n  - value: a\n    score: 1.2\n  - value: b\n    score: 0.2\npassingScore: 0.7`), 'score')
   rejects('no label at or above passingScore', doc(`name: T\nstages: [scope]\nlabels:\n  - value: a\n    score: 0.5\n  - value: b\n    score: 0.2\npassingScore: 0.7`), 'at or above')
   rejects('no label below passingScore', doc(`name: T\nstages: [scope]\nlabels:\n  - value: a\n    score: 0.9\n  - value: b\n    score: 0.8\npassingScore: 0.7`), 'below')
+  rejects('points whose names make the same slug', doc(OK, '1. **Same point.** a\n2. **Same-point.** b\n'), 'same name')
+  rejects('a point whose name has no letters or digits', doc(OK, '1. **!!!** a\n'), 'no letters or digits')
   rejects('samplingRate', doc(`${OK}\nsamplingRate: 100`), 'not accepted')
   rejects('an unknown key', doc(`${OK}\ncolour: red`), 'colour')
 })
 
 describe('validateScorers', () => {
+  it('rejects a project scorer that reuses a Forge scorer\'s directory name under another name', () => {
+    const forge = { ...parse(doc(OK)), name: 'Forge one', slug: 'scope', origin: 'forge' as const, file: 'references/scorers/scope/scorer.md' }
+    const mine = { ...parse(doc(OK)), name: 'Mine', slug: 'scope' }
+    expect(() => validateScorers([forge, mine], FORGE_BLUEPRINT)).toThrow(/slug/)
+  })
+
   const sc = (name: string, stages: string[]) => ({ ...parse(doc(OK)), name, stages })
 
   it('rejects a stage that is not in the blueprint', () => {
@@ -100,6 +108,12 @@ describe("Forge's scorers", () => {
       expect(s.passingScore).toBe(0.7)
     }
     expect(scorersFor(all, 'build')).toEqual([])
+  })
+
+  it('refuse a scorer directory that is not kebab-case', async () => {
+    await mkdir(join(root, 'docs/forge/scorers/Bad_Name'), { recursive: true })
+    await writeFile(join(root, 'docs/forge/scorers/Bad_Name/scorer.md'), doc(OK))
+    await expect(loadScorers(root, FORGE_BLUEPRINT)).rejects.toThrow(/Bad_Name.*kebab-case/)
   })
 
   it('add to a project\'s own scorers', async () => {
