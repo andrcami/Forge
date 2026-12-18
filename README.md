@@ -235,12 +235,12 @@ licence, Unicode smuggling, code risk, link integrity and quality, with a qualit
 |---|---|---|---|
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
-| `design` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
+| `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
-| `scope` | ✅ pass | 86.5 (B) | 0 / 0 / 4 / 9 |
+| `scope` | ✅ pass | 89.0 (B) | 0 / 0 / 4 / 8 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
-| `stage` | ✅ pass | 84.8 (B) | 0 / 0 / 5 / 10 |
+| `stage` | ✅ pass | 87.2 (B) | 0 / 0 / 5 / 9 |
 | `store` | ✅ pass | 91.5 (A) | 0 / 0 / 5 / 6 |
 <!-- skill-checks:end -->
 
