@@ -5,8 +5,8 @@
  * lists grades and findings for harvest. Scoring never blocks a phase.
  */
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, join, relative } from 'node:path'
 import { gateProblems, loadBlueprint, matches, order, reqStage, reqWhen, skipReason, type Blueprint } from './blueprint.js'
 import { claudeRunner, judge, scoringSettings, type JudgeDoc, type JudgeRunner } from './judge.js'
 import { loadScorers, scorersFor, slugify, type Scorer } from './scorers.js'
@@ -15,10 +15,19 @@ import { readState, writeState, type FailedScore, type Finding, type ForgeState,
 /** A stage that cannot be scored, with the reason to show. */
 export class ScoreRefusal extends Error {}
 
+/**
+ * The file's text, or null when it is missing or not a file. The blueprint
+ * already refuses paths that leave the project; this also refuses a symlink
+ * that points outside it, because the text goes to the judge.
+ */
 async function readIfFile(projectDir: string, rel: string): Promise<string | null> {
   try {
     const file = join(projectDir, rel)
-    return (await stat(file)).isFile() ? await readFile(file, 'utf8') : null
+    if (!(await stat(file)).isFile()) return null
+    const [root, real] = [await realpath(projectDir), await realpath(file)]
+    const back = relative(root, real)
+    if (back === '' || back.startsWith('..') || isAbsolute(back)) throw new ScoreRefusal(`${rel} resolves outside the project`)
+    return await readFile(real, 'utf8')
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw e

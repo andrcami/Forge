@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../src/cli.js'
@@ -65,6 +65,21 @@ describe('forge score — refusals', () => {
     expect(await run('score', 'scope')).toBe(1)
     expect(err.join('\n')).toContain('nothing to grade')
     expect(prompts).toEqual([])
+  })
+
+  it('refuses an output that is a symlink to a file outside the project, and sends nothing to the judge', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'forge-outside-'))
+    try {
+      await writeFile(join(outside, 'secret.md'), 'private key')
+      await writeState()
+      await mkdir(join(root, 'docs', 'forge'), { recursive: true })
+      try { await symlink(join(outside, 'secret.md'), join(root, 'docs', 'forge', 'scope.md'), 'file') } catch { return } // Windows without symlink rights
+      expect(await run('score', 'scope')).toBe(1)
+      expect(err.join('\n')).toContain('resolves outside the project')
+      expect(prompts).toEqual([])
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 
   it('is off when machine config says scoring: false, and leaves state alone', async () => {

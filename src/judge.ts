@@ -4,11 +4,11 @@
  * the given docs (graded or context). It picks a label and marks each point;
  * the score comes from the label in the rubric, never from the judge.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { resolveClaudeBin, systemDeps } from '../evals/src/claude-bin.js'
+import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../evals/src/claude-bin.js'
 import type { Scorer } from './scorers.js'
 
 export interface PointResult { point: string; met: boolean; note: string }
@@ -119,6 +119,27 @@ export async function judge(scorer: Scorer, docs: JudgeDoc[], run: JudgeRunner):
 /** How long a timed-out judge gets to exit on SIGTERM before it is sent SIGKILL. */
 const KILL_GRACE_MS = 2000
 
+/**
+ * How the judge finds `claude` on Windows. cmd.exe and where.exe search the
+ * current directory first, and `forge score` runs inside a project, so a
+ * claude.exe or npm.cmd planted there would win. Both lookups run from the
+ * temp dir instead.
+ */
+const judgeBinDeps: ClaudeBinDeps = {
+  ...systemDeps,
+  npmRoot: () => {
+    try {
+      return execFileSync('npm root -g', { shell: true, cwd: tmpdir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+    } catch { return null }
+  },
+  where: () => {
+    try {
+      return execFileSync('where.exe', ['claude.exe'], { cwd: tmpdir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    } catch { return [] }
+  },
+}
+
 /** No tools, no MCP, no saved session, and no user settings (so no plugins or hooks). */
 export const judgeArgs = (model: string): string[] =>
   ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '']
@@ -134,7 +155,7 @@ export function claudeRunner(model: string, opts: { timeoutMs?: number; env?: No
   const stub = env.FORGE_JUDGE_CMD
   const [cmd, args] = stub
     ? [process.execPath, [stub]] as const
-    : [resolveClaudeBin(systemDeps), judgeArgs(model)] as const
+    : [resolveClaudeBin(judgeBinDeps), judgeArgs(model)] as const
   return prompt => new Promise((resolve, reject) => {
     const child = spawn(cmd, [...args], { cwd: tmpdir(), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     let stdout = ''
