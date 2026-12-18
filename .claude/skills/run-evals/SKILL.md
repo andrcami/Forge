@@ -62,9 +62,10 @@ the files being merged.
   the phases of a sample stop at once, look for a usage limit in its
   transcript before you look for a cause in the instructions.
   (branch: forge-dashboard)
-- A sample can choose a stack, such as Go, that this machine must have to do
-  the verify steps. If a verify step fails with "command not found", the
-  toolchain is missing; the instructions are not the cause. Install the
-  toolchain, or run that sample on a different machine. On Windows, Smart App
-  Control can block a tool that you installed a short time ago.
+- The partner-keys and webhook-relay samples always choose Go: their briefs
+  ask for it. The verify steps of these samples need a machine on which `go`
+  runs. If a verify step fails with "command not found", the toolchain is
+  missing; the instructions are not the cause. Install the toolchain, or run
+  that sample on a different machine. On Windows, Smart App Control can block
+  a tool that you installed a short time ago.
   (branch: forge-dashboard)
