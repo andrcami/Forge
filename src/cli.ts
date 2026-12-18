@@ -328,7 +328,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     const args = parseArgs(rest)
     const json = args.bools.has('--json')
     const one = (f: string) => args.flags.get(f)?.[0]
-    const expand = (p: string) => resolve(io.cwd, p.replace(/^~(?=$|[\\/])/, io.home))
+    const expand = (p: string) => resolve(io.cwd, p.replace(process.platform === 'win32' ? /^~(?=$|[\\/])/ : /^~(?=$|\/)/, io.home))
 
     // before loadConfig: init is what creates the config
     if (group === 'store' && cmd === 'init') {

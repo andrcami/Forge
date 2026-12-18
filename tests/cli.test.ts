@@ -384,7 +384,7 @@ describe('forge projects', () => {
     expect(saved.dashboard.projectRoots).toEqual([])
   })
 
-  it('roots add expands ~ written with a backslash, as cmd and PowerShell pass it', async () => {
+  it.runIf(process.platform === 'win32')('roots add expands ~ written with a backslash, as cmd and PowerShell pass it', async () => {
     expect(await run('projects', 'roots', 'add', '~\\code')).toBe(0)
     const saved = JSON.parse(await readFile(join(home, '.claude', 'forge', 'config.json'), 'utf8'))
     expect(saved.dashboard.projectRoots).toEqual([join(home, 'code')])
