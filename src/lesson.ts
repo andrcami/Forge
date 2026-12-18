@@ -26,7 +26,7 @@ export class LessonValidationError extends Error {}
 
 const STATUSES: LessonStatus[] = ['observed', 'confirmed', 'retired']
 const SCOPES: LessonScope[] = ['project', 'portable']
-const TAG_NAMESPACES = ['stack', 'skill', 'domain', 'platform', 'provider', 'arch']
+const TAG_NAMESPACES = ['stack', 'skill', 'domain', 'platform', 'provider', 'arch', 'source']
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
