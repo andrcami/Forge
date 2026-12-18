@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { FORGE_BLUEPRINT, gateProblems, type Blueprint } from './blueprint.js'
+import type { PointResult } from './judge.js'
 
 /** Forge's phases are scope, architecture, design and build; a project's blueprint may add more. */
 export type Phase = string
@@ -14,6 +15,20 @@ export interface Escalation {
   raised: string
 }
 
+/** The latest grade of one stage by one scorer. */
+export interface ScoreEntry {
+  label: string; score: number; passingScore: number; passed: boolean
+  summary: string; points: PointResult[]; graded: string; digest: string
+  model: string; costUsd?: number
+}
+export interface FailedScore { failed: string; graded: string }
+
+/** A document approved below the pass mark; kept apart from `scores` so a re-score cannot erase it. */
+export interface Finding {
+  stage: string; scorer: string; scorerSlug: string; label: string; score: number; passingScore: number
+  unmet: Array<{ point: string; note: string }>; approved: string; stale: boolean; harvested: string | null
+}
+
 export interface ForgeState {
   phase: Phase
   sizeClass: SizeClass | null
@@ -25,6 +40,10 @@ export interface ForgeState {
   gates?: Record<Phase, Record<string, { approved: string; note?: string }>>
   /** Set by build: how the plan runs. */
   execution?: { parallel: boolean; maxAgents: number; decided?: string }
+  /** Latest grades: stage -> scorer name -> entry. Replaced on each `forge score`. */
+  scores?: Record<string, Record<string, ScoreEntry | FailedScore>>
+  /** Appended by `forge approve` when the approved document graded below the pass mark. */
+  findings?: Finding[]
 }
 
 export class PhaseGateError extends Error {}

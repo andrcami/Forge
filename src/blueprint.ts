@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { isAbsolute, join, normalize, sep } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { ForgeState, SizeClass } from './state.js'
 
 export interface Condition {
@@ -129,8 +129,14 @@ function parseGates(v: unknown, where: string): Record<string, Gate> {
   return gates
 }
 
+/** A relative path that stays inside the project: not absolute, no drive letter, no `..` segment under either separator. */
+function insideProject(f: string): boolean {
+  return !isAbsolute(f) && !/^[a-zA-Z]:/.test(f) && !f.split(/[\\/]/).includes('..')
+}
+
 function parseOutputs(v: unknown, where: string): string[] {
   if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(where, 'must be a list of paths')
+  for (const f of v as string[]) if (!insideProject(f)) fail(where, `must be paths inside the project, not ${f}`)
   return v as string[]
 }
 
@@ -140,7 +146,7 @@ function parsePrompt(v: unknown, where: string): string | { file: string } {
   onlyKeys(o, ['file'], where)
   if (typeof o.file !== 'string' || !o.file) fail(where, 'is text, or { "file": "<path in the project>" }')
   const f = o.file
-  if (isAbsolute(f) || normalize(f).split(sep).includes('..')) fail(where, `file must be a path inside the project, not ${f}`)
+  if (!insideProject(f)) fail(where, `file must be a path inside the project, not ${f}`)
   return { file: f }
 }
 
@@ -219,8 +225,8 @@ export function extendBlueprint(base: Blueprint, raw: unknown, where = PROJECT_B
   return bp
 }
 
-const reqStage = (r: Requirement) => typeof r === 'string' ? r : r.stage
-const reqWhen = (r: Requirement) => typeof r === 'string' ? undefined : r.when
+export const reqStage = (r: Requirement) => typeof r === 'string' ? r : r.stage
+export const reqWhen = (r: Requirement) => typeof r === 'string' ? undefined : r.when
 
 /** Every requirement names a stage that ends in an approval, and the graph has no cycle. */
 function validate(bp: Blueprint, where: string): void {

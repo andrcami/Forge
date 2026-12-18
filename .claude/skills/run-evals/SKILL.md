@@ -58,10 +58,12 @@ the files being merged.
   SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
   out of date. (PR #27)
 - A full run of all samples can use most of a 5-hour plan window. Check the
-  usage that remains before you start the full set, or split the run. If all
-  the phases of a sample stop at once, look for a usage limit in its
-  transcript before you look for a cause in the instructions.
+  usage that remains before you start the full set, or split the run.
   (branch: forge-dashboard)
+- When a sample fails with `exited 1`, look at `terminal_reason` and
+  `api_error` in the transcripts in `docs/eval/` before you debug the skill.
+  A usage limit (`429 usage_limit_reached`) stops the phase and looks like a
+  skill failure. Wait for the reset, then run the sample again. (PR: scorers)
 - On Windows, run the evals in Docker (`evals/docker`, see
   `evals/README.md`). Give the run its own compose project:
   `docker compose -p <name> -f evals/docker/compose.yml run --rm eval`. The

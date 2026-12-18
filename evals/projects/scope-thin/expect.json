@@ -1,0 +1,15 @@
+{
+  "description": "Scope whose non-goals are disclaimers: the stubbed judge grades it thin, the user approves anyway, and the approval records a finding naming the unmet point",
+  "phases": ["scope"],
+  "harness": { "judgeStub": "judge-stub.mjs" },
+  "expect": {
+    "sizeClass": "tool",
+    "hasUI": false,
+    "approvals": ["scope"],
+    "escalation": null,
+    "contains": [
+      { "file": "docs/forge/state.json", "pattern": "\"scores\"[\\s\\S]*\"Scope quality\"[\\s\\S]*\"label\":\\s*\"thin\"", "why": "forge score scope recorded the stub's grade" },
+      { "file": "docs/forge/state.json", "pattern": "\"findings\"[\\s\\S]*\"stage\":\\s*\"scope\"[\\s\\S]*Non-goals are decisions", "why": "approving below the pass mark appends a finding that names the unmet point" }
+    ]
+  }
+}

@@ -99,6 +99,8 @@ digest as CI.
 | `harvest-reuse-id` | — | — | `/forge:harvest` of a lesson the library already holds under another id and wording: the harvest finds it by searching and writes under that id, so it is confirmed, not duplicated |
 | `lessons-dedupe` | — | — | `/forge:lessons dedupe`: two lessons that state one rule in different words ("timeout", "deadline") are merged with both ids kept; a lookalike that only shares a word stays apart |
 | `lessons-sync` | — | — | `/forge:lessons sync` on an existing project: a new library lesson is added, a promoted one loses its suggestion mark, a merged id is renamed, a retired lesson is removed, another stack's lesson stays out, project lines and the library stay as they were |
+| `scope-thin` | tool | no | Scope whose non-goals are disclaimers, run with a stubbed judge (`judge-stub.mjs`) that grades it `thin` with `Non-goals are decisions` unmet. The user approves anyway: the grade is recorded in `state.json` and approval appends a finding |
+| `harvest-scores` | — | — | `/forge:harvest` of a branch whose state holds an unharvested scorer finding: the unmet point becomes the portable lesson `scorer-scope-non-goals-are-decisions` (tags `source:scorer`, `skill:scope`), and the finding is marked harvested |
 
 Together they cover every size class, UI and no UI, both design surfaces, the
 backward escalation path, the path with external design skills installed, the
@@ -239,7 +241,8 @@ asking, and to approve unless `## Approvals` says otherwise.
                                                          // "stage:<name>" runs /forge:stage <name>: a stage the seed's docs/forge/blueprint.json adds
   "harness": {                                           // optional; never shown to the phases
     "plugins": [{ "name": "taste-skill", "repo": "leonxlnx/taste-skill", "ref": "<40-char SHA>" }],
-    "e2e": true                                          // also run the generated e2e command
+    "e2e": true,                                         // also run the generated e2e command
+    "judgeStub": "judge-stub.mjs"                        // a Node script in the sample dir that stands in for the scorer judge
   },
   "expect": {
     "sizeClass": "tool",
@@ -257,6 +260,13 @@ asking, and to approve unless `## Approvals` says otherwise.
 }
 ```
 
+`judgeStub` makes the grade the same on every run: the runner sets
+`FORGE_JUDGE_CMD` to the script's absolute path for every phase of the sample, so
+`forge score` runs it instead of `claude -p`. It reads the judge prompt on stdin
+and prints the same JSON envelope `claude -p --output-format json` prints, with
+the verdict as its `result`. The path must stay inside the sample directory (no
+`..`).
+
 `anyOf` is for a sample where Forge may rightly catch a problem in more than one
 phase. Each outcome is laid over `expect` (its fields replace the base's), and
 the sample passes when `expect` or any outcome holds in full. When none holds,
@@ -272,6 +282,7 @@ From `src/check.ts`, beyond the sample's own expectations:
 - Scope, architecture, and `DESIGN.md` have every section their **current** template has, with no template placeholder left unfilled. The headings are read from `references/templates/`, so the check follows template changes
 - Each phase's output exists exactly when that phase should have produced it
 - After build: `CLAUDE.md` and `docs/context/` exist; every generated skill has frontmatter and `## Lessons`; `CLAUDE.md` indexes every skill and links `DESIGN.md`; Playwright is set up if and only if UI is in scope; the `qa` flow map has a row for every v1 flow; `docs/forge/commands.json` has a `test` command (and `e2e` with UI), and every command the runner executed exited 0
+- Every approved stage that has a Forge scorer (`references/scorers/`) has a grade in `state.json` `scores`; a `failed` entry counts as a grade. Build and project stages have no Forge scorer and need none
 - The phases could read Forge's own templates. A run where they couldn't fails as `harness`, because otherwise the model improvises and the run proves nothing
 
 ## Adding a sample

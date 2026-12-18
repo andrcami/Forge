@@ -138,7 +138,7 @@ async function ensurePlugin(pin: PluginPin): Promise<string> {
 let claudeBinCache: string | undefined
 const claudeBin = () => (claudeBinCache ??= resolveClaudeBin(systemDeps))
 
-type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null }
+type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null; judgeStub?: string }
 
 /**
  * Runs one phase. When build ends with commands refused, resumes the same
@@ -184,6 +184,8 @@ function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts)
     // likewise Archify's: a run tests the pinned version, so an update notice is noise
     const env: NodeJS.ProcessEnv = { ...process.env, FORGE_NO_UPDATE_CHECK: '1', FORGE_EVAL: '1', ARCHIFY_UPDATE_CHECK_DISABLED: '1' }
     // Archify's browser check uses the same stand-in browser as the generated tests
+    // a sample with a judge stub grades the same on every run
+    if (opts.judgeStub) env.FORGE_JUDGE_CMD = opts.judgeStub
     if (opts.chromium && !env.ARCHIFY_CHROME) env.ARCHIFY_CHROME = opts.chromium
     const child = spawn(claudeBin(), args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
     let stdout = ''
@@ -432,11 +434,13 @@ async function main() {
       if (isHarvest(exp)) await buildBranch(workspace, name, exp)
       else await cp(join(PROJECTS, name, 'seed'), workspace, { recursive: true }).catch(() => {})
 
+      const stub = isHarvest(exp) ? undefined : exp.harness?.judgeStub
+      const judgeStub = stub ? resolve(PROJECTS, name, stub) : undefined
       const plugins = await Promise.all(pins.map(ensurePlugin))
       console.log(`\n▶ ${name}: ${exp.phases.join(' → ')}${pins.length ? ` (with ${pins.map(p => p.name).join(', ')})` : ''}`)
       for (const phase of exp.phases) {
         process.stdout.write(`  ${phase}… `)
-        const code = await runPhase(workspace, phase, { yolo: flag('--yolo'), model, plugins, chromium: plugins.length ? await standInChromium() : null })
+        const code = await runPhase(workspace, phase, { yolo: flag('--yolo'), model, plugins, chromium: plugins.length ? await standInChromium() : null, judgeStub })
         console.log(code === 0 ? 'done' : `exited ${code}`)
       }
       if (!isHarvest(exp) && exp.phases.includes('build') && !flag('--no-verify')) await verifyBuild(workspace, exp)
