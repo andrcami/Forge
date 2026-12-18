@@ -57,3 +57,7 @@ the files being merged.
 - Check each skill description for angle brackets before you run the evals.
   SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
   out of date. (PR #27)
+- When a sample fails with `exited 1`, look at `terminal_reason` and
+  `api_error` in the transcripts in `docs/eval/` before you debug the skill.
+  A usage limit (`429 usage_limit_reached`) stops the phase and looks like a
+  skill failure. Wait for the reset, then run the sample again. (PR: scorers)
