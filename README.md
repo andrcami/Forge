@@ -71,6 +71,24 @@ for it, and add human sign-off gates to any stage. It cannot remove what Forge
 requires. `/forge:stage <name>` runs a project stage. The format is in
 [`references/blueprint.md`](references/blueprint.md).
 
+### Scorers
+
+Before it asks for approval, Forge grades the scope, architecture, and design
+documents. An independent judge reads each document against a rubric and picks a
+label (for example `decisive`, `usable`, or `thin`). The grade appears with the
+approval question. It never blocks a phase: you decide.
+
+- `forge score <stage>` grades a stage. `forge scores` lists the latest grades.
+- A document approved below the pass mark is recorded as a finding.
+- The harvest skill turns each unmet rubric point into a lesson candidate. A
+  point that fails in two projects becomes a confirmed lesson.
+- A project adds its own scorers in `docs/forge/scorers/<slug>/scorer.md`.
+- `"scoring": false` in `.forge.json` or `~/.claude/forge/config.json` turns it
+  off. `"scoring": { "model": "opus" }` sets the judge model (default `sonnet`).
+
+The file format, the CLI, and the settings are in
+[`references/scorers.md`](references/scorers.md).
+
 ### Design skills
 
 The design phase and the generated `design-system` skill detect and wire these
@@ -217,12 +235,12 @@ licence, Unicode smuggling, code risk, link integrity and quality, with a qualit
 |---|---|---|---|
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
-| `design` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
+| `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
-| `scope` | ✅ pass | 86.5 (B) | 0 / 0 / 4 / 9 |
+| `scope` | ✅ pass | 89.0 (B) | 0 / 0 / 4 / 8 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
-| `stage` | ✅ pass | 84.8 (B) | 0 / 0 / 5 / 10 |
+| `stage` | ✅ pass | 87.2 (B) | 0 / 0 / 5 / 9 |
 | `store` | ✅ pass | 91.5 (A) | 0 / 0 / 5 / 6 |
 <!-- skill-checks:end -->
 

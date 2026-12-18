@@ -1,4 +1,5 @@
 import matter from 'gray-matter'
+import { parseFrontmatter } from './frontmatter.js'
 
 export type LessonStatus = 'observed' | 'confirmed' | 'retired'
 export type LessonScope = 'project' | 'portable'
@@ -25,12 +26,12 @@ export class LessonValidationError extends Error {}
 
 const STATUSES: LessonStatus[] = ['observed', 'confirmed', 'retired']
 const SCOPES: LessonScope[] = ['project', 'portable']
-const TAG_NAMESPACES = ['stack', 'skill', 'domain', 'platform', 'provider', 'arch']
+const TAG_NAMESPACES = ['stack', 'skill', 'domain', 'platform', 'provider', 'arch', 'source']
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export function parseLesson(raw: string): Lesson {
-  const { data, content } = matter(raw)
+  const { data, content } = parseFrontmatter(raw)
   // Convert any Date objects back to ISO date strings in evidence
   const normalized = { ...data }
   if (Array.isArray(normalized.evidence)) {

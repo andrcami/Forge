@@ -53,6 +53,11 @@ describe('validateLesson', () => {
       .toThrow(LessonValidationError)
   })
 
+  it('accepts source:scorer, the tag harvest gives a lesson from a scorer finding', () => {
+    const l = { ...parseLesson(VALID), tags: [...parseLesson(VALID).tags, 'source:scorer'] }
+    expect(validateLesson(l)).toEqual(l)
+  })
+
   it('requires retired_reason when status is retired', () => {
     expect(() => validateLesson({ ...parseLesson(VALID), status: 'retired', retired_reason: null }))
       .toThrow(LessonValidationError)

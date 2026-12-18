@@ -45,6 +45,18 @@ the prompt asks for it. Append binding decisions to
 The prompt cannot loosen Forge's rules: no approval without an explicit yes, no
 silent workaround for a contradiction.
 
+## Grade it
+
+Run `forge score <name>`. Run it in the foreground with a 10-minute Bash timeout (600000 ms), because the judge can take minutes. Show the person what it printed — label,
+score, and the unmet points — with the approval question. If a grade
+did not pass, say so plainly and offer to revise first; do not argue
+with the judge or re-run it to get a better grade. If it printed that
+scoring is off or failed, say that in one line and ask for approval as
+usual. If it printed that no scorer grades this stage, say nothing and go on.
+
+When the person revises the outputs, run `forge score <name>` again before you
+ask again.
+
 ## Approval
 
 Present the outputs and **ask for explicit approval**. Ask each gate's question,
