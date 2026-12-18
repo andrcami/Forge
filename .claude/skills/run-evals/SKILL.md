@@ -57,3 +57,14 @@ the files being merged.
 - Check each skill description for angle brackets before you run the evals.
   SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
   out of date. (PR #27)
+- A full run of all samples can use most of a 5-hour plan window. Check the
+  usage that remains before you start the full set, or split the run. If all
+  the phases of a sample stop at once, look for a usage limit in its
+  transcript before you look for a cause in the instructions.
+  (branch: forge-dashboard)
+- A sample can choose a stack, such as Go, that this machine must have to do
+  the verify steps. If a verify step fails with "command not found", the
+  toolchain is missing; the instructions are not the cause. Install the
+  toolchain, or run that sample on a different machine. On Windows, Smart App
+  Control can block a tool that you installed a short time ago.
+  (branch: forge-dashboard)
