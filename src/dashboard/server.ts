@@ -145,12 +145,17 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   const roots = () => config.dashboard?.projectRoots ?? []
   // The scan walks every repo under the roots; one result serves the burst of
   // requests a page makes (list, then its files) instead of a walk per request.
-  let scanned: { at: number; list: Promise<ProjectInfo[]> } | null = null
+  // `at` is when the scan finished: an unfinished scan is always reused, so a
+  // slow walk never starts a second one beside it.
+  let scanned: { at: number | null; list: Promise<ProjectInfo[]> } | null = null
   const projects = () => {
-    if (!scanned || Date.now() - scanned.at > PROJECT_SCAN_TTL_MS) {
-      const list = listProjects(deps.home, roots())
-      scanned = { at: Date.now(), list }
-      list.catch(() => { if (scanned?.list === list) scanned = null })
+    if (!scanned || (scanned.at !== null && Date.now() - scanned.at > PROJECT_SCAN_TTL_MS)) {
+      const entry: { at: number | null; list: Promise<ProjectInfo[]> } = { at: null, list: listProjects(deps.home, roots()) }
+      scanned = entry
+      entry.list.then(
+        () => { entry.at = Date.now() },
+        () => { if (scanned === entry) scanned = null },
+      )
     }
     return scanned.list
   }

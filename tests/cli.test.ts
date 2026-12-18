@@ -384,6 +384,18 @@ describe('forge projects', () => {
     expect(saved.dashboard.projectRoots).toEqual([])
   })
 
+  it('roots add expands ~ written with a backslash, as cmd and PowerShell pass it', async () => {
+    expect(await run('projects', 'roots', 'add', '~\\code')).toBe(0)
+    const saved = JSON.parse(await readFile(join(home, '.claude', 'forge', 'config.json'), 'utf8'))
+    expect(saved.dashboard.projectRoots).toEqual([join(home, 'code')])
+  })
+
+  it('usage lists the roots commands', async () => {
+    out.length = 0
+    await run('help')
+    expect(out.join('\n') + err.join('\n')).toContain('forge projects roots add|remove <dir>')
+  })
+
   it('roots add with no config file writes one the store can still load', async () => {
     const dir = join(root, 'code')
     expect(await run('projects', 'roots', 'add', dir)).toBe(0)

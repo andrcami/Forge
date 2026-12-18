@@ -21,8 +21,6 @@
  *   forge projects add [dir]   (default: this project's git root; lets `forge dashboard` find it)
  *   forge projects remove <dir>
  *   forge projects list [--json]
-  forge projects roots add|remove <dir>
-  forge projects roots list
  *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
@@ -130,6 +128,8 @@ const USAGE = `usage:
   forge projects add [dir]
   forge projects remove <dir>
   forge projects list [--json]
+  forge projects roots add|remove <dir>
+  forge projects roots list
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
   forge flow [--json | --mermaid]
@@ -328,7 +328,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     const args = parseArgs(rest)
     const json = args.bools.has('--json')
     const one = (f: string) => args.flags.get(f)?.[0]
-    const expand = (p: string) => resolve(io.cwd, p.replace(/^~(?=$|\/)/, io.home))
+    const expand = (p: string) => resolve(io.cwd, p.replace(/^~(?=$|[\\/])/, io.home))
 
     // before loadConfig: init is what creates the config
     if (group === 'store' && cmd === 'init') {

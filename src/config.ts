@@ -47,9 +47,12 @@ async function editProjectRoots(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     parsed = { store: { backend: 'local', path: '~/.claude/forge/lessons' } }
   }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${file} must hold a JSON object`)
+  }
   const dashboard = (parsed.dashboard ?? {}) as { projectRoots?: unknown }
   const roots = dashboard.projectRoots ?? []
-  if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string')) {
+  if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string' && r.length > 0)) {
     throw new Error(`dashboard.projectRoots in ${file} must be an array of strings`)
   }
   const key = (p: string) => {
