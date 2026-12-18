@@ -62,10 +62,15 @@ the files being merged.
   the phases of a sample stop at once, look for a usage limit in its
   transcript before you look for a cause in the instructions.
   (branch: forge-dashboard)
-- The partner-keys and webhook-relay samples always choose Go: their briefs
-  ask for it. The verify steps of these samples need a machine on which `go`
-  runs. If a verify step fails with "command not found", the toolchain is
-  missing; the instructions are not the cause. Install the toolchain, or run
-  that sample on a different machine. On Windows, Smart App Control can block
-  a tool that you installed a short time ago.
-  (branch: forge-dashboard)
+- On Windows, run the evals in Docker (`evals/docker`, see
+  `evals/README.md`). Give the run its own compose project:
+  `docker compose -p <name> -f evals/docker/compose.yml run --rm eval`. The
+  box has Go, Python and pnpm, which some samples choose (partner-keys and
+  webhook-relay always choose Go). Windows Application Control and Smart App
+  Control can block these tools on the host. If a verify step on the host
+  fails with "command not found", the toolchain is missing; the instructions
+  are not the cause. (branch: forge-dashboard)
+- Before you start a run, look for other eval runs on this machine with
+  `docker ps --filter label=forge.project` and in the process list. Another
+  session can run evals in Docker, and a check of host processes does not
+  show those runs. (branch: forge-dashboard)
