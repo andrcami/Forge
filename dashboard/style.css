@@ -119,6 +119,7 @@ button.tag { font: inherit; font-size: 12px; min-height: 26px; }
 .pcard .meta { color: var(--color-muted); display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; }
 .pcard.esc { border-color: var(--color-danger); }
 .pcard .esc-t { color: var(--color-danger); margin-top: 4px; }
+.pcard .esc-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; margin-top: 2px; color: var(--color-fg); font-size: 11px; line-height: 1.4; }
 .pcard .appr { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: 11px; }
 .pcard .appr .ok { color: var(--color-success); }
 .pcard.dim { opacity: .75; }

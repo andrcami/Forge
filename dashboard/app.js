@@ -261,7 +261,8 @@ function projectCard(p) {
   h('b', { text: p.name }),
   h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
   approvalLine(st),
-  esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null)
+  esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null,
+  esc && esc.conflict ? h('span', { class: 'esc-why', title: esc.conflict, text: esc.conflict }) : null)
 }
 
 /** Approved phases, oldest first, as "scope 17 Dec · design 18 Dec"; the full date is in the tooltip. */
