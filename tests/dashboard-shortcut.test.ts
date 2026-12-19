@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   writeShortcut, removeShortcut, desktopEntryQuote, UnsupportedPlatform, type ShortcutEnv,
 } from '../src/dashboard/shortcut.js'
@@ -145,14 +147,57 @@ describe('writeShortcut on win32', () => {
     const { e } = makeEnv('win32')
     await writeShortcut(e, { desktop: true })
     const text = await readFile(join(launcherDir(), 'launch.cmd'), 'utf8')
-    const mjs = join(launcherDir(), 'launch.mjs')
-    const log = join(home, '.claude', 'forge', 'dashboard.log')
-    expect(text).toContain(`"${NODE}" "${mjs}" --launch`)
+    expect(text).toMatch(/^@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\n/)
+    expect(text).toContain(`"${NODE}" "%~dp0launch.mjs" --launch`)
     expect(text).toMatch(/where node/)
-    expect(text).toContain(`node "${mjs}" --launch`)
-    expect(text).toContain(`>>"${log}"`)
-    expect(text).toContain(`start "" "${log}"`)
+    expect(text).toContain('node "%~dp0launch.mjs" --launch')
+    expect(text).toContain('>>"%~dp0..\\dashboard.log"')
+    expect(text).toContain('start "" "%~dp0..\\dashboard.log"')
     expect(text).toContain('\r\n')
+  })
+
+  it('launch.cmd embeds no home-derived path, so a non-ASCII home survives the OEM code page', async () => {
+    home = join(tmp, 'José Ñandú')
+    await mkdir(home, { recursive: true })
+    const { e } = makeEnv('win32')
+    await writeShortcut(e, { desktop: true })
+    const text = await readFile(join(launcherDir(), 'launch.cmd'), 'utf8')
+    expect(text).not.toContain(home)
+    expect(text).not.toMatch(/[^\x00-\x7f]/)
+  })
+
+  describe.runIf(process.platform === 'win32')('real cmd.exe run, home named José', () => {
+    // Copies the real launcher into a fake root that has no src/cli.ts, so a run
+    // that reaches launch.mjs logs "src/cli.ts is missing" and exits 1.
+    async function setUp(nodePath: string) {
+      home = join(tmp, "José O'Brien")
+      await mkdir(home, { recursive: true })
+      await copyFile(fileURLToPath(new URL('../src/dashboard/launcher.mjs', import.meta.url)),
+        join(root, 'src', 'dashboard', 'launcher.mjs'))
+      const { e } = makeEnv('win32')
+      e.nodePath = nodePath
+      await writeShortcut(e, { desktop: false })
+      return join(launcherDir(), 'launch.cmd')
+    }
+    const runCmd = (cmdFile: string, env: Record<string, string | undefined>) =>
+      spawnSync('cmd.exe', ['/d', '/s', '/c', `""${cmdFile}""`], {
+        env: { ...env, HOME: home, USERPROFILE: home, FORGE_LAUNCHER_NO_OPEN: '1' },
+        encoding: 'utf8', timeout: 30_000, windowsVerbatimArguments: true,
+      })
+    const log = () => readFile(join(home, '.claude', 'forge', 'dashboard.log'), 'utf8')
+
+    it('runs the recorded node on launch.mjs, which logs its failure', async () => {
+      const r = runCmd(await setUp(process.execPath), process.env)
+      expect(r.status, r.stdout + r.stderr).toBe(1)
+      expect(await log()).toMatch(/src[\\/]cli\.ts is missing/)
+    })
+
+    it('with no node at all, writes the reason to the log', async () => {
+      const sys32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
+      const r = runCmd(await setUp(join(tmp, 'no node', 'node.exe')), { ...process.env, PATH: sys32, Path: undefined })
+      expect(r.status, r.stdout + r.stderr).toBe(1)
+      expect(await log()).toMatch(/could not start the dashboard: the node recorded in launch.json is missing/)
+    })
   })
 
   it('desktop: false makes only the Start Menu .lnk', async () => {

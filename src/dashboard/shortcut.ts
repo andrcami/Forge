@@ -103,25 +103,32 @@ async function shortcutFiles(e: ShortcutEnv, sys: System, desktop: boolean): Pro
   return existsSync(dir) ? [linuxAppEntry(e), join(dir, 'forge-dashboard.desktop')] : [linuxAppEntry(e)]
 }
 
+/**
+ * cmd.exe reads a batch file in the console code page, not UTF-8, so a home
+ * path such as `C:\Users\José` would be garbled if embedded. The launcher-folder
+ * paths come from `%~dp0` (the folder of this file, which cmd gets right), and
+ * `chcp 65001` runs before the one embedded path, the recorded node.
+ */
 function launchCmd(e: ShortcutEnv): string {
   const node = cmdPath(e.nodePath)
-  const mjs = cmdPath(join(launcherDir(e), 'launch.mjs'))
-  const log = cmdPath(logPath(e))
+  const mjs = '"%~dp0launch.mjs"'
+  const log = '"%~dp0..\\dashboard.log"'
   return [
     '@echo off',
+    'setlocal DisableDelayedExpansion',
+    'chcp 65001 >nul',
     'rem Forge Dashboard launcher, written by "forge dashboard shortcut".',
     `if not exist "${node}" goto pathnode`,
-    `"${node}" "${mjs}" --launch`,
+    `"${node}" ${mjs} --launch`,
     'exit /b %errorlevel%',
     ':pathnode',
     'where node >nul 2>nul',
     'if errorlevel 1 goto nonode',
-    `node "${mjs}" --launch`,
+    `node ${mjs} --launch`,
     'exit /b %errorlevel%',
     ':nonode',
-    `if not exist "${cmdPath(forgeDir(e))}" mkdir "${cmdPath(forgeDir(e))}"`,
-    `>>"${log}" echo %date% %time% ${NO_NODE}`,
-    `start "" "${log}"`,
+    `>>${log} echo %date% %time% ${NO_NODE}`,
+    `if not "%FORGE_LAUNCHER_NO_OPEN%"=="1" start "" ${log}`,
     'exit /b 1',
     '',
   ].join('\r\n')
