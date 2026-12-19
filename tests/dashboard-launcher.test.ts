@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { findRoot, npmCommand, launch, type LaunchDeps } from '../src/dashboard/launcher.mjs'
 
 let tmp: string, home: string, root: string
@@ -251,5 +253,28 @@ describe('launch', () => {
     expect(deps.now() - start).toBeLessThan(16_000)
     expect(await readLog()).toMatch(/15 seconds/)
     expect(calls).toContainEqual(['openFile', logPath()])
+  })
+})
+
+describe('run directly', () => {
+  // The shortcut wrappers run `launch.mjs --launch`. Reached through a junction
+  // or symlink, import.meta.url (the real path) differs from argv[1], so the flag
+  // is what makes main run there: a click must never do silently nothing.
+  it('with --launch through a linked folder, runs main: exits 1 and logs the missing install', async () => {
+    const real = join(tmp, 'launcher real')
+    const linked = join(tmp, 'launcher linked')
+    await mkdir(real, { recursive: true })
+    await copyFile(fileURLToPath(new URL('../src/dashboard/launcher.mjs', import.meta.url)), join(real, 'launch.mjs'))
+    await writeFile(join(real, 'launch.json'), JSON.stringify({ node: process.execPath, fallbackRoot: join(tmp, 'no such root') }))
+    await symlink(real, linked, process.platform === 'win32' ? 'junction' : 'dir')
+
+    const result = spawnSync(process.execPath, [join(linked, 'launch.mjs'), '--launch'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, FORGE_LAUNCHER_NO_OPEN: '1' },
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    expect(result.status, result.stderr).toBe(1)
+    expect(await readLog()).toMatch(/could not find its install/)
+    expect(await readLog()).toContain('no such root')
   })
 })

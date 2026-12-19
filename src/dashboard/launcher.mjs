@@ -311,6 +311,7 @@ function realDeps(home, launchJson) {
       })
     },
     openFile(path) {
+      if (process.env.FORGE_LAUNCHER_NO_OPEN === '1') return // tests: log only, open nothing
       const opener = platform === 'win32' ? 'explorer.exe' : platform === 'darwin' ? 'open' : 'xdg-open'
       try {
         const child = spawn(opener, [path], { detached: true, stdio: 'ignore' })
@@ -333,4 +334,7 @@ async function main() {
   process.exit(result === 'running' ? 0 : 1)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()
+// The shortcut wrappers pass --launch: run through a junction or symlink,
+// import.meta.url is the real path and differs from argv[1].
+if (process.argv.includes('--launch')
+  || (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)) await main()
