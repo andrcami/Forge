@@ -169,6 +169,34 @@ describe('dashboard server: access', () => {
   })
 })
 
+describe('health and stop', () => {
+  it('answers GET /api/health with { ok: true } for the token, 401 without, 403 for a foreign Host', async () => {
+    await start()
+    const ok = await send('/api/health')
+    expect(ok.status).toBe(200)
+    expect(ok.json()).toEqual({ ok: true })
+    expect((await send('/api/health', { token: null })).status).toBe(401)
+    expect((await send('/api/health', { headers: { host: 'evil.test' } })).status).toBe(403)
+  })
+
+  it('POST /api/stop answers, then stops the server; GET is 405', async () => {
+    await start()
+    expect((await send('/api/stop')).status).toBe(405)
+    const res = await send('/api/stop', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toEqual({ ok: true })
+    await dash!.stopped
+    await expect(send('/api/health')).rejects.toThrow()
+    await expect(dash!.close()).resolves.toBeUndefined()
+  })
+
+  it('stopped resolves when close() is called without a stop request', async () => {
+    await start()
+    await dash!.close()
+    await expect(dash!.stopped).resolves.toBeUndefined()
+  })
+})
+
 describe('dashboard server: data', () => {
   it('overview has the store, stats, companions, sync, and optimise flag', async () => {
     await start()
