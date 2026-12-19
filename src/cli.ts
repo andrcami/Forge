@@ -29,7 +29,7 @@
  *   forge flow check                       (validate docs/forge/blueprint.json)
  *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
  *   forge approve <stage> [--gate <name>] [--note "<text>"]
- *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
+ *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; one per user; runs until Ctrl+C or the page's Stop button)
  *   forge score <stage> [--json]           (an independent judge grades the stage's documents)
  *   forge scores [--json]                  (the latest grades)
  *   forge scores findings [--unharvested] [--json]
@@ -55,6 +55,7 @@ import { companionRows, withLatest, type CompanionRow } from './companions.js'
 import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
+import { acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, writeRunning } from './dashboard/running.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
@@ -146,7 +147,7 @@ const USAGE = `usage:
   forge flow check
   forge gate <stage> [--json]
   forge approve <stage> [--gate <name>] [--note "<text>"]
-  forge dashboard [--port <n>] [--no-open]
+  forge dashboard [--port <n>] [--no-open]   (runs until Ctrl+C or Stop; opens the running one if any)
   forge score <stage> [--json]
   forge scores [--json]
   forge scores findings [--unharvested] [--json]
@@ -345,14 +346,48 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const portArg = args.flags.get('--port')?.[0]
       const port = portArg === undefined ? 0 : Number(portArg)
       if (!/^\d+$/.test(portArg ?? '0') || port > 65535) throw new UsageError(`--port is a number from 0 to 65535, not ${portArg}`)
-      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
-      io.out(`Forge dashboard: ${dash.url}`)
-      if (!args.bools.has('--no-open')) {
-        try { (io.openUrl ?? openInBrowser)(dash.url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
+      const open = (url: string) => {
+        if (args.bools.has('--no-open')) return
+        try { (io.openUrl ?? openInBrowser)(url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
       }
-      io.out('Press Ctrl+C to stop.')
-      await (io.untilStopped ?? untilCtrlC)()
-      await dash.close()
+      const reuse = (url: string) => { io.out(`Forge dashboard is already running: ${url}`); open(url) }
+      const runningPort = (url: string) => { try { return new URL(url).port } catch { return '' } }
+      const sameRequest = (url: string) => portArg === undefined || String(port) === runningPort(url)
+
+      const current = await readRunning(io.home)
+      if (current && sameRequest(current.url) && await isHealthy(current.url)) { reuse(current.url); return 0 }
+
+      const lockPath = join(io.home, '.claude', 'forge', 'dashboard.lock')
+      if (!(await acquireLock(lockPath))) {
+        // Another process is starting a dashboard: wait for it to answer.
+        const end = Date.now() + 10_000
+        for (;;) {
+          const r = await readRunning(io.home)
+          if (r && sameRequest(r.url) && await isHealthy(r.url)) { reuse(r.url); return 0 }
+          if (Date.now() >= end) break
+          await new Promise(res => setTimeout(res, 200))
+        }
+        io.err('another forge dashboard is starting; try again')
+        return 1
+      }
+      let dash: Awaited<ReturnType<typeof startDashboard>>
+      try {
+        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
+        try {
+          await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
+        } catch (e) { await dash.close().catch(() => {}); throw e }
+      } finally {
+        await releaseLock(lockPath)
+      }
+      io.out(`Forge dashboard: ${dash.url}`)
+      open(dash.url)
+      io.out('Press Ctrl+C or use Stop in the page to stop.')
+      try {
+        await Promise.race([(io.untilStopped ?? untilCtrlC)(), dash.stopped])
+      } finally {
+        await dash.close().catch(() => {})
+        await removeRunningIfOwn(io.home, process.pid)
+      }
       return 0
     }
 

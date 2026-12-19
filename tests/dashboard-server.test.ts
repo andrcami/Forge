@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { request } from 'node:http'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { request, createServer } from 'node:http'
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { safeSegments, startDashboard, type DashboardDeps } from '../src/dashboard/server.js'
@@ -544,5 +545,130 @@ describe('forge dashboard (CLI)', () => {
     const err: string[] = []
     expect(await main(['dashboard', '--port', 'abc'], { home, cwd: tmp, out: () => {}, err: s => err.push(s) })).toBe(2)
     expect(err.join('\n')).toMatch(/--port/)
+  })
+
+  /** Runs `forge dashboard`; `stop()` resolves its untilStopped. */
+  function run(argv: string[]) {
+    const out: string[] = [], err: string[] = [], opened: string[] = []
+    let stop!: () => void
+    const stopped = new Promise<void>(r => { stop = r })
+    const done = main(['dashboard', ...argv], {
+      home, cwd: tmp, out: s => out.push(s), err: s => err.push(s),
+      openUrl: u => opened.push(u), untilStopped: () => stopped,
+    })
+    return { out, err, opened, stop, done }
+  }
+  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = 5000): Promise<T> {
+    const end = Date.now() + ms
+    for (;;) {
+      const v = await fn()
+      if (v) return v
+      if (Date.now() > end) throw new Error('timed out waiting')
+      await new Promise(r => setTimeout(r, 20))
+    }
+  }
+  const runningUp = () => until(async () => {
+    const r = await readRunning(home)
+    return r && r.pid === process.pid && (await isHealthy(r.url)) ? r : null
+  })
+
+  it('writes the running file while it runs and removes it after', async () => {
+    const a = run(['--no-open'])
+    const info = await runningUp()
+    expect(info.url).toBe(a.out.join('\n').match(/Forge dashboard: (\S+)/)![1])
+    a.stop()
+    expect(await a.done).toBe(0)
+    expect(await readRunning(home)).toBeNull()
+  })
+
+  it('opens the running server instead of starting a second one', async () => {
+    const a = run(['--no-open'])
+    const info = await runningUp()
+    const b = run([])
+    expect(await b.done).toBe(0)
+    expect(b.out.join('\n')).toContain(`Forge dashboard is already running: ${info.url}`)
+    expect(b.out.join('\n')).not.toMatch(/^Forge dashboard: /m)
+    expect(b.opened).toEqual([info.url])
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  it('a stale running file starts a new server', async () => {
+    for (const bad of [
+      JSON.stringify({ url: 'http://127.0.0.1:1/?t=00', pid: 999999, startedAt: 'x' }),
+      '{not json',
+    ]) {
+      await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+      await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), bad)
+      const a = run(['--no-open'])
+      const info = await runningUp()
+      expect(a.out.join('\n')).toMatch(/^Forge dashboard: http:\/\/127\.0\.0\.1:\d+\/\?t=/m)
+      expect(info.url).not.toContain(':1/')
+      a.stop()
+      expect(await a.done).toBe(0)
+    }
+  })
+
+  it('--port naming another port starts a new server', async () => {
+    const a = run(['--no-open'])
+    const first = await runningUp()
+    const probe = createServer()
+    await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))
+    const freePort = (probe.address() as { port: number }).port
+    await new Promise(r => probe.close(r))
+    const b = run(['--no-open', '--port', String(freePort)])
+    const second = await until(async () => {
+      const r = await readRunning(home)
+      return r && r.url !== first.url ? r : null
+    })
+    expect(new URL(second.url).port).toBe(String(freePort))
+    expect(b.out.join('\n')).not.toContain('already running')
+    b.stop()
+    expect(await b.done).toBe(0)
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  it('Stop in the page ends the command', async () => {
+    const out: string[] = []
+    const done = main(['dashboard', '--no-open'], {
+      home, cwd: tmp, out: s => out.push(s), err: () => {}, untilStopped: () => new Promise<void>(() => {}),
+    })
+    const info = await runningUp()
+    const url = new URL(info.url)
+    const res = await new Promise<number>((resolve, reject) => {
+      const req = request({
+        host: '127.0.0.1', port: url.port, path: '/api/stop', method: 'POST',
+        headers: { host: `127.0.0.1:${url.port}`, 'x-forge-token': url.searchParams.get('t')! },
+      }, r => { r.resume().on('end', () => resolve(r.statusCode!)) })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(res).toBe(200)
+    expect(await done).toBe(0)
+    expect(await readRunning(home)).toBeNull()
+  })
+
+  it('waits for a starter that holds the lock', async () => {
+    const lock = join(home, '.claude', 'forge', 'dashboard.lock')
+    await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+    await writeFile(lock, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    const other = await startDashboard({ home, staticDir, runClaude: async () => '' }, 0)
+    try {
+      setTimeout(() => { void writeRunning(home, { url: other.url, pid: 424242, startedAt: 'now' }) }, 300)
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([other.url])
+      expect(b.out.join('\n')).toContain('already running')
+    } finally {
+      await other.close()
+      await rm(lock, { force: true })
+      await rm(join(home, '.claude', 'forge', 'dashboard.json'), { force: true })
+    }
+  })
+
+  it('index.html has the Stop button', async () => {
+    const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
+    expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
   })
 })
