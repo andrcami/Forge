@@ -260,9 +260,21 @@ function projectCard(p) {
   },
   h('b', { text: p.name }),
   h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
+  p.lastActivity ? h('span', { class: 'active', title: `Last git activity or Forge state change: ${new Date(p.lastActivity).toLocaleString()}`,
+    text: `Last active ${ago(p.lastActivity)}` }) : null,
   approvalLine(st),
   esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null,
   esc && esc.conflict ? h('span', { class: 'esc-why', title: esc.conflict, text: esc.conflict }) : null)
+}
+
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+/** "2 hours ago", "yesterday", "3 weeks ago". */
+function ago(iso) {
+  const s = (Date.parse(iso) - Date.now()) / 1000
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]) {
+    if (Math.abs(s) >= size) return rtf.format(Math.round(s / size), unit)
+  }
+  return 'just now'
 }
 
 /** Approved phases, oldest first, as "scope 17 Dec · design 18 Dec"; the full date is in the tooltip. */

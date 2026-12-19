@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { registerProject, listProjects, REGISTRY } from '../src/projects.js'
+import { registerProject, listProjects, REGISTRY, isNetworkPath } from '../src/projects.js'
 
 let tmp: string, home: string, roots: string
 
@@ -24,6 +24,59 @@ beforeEach(async () => {
 afterEach(async () => { await rm(tmp, { recursive: true, force: true }) })
 
 describe('projects', () => {
+  it('gives the last activity: the newer of the git HEAD log and the state file', async () => {
+    const dir = await project('a')
+    await mkdir(join(dir, '.git', 'logs'), { recursive: true })
+    await writeFile(join(dir, '.git', 'logs', 'HEAD'), 'x')
+    const old = new Date('2026-01-02T03:04:05Z'), recent = new Date('2026-06-07T08:09:10Z')
+    await utimes(join(dir, 'docs', 'forge', 'state.json'), old, old)
+    await utimes(join(dir, '.git', 'logs', 'HEAD'), recent, recent)
+    let [p] = await listProjects(home, [roots])
+    expect(p.lastActivity).toBe(recent.toISOString())
+    await utimes(join(dir, 'docs', 'forge', 'state.json'), recent, new Date('2026-07-01T00:00:00Z'))
+    ;[p] = await listProjects(home, [roots])
+    expect(p.lastActivity).toBe('2026-07-01T00:00:00.000Z')
+  })
+
+  it('follows a worktree .git file to its HEAD log', async () => {
+    const dir = await project('wt', null)
+    const gitdir = join(tmp, 'main-repo', '.git', 'worktrees', 'wt')
+    await mkdir(join(gitdir, 'logs'), { recursive: true })
+    await writeFile(join(gitdir, 'logs', 'HEAD'), 'x')
+    const when = new Date('2026-05-05T05:05:05Z')
+    await utimes(join(gitdir, 'logs', 'HEAD'), when, when)
+    await writeFile(join(dir, '.git'), `gitdir: ${gitdir}\n`)
+    await writeFile(join(gitdir, 'gitdir'), `${join(dir, '.git')}\n`)
+    const [p] = await listProjects(home, [roots])
+    expect(p.lastActivity).toBe(when.toISOString())
+  })
+
+  it('ignores a .git file whose gitdir does not point back to the project', async () => {
+    const dir = await project('wt')
+    const old = new Date('2026-01-01T00:00:00Z')
+    await utimes(join(dir, 'docs', 'forge', 'state.json'), old, old)
+    const gitdir = join(tmp, 'elsewhere', 'wt')
+    await mkdir(join(gitdir, 'logs'), { recursive: true })
+    await writeFile(join(gitdir, 'logs', 'HEAD'), 'x')
+    await writeFile(join(gitdir, 'gitdir'), `${join(tmp, 'other', '.git')}\n`)
+    await writeFile(join(dir, '.git'), `gitdir: ${gitdir}\n`)
+    const [p] = await listProjects(home, [roots])
+    expect(p.lastActivity).toBe(old.toISOString())
+  })
+
+  it('treats UNC and device paths as network paths, never to be read', () => {
+    for (const p of ['\\\\evil\\share\\wt', '//evil/share/wt', '\\\\?\\UNC\\evil\\share', '\\\\.\\pipe\\x', '\\\\?\\C:\\x'])
+      expect(isNetworkPath(p), p).toBe(true)
+    for (const p of ['C:\\dev\\repo\\.git\\worktrees\\wt', '/home/me/repo/.git/worktrees/wt', '../repo/.git/worktrees/wt'])
+      expect(isNetworkPath(p), p).toBe(false)
+  })
+
+  it('has no last activity without git history or a state file', async () => {
+    await mkdir(join(roots, 'bare', '.git'), { recursive: true })
+    const [p] = await listProjects(home, [roots])
+    expect(p.lastActivity).toBeNull()
+  })
+
   it('registers once', async () => {
     const dir = await project('a', STATE, tmp)
     expect(await registerProject(home, dir)).toBe(true)
