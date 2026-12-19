@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { request } from 'node:http'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { request, createServer } from 'node:http'
+import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { safeSegments, startDashboard, type DashboardDeps } from '../src/dashboard/server.js'
@@ -166,6 +168,34 @@ describe('dashboard server: access', () => {
     for (const bad of ['/../lib/http-client-timeout.md', '/%2e%2e/home/.claude/forge/config.json', '/..%5chome%5c.claude%5cforge%5cconfig.json', '/nothing.html']) {
       expect((await send(bad, { token: null })).status, bad).toBe(404)
     }
+  })
+})
+
+describe('health and stop', () => {
+  it('answers GET /api/health with { ok: true } for the token, 401 without, 403 for a foreign Host', async () => {
+    await start()
+    const ok = await send('/api/health')
+    expect(ok.status).toBe(200)
+    expect(ok.json()).toEqual({ ok: true })
+    expect((await send('/api/health', { token: null })).status).toBe(401)
+    expect((await send('/api/health', { headers: { host: 'evil.test' } })).status).toBe(403)
+  })
+
+  it('POST /api/stop answers, then stops the server; GET is 405', async () => {
+    await start()
+    expect((await send('/api/stop')).status).toBe(405)
+    const res = await send('/api/stop', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toEqual({ ok: true })
+    await dash!.stopped
+    await expect(send('/api/health')).rejects.toThrow()
+    await expect(dash!.close()).resolves.toBeUndefined()
+  })
+
+  it('stopped resolves when close() is called without a stop request', async () => {
+    await start()
+    await dash!.close()
+    await expect(dash!.stopped).resolves.toBeUndefined()
   })
 })
 
@@ -516,5 +546,236 @@ describe('forge dashboard (CLI)', () => {
     const err: string[] = []
     expect(await main(['dashboard', '--port', 'abc'], { home, cwd: tmp, out: () => {}, err: s => err.push(s) })).toBe(2)
     expect(err.join('\n')).toMatch(/--port/)
+  })
+
+  /** Runs `forge dashboard`; `stop()` resolves its untilStopped. */
+  function run(argv: string[]) {
+    const out: string[] = [], err: string[] = [], opened: string[] = []
+    let stop!: () => void
+    const stopped = new Promise<void>(r => { stop = r })
+    const done = main(['dashboard', ...argv], {
+      home, cwd: tmp, out: s => out.push(s), err: s => err.push(s),
+      openUrl: u => opened.push(u), untilStopped: () => stopped,
+    })
+    return { out, err, opened, stop, done }
+  }
+  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = 5000): Promise<T> {
+    const end = Date.now() + ms
+    for (;;) {
+      const v = await fn()
+      if (v) return v
+      if (Date.now() > end) throw new Error('timed out waiting')
+      await new Promise(r => setTimeout(r, 20))
+    }
+  }
+  const runningUp = () => until(async () => {
+    const r = await readRunning(home)
+    return r && r.pid === process.pid && (await isHealthy(r.url)) ? r : null
+  })
+
+  it('writes the running file while it runs and removes it after', async () => {
+    const a = run(['--no-open'])
+    const info = await runningUp()
+    expect(info.url).toBe(a.out.join('\n').match(/Forge dashboard: (\S+)/)![1])
+    a.stop()
+    expect(await a.done).toBe(0)
+    expect(await readRunning(home)).toBeNull()
+  })
+
+  it('opens the running server instead of starting a second one', async () => {
+    const a = run(['--no-open'])
+    const info = await runningUp()
+    const b = run([])
+    expect(await b.done).toBe(0)
+    expect(b.out.join('\n')).toContain(`Forge dashboard is already running: ${info.url}`)
+    expect(b.out.join('\n')).not.toMatch(/^Forge dashboard: /m)
+    expect(b.opened).toEqual([info.url])
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  it('a stale running file starts a new server', async () => {
+    for (const bad of [
+      JSON.stringify({ url: 'http://127.0.0.1:1/?t=00', pid: 999999, startedAt: 'x' }),
+      '{not json',
+    ]) {
+      await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+      await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), bad)
+      const a = run(['--no-open'])
+      const info = await runningUp()
+      expect(a.out.join('\n')).toMatch(/^Forge dashboard: http:\/\/127\.0\.0\.1:\d+\/\?t=/m)
+      expect(info.url).not.toContain(':1/')
+      a.stop()
+      expect(await a.done).toBe(0)
+    }
+  })
+
+  it('--port naming another port starts a new server', async () => {
+    const a = run(['--no-open'])
+    const first = await runningUp()
+    const probe = createServer()
+    await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))
+    const freePort = (probe.address() as { port: number }).port
+    await new Promise(r => probe.close(r))
+    const b = run(['--no-open', '--port', String(freePort)])
+    const second = await until(async () => {
+      const r = await readRunning(home)
+      return r && r.url !== first.url ? r : null
+    })
+    expect(new URL(second.url).port).toBe(String(freePort))
+    expect(b.out.join('\n')).not.toContain('already running')
+    b.stop()
+    expect(await b.done).toBe(0)
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  it('Stop in the page ends the command', async () => {
+    const out: string[] = []
+    const done = main(['dashboard', '--no-open'], {
+      home, cwd: tmp, out: s => out.push(s), err: () => {}, untilStopped: () => new Promise<void>(() => {}),
+    })
+    const info = await runningUp()
+    const url = new URL(info.url)
+    const res = await new Promise<number>((resolve, reject) => {
+      const req = request({
+        host: '127.0.0.1', port: url.port, path: '/api/stop', method: 'POST',
+        headers: { host: `127.0.0.1:${url.port}`, 'x-forge-token': url.searchParams.get('t')! },
+      }, r => { r.resume().on('end', () => resolve(r.statusCode!)) })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(res).toBe(200)
+    expect(await done).toBe(0)
+    expect(await readRunning(home)).toBeNull()
+  })
+
+  it('waits for a starter that holds the lock', async () => {
+    const lock = join(home, '.claude', 'forge', 'dashboard.lock')
+    await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+    await writeFile(lock, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    const other = await startDashboard({ home, staticDir, runClaude: async () => '' }, 0)
+    try {
+      setTimeout(() => { void writeRunning(home, { url: other.url, pid: 424242, startedAt: 'now' }) }, 300)
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([other.url])
+      expect(b.out.join('\n')).toContain('already running')
+    } finally {
+      await other.close()
+      await rm(lock, { force: true })
+      await rm(join(home, '.claude', 'forge', 'dashboard.json'), { force: true })
+    }
+  })
+
+  it('re-checks the running file after it gets the lock', async () => {
+    // The first look finds a file whose server hangs; while the probe waits, another starter finishes.
+    const hang = createServer(() => {})
+    await new Promise<void>(r => hang.listen(0, '127.0.0.1', r))
+    const hangPort = (hang.address() as { port: number }).port
+    const other = await startDashboard({ home, staticDir, runClaude: async () => '' }, 0)
+    try {
+      await writeRunning(home, { url: `http://127.0.0.1:${hangPort}/?t=00`, pid: 999999, startedAt: 'x' })
+      const b = run([])
+      await new Promise(r => setTimeout(r, 300))
+      await writeRunning(home, { url: other.url, pid: 424242, startedAt: 'now' })
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([other.url])
+      expect(b.out.join('\n')).toContain(`already running: ${other.url}`)
+      expect((await readRunning(home))?.url).toBe(other.url)
+    } finally {
+      await other.close()
+      hang.closeAllConnections()
+      await new Promise(r => hang.close(r))
+      await rm(join(home, '.claude', 'forge', 'dashboard.json'), { force: true })
+    }
+  })
+
+  it('index.html has the Stop button', async () => {
+    const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
+    expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
+  })
+
+  describe('shortcut', () => {
+    const repoRoot = join(__dirname, '..')
+    const stub = async () => ({ code: 1, stdout: '' })
+    const shortcut = async (argv: string[], shortcutEnv: Record<string, unknown> = {}) => {
+      const out: string[] = [], err: string[] = []
+      const code = await main(['dashboard', 'shortcut', ...argv], {
+        home, cwd: tmp, out: s => out.push(s), err: s => err.push(s),
+        shortcutEnv: { platform: 'linux', run: stub, forgeRoot: repoRoot, ...shortcutEnv },
+      })
+      return { code, out, err }
+    }
+    const appEntry = () => join(home, '.local', 'share', 'applications', 'forge-dashboard.desktop')
+    const deskEntry = () => join(home, 'Desktop', 'forge-dashboard.desktop')
+
+    it('--json lists what it wrote', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      const r = await shortcut(['--json'])
+      expect(r.code).toBe(0)
+      const parsed = JSON.parse(r.out.join('\n'))
+      expect(parsed.removed).toEqual([])
+      expect(parsed.written).toContain(appEntry())
+      expect(parsed.written).toContain(deskEntry())
+    })
+
+    it('prints each written path on its own line without --json', async () => {
+      const r = await shortcut([])
+      expect(r.code).toBe(0)
+      expect(r.out.join('\n').split('\n')).toContain(appEntry())
+    })
+
+    it('--no-desktop writes no desktop copy', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      const r = await shortcut(['--no-desktop', '--json'])
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.out.join('\n')).written).not.toContain(deskEntry())
+      expect(existsSync(deskEntry())).toBe(false)
+      expect(existsSync(appEntry())).toBe(true)
+    })
+
+    it('--remove deletes the files', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      await shortcut([])
+      const r = await shortcut(['--remove', '--json'])
+      expect(r.code).toBe(0)
+      const parsed = JSON.parse(r.out.join('\n'))
+      expect(parsed.written).toEqual([])
+      expect(parsed.removed).toContain(appEntry())
+      expect(existsSync(appEntry())).toBe(false)
+      expect(existsSync(deskEntry())).toBe(false)
+      expect(existsSync(join(home, '.claude', 'forge', 'launcher'))).toBe(false)
+    })
+
+    it('warns when the Forge root has no tsx, still writes', async () => {
+      const root = join(tmp, 'fake-root')
+      await mkdir(join(root, 'src', 'dashboard'), { recursive: true })
+      await mkdir(join(root, 'assets', 'icons'), { recursive: true })
+      await copyFile(join(repoRoot, 'src', 'dashboard', 'launcher.mjs'), join(root, 'src', 'dashboard', 'launcher.mjs'))
+      for (const f of ['forge.ico', 'forge.icns', 'forge.png']) await copyFile(join(repoRoot, 'assets', 'icons', f), join(root, 'assets', 'icons', f))
+      const r = await shortcut([], { forgeRoot: root })
+      expect(r.code).toBe(0)
+      expect(r.err.join('\n')).toMatch(/first click installs/i)
+      expect(existsSync(appEntry())).toBe(true)
+    })
+
+    it('an unsupported platform is a usage error', async () => {
+      const r = await shortcut([], { platform: 'aix' })
+      expect(r.code).toBe(2)
+      expect(r.err.join('\n')).toMatch(/Windows, macOS and Linux/)
+      expect(r.err.join('\n')).toMatch(/usage:/)
+    })
+
+    it('starts no server', async () => {
+      await shortcut([])
+      expect(existsSync(join(home, '.claude', 'forge', 'dashboard.json'))).toBe(false)
+    })
+
+    it('USAGE lists both forms', async () => {
+      const r = await shortcut([], { platform: 'aix' })
+      expect(r.err.join('\n')).toContain('forge dashboard shortcut [--no-desktop] [--json]')
+      expect(r.err.join('\n')).toContain('forge dashboard shortcut --remove [--json]')
+    })
   })
 })

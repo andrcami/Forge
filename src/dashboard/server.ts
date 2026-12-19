@@ -38,7 +38,14 @@ export interface DashboardDeps {
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
 export interface ApplyResponse extends MergeResult { pushed: boolean | null; pushError?: string }
 
-export interface Dashboard { url: string; token: string; port: number; close(): Promise<void> }
+export interface Dashboard {
+  url: string
+  token: string
+  port: number
+  close(): Promise<void>
+  /** Resolves once the server has closed: after POST /api/stop has answered, or after close(). */
+  stopped: Promise<void>
+}
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -202,6 +209,17 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     const method = req.method ?? 'GET'
     const route = (m: string) => {
       if (method !== m) throw new HttpError(405, `use ${m}`)
+    }
+
+    if (path === '/api/health') {
+      route('GET')
+      return json(res, 200, { ok: true })
+    }
+
+    if (path === '/api/stop') {
+      route('POST')
+      res.once('finish', () => { void close() })
+      return json(res, 200, { ok: true })
     }
 
     if (path === '/api/overview') {
@@ -373,6 +391,18 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     return staticFile(res, path)
   }
 
+  // One close for everyone (POST /api/stop, the caller): a second call returns the first.
+  let closing: Promise<void> | null = null
+  let markStopped!: () => void
+  const stopped = new Promise<void>(resolve => { markStopped = resolve })
+  const close = (): Promise<void> => {
+    closing ??= new Promise<void>(resolve => {
+      server.close(() => { markStopped(); resolve() })
+      server.closeAllConnections()
+    })
+    return closing
+  }
+
   const server = createServer((req, res) => {
     handle(req, res).catch(e => {
       if (res.headersSent) { res.destroy(); return }
@@ -393,9 +423,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     url: `http://127.0.0.1:${boundPort}/?t=${token}`,
     token,
     port: boundPort,
-    close: () => new Promise<void>(resolve => {
-      server.close(() => resolve())
-      server.closeAllConnections()
-    }),
+    close,
+    stopped,
   }
 }

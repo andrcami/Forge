@@ -56,6 +56,14 @@ function showTab(name) {
 }
 for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab))
 
+// ---------- stop ----------
+$('stop').addEventListener('click', async () => {
+  try { await api('/api/stop', { method: 'POST' }) } catch (e) { alert(errText(e)); return }
+  $('stop').disabled = true
+  for (const b of document.querySelectorAll('#tabs button')) b.disabled = true
+  document.querySelector('main').replaceChildren(h('p', { text: 'The dashboard has stopped. Click the Forge Dashboard icon to start it again.' }))
+})
+
 // ---------- overview ----------
 let syncTimer = null
 

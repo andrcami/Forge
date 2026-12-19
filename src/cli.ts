@@ -29,7 +29,9 @@
  *   forge flow check                       (validate docs/forge/blueprint.json)
  *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
  *   forge approve <stage> [--gate <name>] [--note "<text>"]
- *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
+ *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; one per user; runs until Ctrl+C or the page's Stop button)
+ *   forge dashboard shortcut [--no-desktop] [--json]   (adds a "Forge Dashboard" icon to the app list and desktop)
+ *   forge dashboard shortcut --remove [--json]
  *   forge score <stage> [--json]           (an independent judge grades the stage's documents)
  *   forge scores [--json]                  (the latest grades)
  *   forge scores findings [--unharvested] [--json]
@@ -38,9 +40,10 @@
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
  */
+import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { simpleGit } from 'simple-git'
@@ -55,6 +58,8 @@ import { companionRows, withLatest, type CompanionRow } from './companions.js'
 import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
+import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
+import { acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, writeRunning } from './dashboard/running.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
@@ -92,20 +97,46 @@ export interface CliIO {
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
   untilStopped?: () => Promise<void>
+  /** for `forge dashboard shortcut`: replaces the platform, Forge root, node path, env or command runner (tests inject `platform` and `run`) */
+  shortcutEnv?: Partial<ShortcutEnv>
   /** for `forge approve`: the timestamp to stamp; defaults to now */
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
   judge?: JudgeRunner
 }
 
-/** Opens a URL in the default browser. The URL is ours (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. */
-function openInBrowser(url: string): void {
+/**
+ * How to open a URL in the default browser. The URL must be ours
+ * (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. On
+ * Windows cmd.exe is named by absolute path: a bare `cmd` would be looked up in
+ * the current folder first, where a planted file could win. (launcher.mjs has
+ * the same rule as `windowsTool`; importing it here would run its `--launch`
+ * check on the forge command line.)
+ */
+export function browserCommand(url: string, platform: NodeJS.Platform | string = process.platform, env: Record<string, string | undefined> = process.env): { cmd: string; args: string[]; verbatim: boolean } {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/.test(url)) throw new Error(`refusing to open ${url}`)
-  const [cmd, args, verbatim] = process.platform === 'win32' ? ['cmd', ['/d', '/c', 'start', '""', url], true]
-    : process.platform === 'darwin' ? ['open', [url], false] : ['xdg-open', [url], false]
-  const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim as boolean })
+  if (platform === 'win32') return { cmd: win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), args: ['/d', '/c', 'start', '""', url], verbatim: true }
+  return { cmd: platform === 'darwin' ? 'open' : 'xdg-open', args: [url], verbatim: false }
+}
+
+/** Opens a URL in the default browser; see browserCommand. */
+function openInBrowser(url: string): void {
+  const { cmd, args, verbatim } = browserCommand(url)
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim })
   child.on('error', () => { /* the URL is printed; the user can open it */ })
   child.unref()
+}
+
+/** Runs a command without a shell (so a multi-line PowerShell script arrives intact) and returns its exit code and stdout. */
+function runCommand(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true, cwd })
+    let stdout = '', stderr = ''
+    child.stdout.on('data', d => { stdout += d })
+    child.stderr.on('data', d => { stderr += d })
+    child.on('error', reject)
+    child.on('close', code => resolve({ code: code ?? 1, stdout: code === 0 ? stdout : `${stdout}${stderr}` }))
+  })
 }
 
 const untilCtrlC = () => new Promise<void>(resolve => process.once('SIGINT', () => resolve()))
@@ -146,7 +177,9 @@ const USAGE = `usage:
   forge flow check
   forge gate <stage> [--json]
   forge approve <stage> [--gate <name>] [--note "<text>"]
-  forge dashboard [--port <n>] [--no-open]
+  forge dashboard [--port <n>] [--no-open]   (runs until Ctrl+C or Stop; opens the running one if any)
+  forge dashboard shortcut [--no-desktop] [--json]
+  forge dashboard shortcut --remove [--json]
   forge score <stage> [--json]
   forge scores [--json]
   forge scores findings [--unharvested] [--json]
@@ -340,19 +373,83 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores') return await flowCommand(argv, io)
 
+    if (argv[0] === 'dashboard' && argv[1] === 'shortcut') {
+      const args = parseArgs(argv.slice(2))
+      const env: ShortcutEnv = {
+        platform: process.platform, home: io.home, forgeRoot: fileURLToPath(new URL('../', import.meta.url)),
+        nodePath: process.execPath, env: process.env, run: (cmd, args) => runCommand(cmd, args, io.home), ...io.shortcutEnv,
+      }
+      const json = args.bools.has('--json')
+      let written: string[] = [], removed: string[] = []
+      try {
+        if (args.bools.has('--remove')) removed = await removeShortcut(env)
+        else {
+          written = await writeShortcut(env, { desktop: !args.bools.has('--no-desktop') })
+          if (!existsSync(join(env.forgeRoot, 'node_modules', 'tsx'))) io.err(`warning: ${env.forgeRoot} has no installed dependencies yet; the first click installs them, which can take a minute.`)
+        }
+      } catch (e) {
+        if (e instanceof UnsupportedPlatform) throw new UsageError(e.message)
+        throw e
+      }
+      if (json) io.out(JSON.stringify({ written, removed }))
+      else for (const p of [...written, ...removed]) io.out(p)
+      return 0
+    }
+
     if (argv[0] === 'dashboard') {
       const args = parseArgs(argv.slice(1))
       const portArg = args.flags.get('--port')?.[0]
       const port = portArg === undefined ? 0 : Number(portArg)
       if (!/^\d+$/.test(portArg ?? '0') || port > 65535) throw new UsageError(`--port is a number from 0 to 65535, not ${portArg}`)
-      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
-      io.out(`Forge dashboard: ${dash.url}`)
-      if (!args.bools.has('--no-open')) {
-        try { (io.openUrl ?? openInBrowser)(dash.url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
+      const open = (url: string) => {
+        if (args.bools.has('--no-open')) return
+        try { (io.openUrl ?? openInBrowser)(url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
       }
-      io.out('Press Ctrl+C to stop.')
-      await (io.untilStopped ?? untilCtrlC)()
-      await dash.close()
+      const reuse = (url: string) => { io.out(`Forge dashboard is already running: ${url}`); open(url) }
+      const runningPort = (url: string) => { try { return new URL(url).port } catch { return '' } }
+      const sameRequest = (url: string) => portArg === undefined || String(port) === runningPort(url)
+
+      const current = await readRunning(io.home)
+      if (current && sameRequest(current.url) && await isHealthy(current.url)) { reuse(current.url); return 0 }
+
+      const lockPath = join(io.home, '.claude', 'forge', 'dashboard.lock')
+      if (!(await acquireLock(lockPath))) {
+        // Another process is starting a dashboard: wait for it to answer.
+        const end = Date.now() + 10_000
+        for (;;) {
+          const r = await readRunning(io.home)
+          if (r && sameRequest(r.url) && await isHealthy(r.url)) { reuse(r.url); return 0 }
+          if (Date.now() >= end) break
+          await new Promise(res => setTimeout(res, 200))
+        }
+        io.err('another forge dashboard is starting; try again')
+        return 1
+      }
+      // A starter that held the lock before us may have finished since our first look.
+      const again = await readRunning(io.home)
+      if (again && sameRequest(again.url) && await isHealthy(again.url)) {
+        await releaseLock(lockPath)
+        reuse(again.url)
+        return 0
+      }
+      let dash: Awaited<ReturnType<typeof startDashboard>>
+      try {
+        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
+        try {
+          await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
+        } catch (e) { await dash.close().catch(() => {}); throw e }
+      } finally {
+        await releaseLock(lockPath)
+      }
+      io.out(`Forge dashboard: ${dash.url}`)
+      open(dash.url)
+      io.out('Press Ctrl+C or use Stop in the page to stop.')
+      try {
+        await Promise.race([(io.untilStopped ?? untilCtrlC)(), dash.stopped])
+      } finally {
+        await dash.close().catch(() => {})
+        await removeRunningIfOwn(io.home, process.pid)
+      }
       return 0
     }
 

@@ -247,6 +247,21 @@ for you), and projects inside the folders listed in `~/.claude/forge/config.json
 `forge projects roots add <dir>`, `forge projects roots remove <dir>` and
 `forge projects roots list` edit that list for you.
 
+#### Desktop icon
+
+```bash
+forge dashboard shortcut                 # Start Menu / app list, plus the desktop
+forge dashboard shortcut --no-desktop    # app list only
+forge dashboard shortcut --remove        # take the icon and its launcher away
+```
+
+This adds a "Forge Dashboard" icon (Windows, macOS and Linux). Clicking it opens
+the dashboard, starting it first if it is not running; a second click opens the
+same one. The **Stop** button in the page header stops it. If Forge's
+dependencies are not installed yet, the first click installs them (a minute or
+so, shown in `~/.claude/forge/dashboard.log`) and then opens the dashboard.
+`--json` prints `{ "written": [...], "removed": [...] }`.
+
 The search goes up to 3 folder levels below each root. A folder is a project
 when it has `docs/forge/state.json`, project lessons under `.claude/skills`, or
 `.git`; the search does not go inside a project, `node_modules` or hidden
