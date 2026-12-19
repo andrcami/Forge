@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request, createServer } from 'node:http'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -693,5 +694,88 @@ describe('forge dashboard (CLI)', () => {
   it('index.html has the Stop button', async () => {
     const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
     expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
+  })
+
+  describe('shortcut', () => {
+    const repoRoot = join(__dirname, '..')
+    const stub = async () => ({ code: 1, stdout: '' })
+    const shortcut = async (argv: string[], shortcutEnv: Record<string, unknown> = {}) => {
+      const out: string[] = [], err: string[] = []
+      const code = await main(['dashboard', 'shortcut', ...argv], {
+        home, cwd: tmp, out: s => out.push(s), err: s => err.push(s),
+        shortcutEnv: { platform: 'linux', run: stub, forgeRoot: repoRoot, ...shortcutEnv },
+      })
+      return { code, out, err }
+    }
+    const appEntry = () => join(home, '.local', 'share', 'applications', 'forge-dashboard.desktop')
+    const deskEntry = () => join(home, 'Desktop', 'forge-dashboard.desktop')
+
+    it('--json lists what it wrote', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      const r = await shortcut(['--json'])
+      expect(r.code).toBe(0)
+      const parsed = JSON.parse(r.out.join('\n'))
+      expect(parsed.removed).toEqual([])
+      expect(parsed.written).toContain(appEntry())
+      expect(parsed.written).toContain(deskEntry())
+    })
+
+    it('prints each written path on its own line without --json', async () => {
+      const r = await shortcut([])
+      expect(r.code).toBe(0)
+      expect(r.out.join('\n').split('\n')).toContain(appEntry())
+    })
+
+    it('--no-desktop writes no desktop copy', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      const r = await shortcut(['--no-desktop', '--json'])
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.out.join('\n')).written).not.toContain(deskEntry())
+      expect(existsSync(deskEntry())).toBe(false)
+      expect(existsSync(appEntry())).toBe(true)
+    })
+
+    it('--remove deletes the files', async () => {
+      await mkdir(join(home, 'Desktop'), { recursive: true })
+      await shortcut([])
+      const r = await shortcut(['--remove', '--json'])
+      expect(r.code).toBe(0)
+      const parsed = JSON.parse(r.out.join('\n'))
+      expect(parsed.written).toEqual([])
+      expect(parsed.removed).toContain(appEntry())
+      expect(existsSync(appEntry())).toBe(false)
+      expect(existsSync(deskEntry())).toBe(false)
+      expect(existsSync(join(home, '.claude', 'forge', 'launcher'))).toBe(false)
+    })
+
+    it('warns when the Forge root has no tsx, still writes', async () => {
+      const root = join(tmp, 'fake-root')
+      await mkdir(join(root, 'src', 'dashboard'), { recursive: true })
+      await mkdir(join(root, 'assets', 'icons'), { recursive: true })
+      await copyFile(join(repoRoot, 'src', 'dashboard', 'launcher.mjs'), join(root, 'src', 'dashboard', 'launcher.mjs'))
+      for (const f of ['forge.ico', 'forge.icns', 'forge.png']) await copyFile(join(repoRoot, 'assets', 'icons', f), join(root, 'assets', 'icons', f))
+      const r = await shortcut([], { forgeRoot: root })
+      expect(r.code).toBe(0)
+      expect(r.err.join('\n')).toMatch(/first click installs/i)
+      expect(existsSync(appEntry())).toBe(true)
+    })
+
+    it('an unsupported platform is a usage error', async () => {
+      const r = await shortcut([], { platform: 'aix' })
+      expect(r.code).toBe(2)
+      expect(r.err.join('\n')).toMatch(/Windows, macOS and Linux/)
+      expect(r.err.join('\n')).toMatch(/usage:/)
+    })
+
+    it('starts no server', async () => {
+      await shortcut([])
+      expect(existsSync(join(home, '.claude', 'forge', 'dashboard.json'))).toBe(false)
+    })
+
+    it('USAGE lists both forms', async () => {
+      const r = await shortcut([], { platform: 'aix' })
+      expect(r.err.join('\n')).toContain('forge dashboard shortcut [--no-desktop] [--json]')
+      expect(r.err.join('\n')).toContain('forge dashboard shortcut --remove [--json]')
+    })
   })
 })

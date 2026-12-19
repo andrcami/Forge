@@ -30,6 +30,8 @@
  *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
  *   forge approve <stage> [--gate <name>] [--note "<text>"]
  *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; one per user; runs until Ctrl+C or the page's Stop button)
+ *   forge dashboard shortcut [--no-desktop] [--json]   (adds a "Forge Dashboard" icon to the app list and desktop)
+ *   forge dashboard shortcut --remove [--json]
  *   forge score <stage> [--json]           (an independent judge grades the stage's documents)
  *   forge scores [--json]                  (the latest grades)
  *   forge scores findings [--unharvested] [--json]
@@ -38,6 +40,7 @@
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
  */
+import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -55,6 +58,7 @@ import { companionRows, withLatest, type CompanionRow } from './companions.js'
 import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
+import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
 import { acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, writeRunning } from './dashboard/running.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
@@ -93,6 +97,8 @@ export interface CliIO {
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
   untilStopped?: () => Promise<void>
+  /** for `forge dashboard shortcut`: replaces the platform, Forge root, node path, env or command runner (tests inject `platform` and `run`) */
+  shortcutEnv?: Partial<ShortcutEnv>
   /** for `forge approve`: the timestamp to stamp; defaults to now */
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
@@ -107,6 +113,18 @@ function openInBrowser(url: string): void {
   const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim as boolean })
   child.on('error', () => { /* the URL is printed; the user can open it */ })
   child.unref()
+}
+
+/** Runs a command without a shell (so a multi-line PowerShell script arrives intact) and returns its exit code and stdout. */
+function runCommand(cmd: string, args: string[]): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true })
+    let stdout = '', stderr = ''
+    child.stdout.on('data', d => { stdout += d })
+    child.stderr.on('data', d => { stderr += d })
+    child.on('error', reject)
+    child.on('close', code => resolve({ code: code ?? 1, stdout: code === 0 ? stdout : `${stdout}${stderr}` }))
+  })
 }
 
 const untilCtrlC = () => new Promise<void>(resolve => process.once('SIGINT', () => resolve()))
@@ -148,6 +166,8 @@ const USAGE = `usage:
   forge gate <stage> [--json]
   forge approve <stage> [--gate <name>] [--note "<text>"]
   forge dashboard [--port <n>] [--no-open]   (runs until Ctrl+C or Stop; opens the running one if any)
+  forge dashboard shortcut [--no-desktop] [--json]
+  forge dashboard shortcut --remove [--json]
   forge score <stage> [--json]
   forge scores [--json]
   forge scores findings [--unharvested] [--json]
@@ -340,6 +360,29 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     }
 
     if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores') return await flowCommand(argv, io)
+
+    if (argv[0] === 'dashboard' && argv[1] === 'shortcut') {
+      const args = parseArgs(argv.slice(2))
+      const env: ShortcutEnv = {
+        platform: process.platform, home: io.home, forgeRoot: fileURLToPath(new URL('../', import.meta.url)),
+        nodePath: process.execPath, env: process.env, run: runCommand, ...io.shortcutEnv,
+      }
+      const json = args.bools.has('--json')
+      let written: string[] = [], removed: string[] = []
+      try {
+        if (args.bools.has('--remove')) removed = await removeShortcut(env)
+        else {
+          written = await writeShortcut(env, { desktop: !args.bools.has('--no-desktop') })
+          if (!existsSync(join(env.forgeRoot, 'node_modules', 'tsx'))) io.err(`warning: ${env.forgeRoot} has no installed dependencies yet; the first click installs them, which can take a minute.`)
+        }
+      } catch (e) {
+        if (e instanceof UnsupportedPlatform) throw new UsageError(e.message)
+        throw e
+      }
+      if (json) io.out(JSON.stringify({ written, removed }))
+      else for (const p of [...written, ...removed]) io.out(p)
+      return 0
+    }
 
     if (argv[0] === 'dashboard') {
       const args = parseArgs(argv.slice(1))

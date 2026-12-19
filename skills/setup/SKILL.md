@@ -136,7 +136,7 @@ say "stop caveman" at any time.
 
 ## 9. Projects folder
 
-Run `forge projects roots list`. If it lists a folder, stop here.
+Run `forge projects roots list`. If it lists a folder, go to step 10.
 
 `forge dashboard` shows the projects in these folders, up to 3 levels down.
 Ask once: "Which folder holds your projects? The dashboard looks there." Suggest
@@ -146,3 +146,17 @@ the folder above this project's git root (the parent of
 - **A folder:** run `forge projects roots add <dir>` for each one.
 - **No folder:** skip. The dashboard still shows each project that ran
   `forge projects add`.
+
+## 10. Dashboard icon
+
+Check whether this system's app-list file exists:
+
+- Windows: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Forge Dashboard.lnk`
+- macOS: `~/Applications/Forge Dashboard.app`
+- Linux: `~/.local/share/applications/forge-dashboard.desktop`
+
+If it exists, stop here. If not, ask once: "Add a Forge Dashboard icon to your
+desktop and app list?"
+
+- **Yes:** run `forge dashboard shortcut`.
+- **No, or no answer:** skip.
