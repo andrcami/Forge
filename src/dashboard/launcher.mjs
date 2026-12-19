@@ -14,8 +14,8 @@
  * health and lock rules mirror `src/dashboard/running.ts`.
  */
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, openSync, statSync } from 'node:fs'
-import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { closeSync, existsSync, fchmodSync, openSync, statSync, writeSync } from 'node:fs'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join, win32 } from 'node:path'
@@ -25,6 +25,7 @@ const STALE_LOCK_MS = 30_000
 const INSTALL_LIMIT_MS = 5 * 60_000
 const START_LIMIT_MS = 15_000
 const POLL_MS = 250
+const STOP_LIMIT_MS = 10_000
 
 const isDir = p => { try { return statSync(p).isDirectory() } catch { return false } }
 
@@ -72,6 +73,20 @@ export function npmCommand(nodePath, exists, platform = process.platform, env = 
   const cli = join(dirname(nodePath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
   if (exists(cli)) return { cmd: nodePath, args: [cli, 'ci'] }
   return platform === 'win32' ? { cmd: windowsTool('System32\\cmd.exe', env), args: ['/d', '/c', 'npm', 'ci'] } : { cmd: 'npm', args: ['ci'] }
+}
+
+/**
+ * Opens `dashboard.log` for appending, mode 600. The dashboard prints its URL,
+ * session token included, into this log, so other users must not read it: a
+ * log made earlier with a wider mode is set to 600 on every open. (On Windows
+ * the mode only sets the read-only flag, which 600 leaves off.)
+ * @param {string} logPath
+ * @returns {number} the file descriptor
+ */
+export function openLog(logPath) {
+  const fd = openSync(logPath, 'a', 0o600)
+  try { fchmodSync(fd, 0o600) } catch (e) { closeSync(fd); throw e }
+  return fd
 }
 
 /** @param {number} pid */
@@ -190,7 +205,8 @@ export async function launch(deps) {
 
   const log = async message => {
     await mkdir(forgeDir, { recursive: true })
-    await appendFile(logPath, `${new Date().toISOString()} ${message}\n`)
+    const fd = openLog(logPath)
+    try { writeSync(fd, `${new Date().toISOString()} ${message}\n`) } finally { closeSync(fd) }
   }
   const fail = async reason => {
     try { await log(reason) } catch { /* still open whatever log there is */ }
@@ -272,6 +288,61 @@ export async function launch(deps) {
 
 // ---- run directly: real deps ----
 
+/**
+ * Runs npm with its output appended to the log. Past `timeoutMs` npm is
+ * killed; if it still has not exited `stopLimitMs` later, this gives up so a
+ * click never hangs.
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {number} timeoutMs
+ * @param {{ logPath: string, platform?: string, spawnFn?: typeof spawn, stopLimitMs?: number }} opts
+ * @returns {Promise<{ ok: boolean, reason?: string }>}
+ */
+export function runInstall(cmd, args, cwd, timeoutMs, { logPath, platform = process.platform, spawnFn = spawn, stopLimitMs = STOP_LIMIT_MS }) {
+  return new Promise(resolve => {
+    let settled = false
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let stopTimer
+    const done = result => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      clearTimeout(stopTimer)
+      resolve(result)
+    }
+    let child
+    const fd = openLog(logPath)
+    try {
+      child = spawnFn(cmd, args, { cwd, windowsHide: true, stdio: ['ignore', fd, fd] })
+    } catch (e) {
+      return resolve({ ok: false, reason: `could not run npm (${e.message})` })
+    } finally {
+      closeSync(fd)
+    }
+    let timedOut = false
+    timer = setTimeout(() => {
+      timedOut = true
+      try {
+        // cmd /c npm leaves npm's own node running when only cmd is killed.
+        if (platform === 'win32') {
+          spawnFn(windowsTool('System32\\taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+            .on('error', () => {})
+        } else child.kill('SIGTERM')
+      } catch { /* the stop limit below still ends the wait */ }
+      stopTimer = setTimeout(() => done({ ok: false, reason: 'npm did not stop after the time limit' }), stopLimitMs)
+    }, timeoutMs)
+    child.on('error', e => done({ ok: false, reason: `could not run npm (${e.message})` }))
+    child.on('exit', code => {
+      if (timedOut) done({ ok: false, reason: `timed out after ${timeoutMs / 60_000} minutes` })
+      else if (code === 0) done({ ok: true })
+      else done({ ok: false, reason: `npm exited with code ${code}` })
+    })
+  })
+}
+
 function realDeps(home, launchJson) {
   const platform = process.platform
   return {
@@ -279,7 +350,7 @@ function realDeps(home, launchJson) {
     launchJson,
     platform,
     spawnChild(cmd, args, { cwd, detached, windowsHide, logPath }) {
-      const fd = openSync(logPath, 'a')
+      const fd = openLog(logPath)
       try {
         const child = spawn(cmd, args, { cwd, detached, windowsHide, stdio: ['ignore', fd, fd] })
         const exited = new Promise(resolve => {
@@ -292,34 +363,8 @@ function realDeps(home, launchJson) {
         closeSync(fd)
       }
     },
-    runInstall(cmd, args, cwd, timeoutMs) {
-      return new Promise(resolve => {
-        const logPath = join(home, '.claude', 'forge', 'dashboard.log')
-        const fd = openSync(logPath, 'a')
-        let child
-        try {
-          child = spawn(cmd, args, { cwd, windowsHide: true, stdio: ['ignore', fd, fd] })
-        } catch (e) {
-          closeSync(fd)
-          return resolve({ ok: false, reason: `could not run npm (${e.message})` })
-        }
-        closeSync(fd)
-        let timedOut = false
-        const timer = setTimeout(() => {
-          timedOut = true
-          // cmd /c npm leaves npm's own node running when only cmd is killed.
-          if (platform === 'win32') spawn(windowsTool('System32\\taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
-          else child.kill('SIGTERM')
-        }, timeoutMs)
-        child.on('error', e => { clearTimeout(timer); resolve({ ok: false, reason: `could not run npm (${e.message})` }) })
-        child.on('exit', code => {
-          clearTimeout(timer)
-          if (timedOut) resolve({ ok: false, reason: `timed out after ${timeoutMs / 60_000} minutes` })
-          else if (code === 0) resolve({ ok: true })
-          else resolve({ ok: false, reason: `npm exited with code ${code}` })
-        })
-      })
-    },
+    runInstall: (cmd, args, cwd, timeoutMs) =>
+      runInstall(cmd, args, cwd, timeoutMs, { logPath: join(home, '.claude', 'forge', 'dashboard.log'), platform }),
     openFile(path) {
       if (process.env.FORGE_LAUNCHER_NO_OPEN === '1') return // tests: log only, open nothing
       const opener = platform === 'win32' ? windowsTool('explorer.exe') : platform === 'darwin' ? 'open' : 'xdg-open'

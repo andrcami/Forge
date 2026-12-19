@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
+import { chmod, copyFile, mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -317,6 +317,90 @@ describe('writeShortcut on linux', () => {
     const run = e.run
     e.run = async (cmd, args) => { if (cmd === 'xdg-user-dir') throw new Error('ENOENT'); return run(cmd, args) }
     expect(await writeShortcut(e, { desktop: true })).toContain(desktopEntry())
+  })
+})
+
+describe.each(['darwin', 'linux'] as const)('the sh wrapper (%s)', platform => {
+  const wrapperPath = () => platform === 'darwin' ? join(appDir(), 'Contents', 'MacOS', 'forge-dashboard') : join(launcherDir(), 'launch.sh')
+  const wrapper = async () => { await writeShortcut(makeEnv(platform).e, { desktop: false }); return readFile(wrapperPath(), 'utf8') }
+
+  it('sets umask 077 before its first write to the log, so the log is never readable by others', async () => {
+    const sh = await wrapper()
+    const umask = sh.indexOf('umask 077')
+    expect(umask).toBeGreaterThan(-1)
+    expect(umask).toBeLessThan(sh.indexOf('>> "$LOG"'))
+    expect(umask).toBeLessThan(sh.indexOf('mkdir -p'))
+  })
+
+  it('passes launch.mjs to the login shell in the environment: no "$0", ${…} or $(…) in the inner script (fish rejects them)', async () => {
+    const sh = await wrapper()
+    const line = sh.split('\n').find(l => l.includes('"$SHELL" -lc'))!
+    expect(line).toMatch(/^FORGE_LAUNCH="\$LAUNCH" "\$SHELL" -lc '/)
+    const inner = line.slice(line.indexOf("-lc '") + 5, line.lastIndexOf("'"))
+    expect(inner).toContain('exec node "$FORGE_LAUNCH" --launch')
+    expect(inner).not.toMatch(/\$0|\$\{|\$\(/)
+  })
+
+  it('a login-shell exit other than the launcher\'s 0 or 1 is logged and the log opened', async () => {
+    const sh = await wrapper()
+    expect(sh).toContain('0|1) exit "$status"')
+    expect(sh).toContain('could not start node through the login shell')
+  })
+
+  describe.runIf(process.platform !== 'win32')('real sh run', () => {
+    const logFile = () => join(home, '.claude', 'forge', 'dashboard.log')
+    /** Runs the wrapper with $SHELL set to a script with `body`; the recorded node is missing. */
+    async function runWith(body: string, extraPath?: string) {
+      const sh = await wrapper()
+      const fakeShell = join(tmp, 'fake shell')
+      await writeFile(fakeShell, `#!/bin/sh\n${body}\n`)
+      await chmod(fakeShell, 0o755)
+      await writeFile(join(tmp, 'w.sh'), sh)
+      return spawnSync('/bin/sh', [join(tmp, 'w.sh')], {
+        env: { PATH: `${extraPath ? `${extraPath}:` : ''}/usr/bin:/bin`, HOME: home, SHELL: fakeShell, FORGE_LAUNCHER_NO_OPEN: '1' },
+        encoding: 'utf8',
+      })
+    }
+
+    it('a shell that rejects the script (exit 2) is logged, not silent', async () => {
+      const r = await runWith('exit 2')
+      expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toMatch(/could not start node through the login shell .*fake shell.* 2/)
+      expect((await stat(logFile())).mode & 0o777).toBe(0o600)
+    })
+
+    it('no node (127) logs the no-node reason', async () => {
+      const r = await runWith('exit 127')
+      expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toContain('no node was found on PATH')
+    })
+
+    it('the launcher\'s own exit 1 is passed on without a second log line', async () => {
+      const r = await runWith('exit 1')
+      expect(r.status).toBe(1)
+      expect(existsSync(logFile())).toBe(false)
+    })
+
+    it('a POSIX login shell finds node on its PATH and runs it on launch.mjs', async () => {
+      const bin = join(tmp, 'bin')
+      await mkdir(bin)
+      await writeFile(join(bin, 'node'), `#!/bin/sh\nprintf '%s ' "$@" > '${join(tmp, 'ran').replace(/'/g, `'\\''`)}'\nexit 0\n`)
+      await chmod(join(bin, 'node'), 0o755)
+      const r = await runWith('shift; exec /bin/sh -c "$1"', bin)
+      expect(r.status, r.stderr).toBe(0)
+      expect(await readFile(join(tmp, 'ran'), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+    })
+
+    it.runIf(spawnSync('fish', ['--version']).status === 0)('fish as the login shell finds node and runs it', async () => {
+      const bin = join(tmp, 'bin')
+      await mkdir(bin)
+      await writeFile(join(bin, 'node'), `#!/bin/sh\nprintf '%s ' "$@" > '${join(tmp, 'ran').replace(/'/g, `'\\''`)}'\nexit 0\n`)
+      await chmod(join(bin, 'node'), 0o755)
+      const fish = spawnSync('sh', ['-c', 'command -v fish'], { encoding: 'utf8' }).stdout.trim()
+      const r = await runWith(`exec '${fish}' "$@"`, bin)
+      expect(r.status, r.stderr).toBe(0)
+      expect(await readFile(join(tmp, 'ran'), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+    })
   })
 })
 

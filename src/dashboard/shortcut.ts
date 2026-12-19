@@ -137,8 +137,16 @@ function launchCmd(e: ShortcutEnv): string {
   ].join('\r\n')
 }
 
+/**
+ * The macOS and Linux wrapper. The login-shell script must parse in sh, bash,
+ * zsh and fish, so launch.mjs reaches it in `FORGE_LAUNCH`, not `"$0"`, and it
+ * uses no `${…}` or `$(…)`. launch.mjs exits 0 or 1 and logs its own failures;
+ * any other status (127: no node, else the shell failed) is logged here.
+ */
 function launchSh(e: ShortcutEnv, sys: 'darwin' | 'linux'): string {
   const opener = sys === 'darwin' ? 'open "$LOG"' : 'xdg-open "$LOG" >/dev/null 2>&1 &'
+  const noShell = 'Forge could not start node through the login shell $SHELL: it exited with status $status. '
+    + 'Check that this shell starts, or install Node.js, then run Forge setup again.'
   return [
     '#!/bin/sh',
     '# Forge Dashboard launcher, written by "forge dashboard shortcut".',
@@ -148,12 +156,21 @@ function launchSh(e: ShortcutEnv, sys: 'darwin' | 'linux'): string {
     'if [ -x "$NODE" ]; then exec "$NODE" "$LAUNCH" --launch; fi',
     '# The recorded node is gone: let the login shell\'s PATH find one. 127 means none.',
     ': "${SHELL:=/bin/sh}"',
-    '"$SHELL" -lc \'command -v node >/dev/null 2>&1 || exit 127; exec node "$0" --launch\' "$LAUNCH"',
+    'FORGE_LAUNCH="$LAUNCH" "$SHELL" -lc \'command -v node >/dev/null 2>&1 && exec node "$FORGE_LAUNCH" --launch; exit 127\'',
     'status=$?',
-    'if [ "$status" -ne 127 ]; then exit "$status"; fi',
+    'case $status in 0|1) exit "$status" ;; esac',
+    '# The log can hold the dashboard token: only this user may read it.',
+    'umask 077',
     'mkdir -p "$(dirname "$LOG")"',
-    `printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${shQuote(NO_NODE)} >> "$LOG"`,
-    opener,
+    'if [ "$status" -eq 127 ]; then',
+    `  printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${shQuote(NO_NODE)} >> "$LOG"`,
+    'else',
+    `  printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${noShell}" >> "$LOG"`,
+    'fi',
+    'chmod 600 "$LOG" 2>/dev/null',
+    'if [ "$FORGE_LAUNCHER_NO_OPEN" != "1" ]; then',
+    `  ${opener}`,
+    'fi',
     'exit 1',
     '',
   ].join('\n')

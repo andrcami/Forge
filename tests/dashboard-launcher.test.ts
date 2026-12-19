@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile, readFile } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
+import { closeSync, existsSync } from 'node:fs'
+import { chmod, copyFile, mkdtemp, mkdir, rm, stat, symlink, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findRoot, npmCommand, windowsTool, launch, type LaunchDeps } from '../src/dashboard/launcher.mjs'
+import { findRoot, npmCommand, windowsTool, launch, openLog, runInstall, type LaunchDeps } from '../src/dashboard/launcher.mjs'
 
 let tmp: string, home: string, root: string
 
@@ -255,6 +256,75 @@ describe('launch', () => {
     expect(deps.now() - start).toBeLessThan(16_000)
     expect(await readLog()).toMatch(/15 seconds/)
     expect(calls).toContainEqual(['openFile', logPath()])
+  })
+})
+
+// The child prints its URL, token included, into dashboard.log: other users must not read it.
+describe.runIf(process.platform !== 'win32')('dashboard.log is private (POSIX)', () => {
+  const mode = async (p: string) => (await stat(p)).mode & 0o777
+
+  it('openLog creates the log with mode 600', async () => {
+    await mkdir(forgeDir(), { recursive: true })
+    closeSync(openLog(logPath()))
+    expect(await mode(logPath())).toBe(0o600)
+  })
+
+  it('openLog makes a pre-existing 644 log 600', async () => {
+    await touch(logPath(), 'earlier\n')
+    await chmod(logPath(), 0o644)
+    closeSync(openLog(logPath()))
+    expect(await mode(logPath())).toBe(0o600)
+    expect(await readLog()).toBe('earlier\n')
+  })
+
+  it('a log launch writes is created 600', async () => {
+    const { deps } = stubDeps({ launchJson: { node: '/fake/node' } })
+    await launch(deps)
+    expect(await mode(logPath())).toBe(0o600)
+  })
+
+  it('a pre-existing 644 log is 600 after launch writes to it', async () => {
+    await touch(logPath(), 'earlier output\n')
+    await chmod(logPath(), 0o644)
+    const { deps } = stubDeps({ launchJson: { node: '/fake/node' } })
+    await launch(deps)
+    expect(await mode(logPath())).toBe(0o600)
+  })
+})
+
+describe('runInstall', () => {
+  /** A child that never exits and ignores kill. */
+  function stuckChild() {
+    const child = new EventEmitter() as EventEmitter & { pid: number; kill: (s?: string) => boolean; kills: number }
+    child.pid = 424242
+    child.kills = 0
+    child.kill = () => { child.kills++; return true }
+    return child
+  }
+
+  it('gives up when npm does not stop after the time limit', async () => {
+    await mkdir(forgeDir(), { recursive: true })
+    const child = stuckChild()
+    const spawnFn = () => child
+    const result = await runInstall('npm', ['ci'], root, 20, { logPath: logPath(), platform: 'linux', spawnFn, stopLimitMs: 20 })
+    expect(result).toEqual({ ok: false, reason: 'npm did not stop after the time limit' })
+    expect(child.kills).toBe(1)
+  })
+
+  it('reports the timeout when the killed npm does exit', async () => {
+    await mkdir(forgeDir(), { recursive: true })
+    const child = stuckChild()
+    child.kill = () => { setImmediate(() => child.emit('exit', null)); return true }
+    const result = await runInstall('npm', ['ci'], root, 20, { logPath: logPath(), platform: 'linux', spawnFn: () => child, stopLimitMs: 5_000 })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toMatch(/timed out/)
+  })
+
+  it('is ok when npm exits 0', async () => {
+    await mkdir(forgeDir(), { recursive: true })
+    const child = stuckChild()
+    setTimeout(() => child.emit('exit', 0), 5)
+    expect(await runInstall('npm', ['ci'], root, 5_000, { logPath: logPath(), platform: 'linux', spawnFn: () => child })).toEqual({ ok: true })
   })
 })
 
