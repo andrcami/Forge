@@ -76,3 +76,7 @@ the files being merged.
   `docker ps --filter label=forge.project` and in the process list. Another
   session can run evals in Docker, and a check of host processes does not
   show those runs. (branch: forge-dashboard)
+- Fetch `origin/main` and merge it into the branch before you start a full
+  run. Check that no other PR that changes digested files will merge first.
+  A merge after the run changes the digested files, and the full set must run
+  again. (PR #28)
