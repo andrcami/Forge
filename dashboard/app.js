@@ -58,6 +58,7 @@ const state = {
   overview: null, lessons: null, projects: null, projectsError: null,
   selected: null, sub: 'diagrams', diagram: null, graphDir: null,
   expanded: new Set(), // board columns showing all their cards
+  laneOpen: false, // the "Not on Forge" lane stays open across re-renders
 }
 
 const store = {
@@ -261,7 +262,7 @@ function projectCard(p) {
   h('b', { text: p.name }),
   h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
   p.lastActivity ? h('span', { class: 'active', title: `Last git activity or Forge state change: ${new Date(p.lastActivity).toLocaleString()}`,
-    text: `Last active ${ago(p.lastActivity)}` }) : null,
+    text: `Last active ${activeText(p.lastActivity)}` }) : null,
   approvalLine(st),
   esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null,
   esc && esc.conflict ? h('span', { class: 'esc-why', title: esc.conflict, text: esc.conflict }) : null)
@@ -275,6 +276,15 @@ function ago(iso) {
     if (Math.abs(s) >= size) return rtf.format(Math.round(s / size), unit)
   }
   return 'just now'
+}
+
+/** Under a day: "3 hours ago". Older: "18 Dec, 08:10", with the year when it is not this year. */
+function activeText(iso) {
+  const d = new Date(iso)
+  if (Date.now() - d.getTime() < 864e5) return ago(iso)
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  const day = d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
+  return `${day}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
 }
 
 /** Approved phases, oldest first, as "scope 17 Dec · design 18 Dec"; the full date is in the tooltip. */
@@ -300,11 +310,12 @@ function renderBoard() {
   if (state.projectsError) box.append(h('p', { class: 'warn', text: `Could not read projects: ${state.projectsError}` }))
   const ps = state.projects
   if (!ps.length) return // the checklist takes the board's place
-  const staged = ps.filter(p => p.state)
+  const sorted = sortProjects(ps)
+  const staged = sorted.filter(p => p.state)
   const phases = [...PHASES]
   for (const p of staged) if (!phases.includes(p.state.phase)) phases.push(p.state.phase)
   const card = h('div', { class: 'card' },
-    h('h2', { text: 'Project pipeline' }),
+    h('div', { class: 'board-head' }, h('h2', { text: 'Project pipeline' }), sortControl()),
     hint('Each project moves left to right. You approve every phase before the next one starts. A red border means a later phase sent work back.'))
   const pipe = h('div', { class: 'pipe', style: `--cols:${Math.min(phases.length, 6)}` })
   phases.forEach((ph, i) => {
@@ -318,15 +329,33 @@ function renderBoard() {
         onclick: () => { open ? state.expanded.delete(ph) : state.expanded.add(ph); renderBoard() } }) : null))
   })
   card.append(pipe)
-  const lane = ps.filter(p => !p.state)
+  const lane = sorted.filter(p => !p.state)
   if (lane.length) {
-    const d = h('details', { class: 'lane' },
+    const d = h('details', { class: 'lane', ontoggle: e => { state.laneOpen = e.target.open } },
       h('summary', { text: `Not on Forge (${lane.length}): git repos with no docs/forge/state.json. Their lessons, graphs and diagrams still open here.` }),
       h('div', { class: 'grid' }, lane.map(projectCard)))
-    if (lane.some(p => p.id === state.selected)) d.open = true
+    if (state.laneOpen || lane.some(p => p.id === state.selected)) d.open = true
     card.append(d)
   }
   box.append(card)
+}
+
+const SORTS = [['name', 'Name'], ['active', 'Last active']]
+const sortKey = () => (store.get('forge.board.sort') === 'active' ? 'active' : 'name')
+
+/** Name keeps the server's order (by name). Last active puts the newest first and projects with no activity last. */
+function sortProjects(ps) {
+  if (sortKey() !== 'active') return ps
+  const t = p => (p.lastActivity ? Date.parse(p.lastActivity) : -Infinity)
+  return [...ps].sort((a, b) => t(b) - t(a) || a.name.localeCompare(b.name))
+}
+
+function sortControl() {
+  const key = sortKey()
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Sort project cards' },
+    h('span', { class: 'muted small', text: 'Sort' }),
+    SORTS.map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(k === key), text: label,
+      onclick: () => { if (k !== key) { store.set('forge.board.sort', k); renderBoard() } } })))
 }
 
 /** Lessons first seen in each of the last `weeks` weeks, oldest first. */
