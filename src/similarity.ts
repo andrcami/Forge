@@ -68,6 +68,9 @@ export function similarity(a: Lesson, b: Lesson): number {
   return Math.max(0, Math.min(1, score))
 }
 
+/** Default score at which two lessons count as near-duplicates. */
+export const SIMILAR_MIN = 0.35
+
 export interface SimilarPair { a: Lesson; b: Lesson; score: number }
 
 export function similarPairs(lessons: Lesson[], min: number): SimilarPair[] {

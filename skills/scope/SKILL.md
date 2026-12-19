@@ -133,6 +133,8 @@ The command stamps the approval, closes an escalation that scope owns, and print
 the next stage. If `forge gate scope` listed gates, ask each one first, and on a
 yes run `forge approve scope --gate <name>`.
 
+Then run `forge projects add`. The dashboard then finds this project.
+
 Do not stamp the approval until the user has actually approved. The gate is the
 approval, not the document.
 

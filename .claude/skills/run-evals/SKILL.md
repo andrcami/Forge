@@ -57,7 +57,22 @@ the files being merged.
 - Check each skill description for angle brackets before you run the evals.
   SkillEvaluator rejects them as XML tags, and the fix makes the eval receipt
   out of date. (PR #27)
+- A full run of all samples can use most of a 5-hour plan window. Check the
+  usage that remains before you start the full set, or split the run.
+  (branch: forge-dashboard)
 - When a sample fails with `exited 1`, look at `terminal_reason` and
   `api_error` in the transcripts in `docs/eval/` before you debug the skill.
   A usage limit (`429 usage_limit_reached`) stops the phase and looks like a
   skill failure. Wait for the reset, then run the sample again. (PR: scorers)
+- On Windows, run the evals in Docker (`evals/docker`, see
+  `evals/README.md`). Give the run its own compose project:
+  `docker compose -p <name> -f evals/docker/compose.yml run --rm eval`. The
+  box has Go, Python and pnpm, which some samples choose (partner-keys and
+  webhook-relay always choose Go). Windows Application Control and Smart App
+  Control can block these tools on the host. If a verify step on the host
+  fails with "command not found", the toolchain is missing; the instructions
+  are not the cause. (branch: forge-dashboard)
+- Before you start a run, look for other eval runs on this machine with
+  `docker ps --filter label=forge.project` and in the process list. Another
+  session can run evals in Docker, and a check of host processes does not
+  show those runs. (branch: forge-dashboard)

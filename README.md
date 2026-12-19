@@ -217,6 +217,51 @@ Tune them in `~/.claude/forge/config.json` (or a project's `.forge.json`):
 
 `"every": 0` turns off the turn count; `"lessonCheckpoints": false` turns off all four.
 
+### Dashboard
+
+```bash
+forge dashboard                 # starts a local page on 127.0.0.1 and opens it; Ctrl+C stops it
+forge dashboard --port 7400 --no-open
+```
+
+One page for the whole machine: library lesson counts by status, tag and stack,
+near-duplicates, companion versions, and each Forge project with its phase,
+diagrams, graphify graph and project lessons. **Optimise lessons** asks Claude
+(the `claude` CLI, no tools) which near-duplicate lessons state one rule; nothing
+changes until you press **Apply** on a suggestion, which merges through the store
+like `forge lessons merge`. Optimise runs Claude on the `sonnet` model; set
+`FORGE_OPTIMISE_MODEL` (for example `FORGE_OPTIMISE_MODEL=opus`) before starting
+the dashboard to use another. If Apply commits the merge but the push fails, the
+page says so and the merge stays in the local clone until you push it.
+
+The dashboard always uses the machine config, never a project's `.forge.json`.
+It reads the config once, when it starts: restart `forge dashboard` after
+changing it.
+It finds projects registered with `forge projects add` (the scope phase does this
+for you), and projects inside the folders listed in `~/.claude/forge/config.json`:
+
+```json
+"dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
+```
+
+`forge projects roots add <dir>`, `forge projects roots remove <dir>` and
+`forge projects roots list` edit that list for you.
+
+The search goes up to 3 folder levels below each root. A folder is a project
+when it has `docs/forge/state.json`, project lessons under `.claude/skills`, or
+`.git`; the search does not go inside a project, `node_modules` or hidden
+folders. A folder with lessons but no state file is marked "Forge not set up".
+A git repo with neither is marked "no Forge" and listed last; a checkbox hides
+those. Both still show their graph and diagrams.
+
+Diagrams come from `docs/forge/`. Graphs come from every `graphify-out/`
+folder in a project, hidden folders included, up to 6 levels down, skipping
+`node_modules`, `.git` and build output; with more than one, the Graph tab has
+a picker.
+
+The server listens on 127.0.0.1 only and needs the random token in the URL it
+prints; project pages show in a sandboxed frame.
+
 ## Skill checks
 
 Every pull request and every push to `main` runs

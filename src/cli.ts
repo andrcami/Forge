@@ -18,6 +18,10 @@
  *   forge store init --repo <owner/name|git-url> --path <dir> [--create] [--import <dir>] [--force]
  *   forge store init --local [--path <dir>] [--import <dir>] [--force]
  *   forge store init --project [--repo … --path …]   (this project's .forge.json; clones what it names)
+ *   forge projects add [dir]   (default: this project's git root; lets `forge dashboard` find it)
+ *   forge projects remove <dir>
+ *   forge projects list [--json]
+ *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
  *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
@@ -25,6 +29,7 @@
  *   forge flow check                       (validate docs/forge/blueprint.json)
  *   forge gate <stage> [--json]            (exit 0 when the stage may run now)
  *   forge approve <stage> [--gate <name>] [--note "<text>"]
+ *   forge dashboard [--port <n>] [--no-open]   (local page on 127.0.0.1; runs until Ctrl+C)
  *   forge score <stage> [--json]           (an independent judge grades the stage's documents)
  *   forge scores [--json]                  (the latest grades)
  *   forge scores findings [--unharvested] [--json]
@@ -36,47 +41,28 @@
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawn } from 'node:child_process'
 import { simpleGit } from 'simple-git'
-import { resolveConfig, PROJECT_FILE } from './config.js'
+import { addProjectRoot, loadConfig, removeProjectRoot, resolveConfig, PROJECT_FILE } from './config.js'
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
-import { nearDuplicateTags, ruleOf, search, similarPairs } from './similarity.js'
+import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
 import { initStore } from './setup.js'
+import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
-// @ts-expect-error — a plain .mjs hook, no type declarations
-import { companionStatus } from '../hooks/companion-check.mjs'
-import { gitLsRemote, newestTag, type LsRemote } from './pin-check.js'
+import { companionRows, withLatest, type CompanionRow } from './companions.js'
+import { gitLsRemote, type LsRemote } from './pin-check.js'
+import { claudeRunner } from './dashboard/optimise.js'
+import { startDashboard } from './dashboard/server.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
 
-interface CompanionRow {
-  name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
-  /** upstream's newest release tag, when looked up */
-  latest?: string | null
-  /** whether that release is the one Forge was tested with; null when upstream could not be read */
-  latestTested?: boolean | null
-  latestError?: string
-}
-
 const STATE_TEXT: Record<string, string> = {
   current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
-}
-
-/** Each companion's newest upstream release, and whether Forge was tested with it. Never throws. */
-function withLatest(rows: CompanionRow[], lsRemote: LsRemote): CompanionRow[] {
-  return rows.map(r => {
-    try {
-      const newest = newestTag(lsRemote(r.repo, ['--tags']))
-      if (!newest) return { ...r, latest: null, latestTested: null, latestError: 'no release tags upstream' }
-      return { ...r, latest: newest.tag, latestTested: newest.sha === r.commit }
-    } catch (e) {
-      return { ...r, latest: null, latestTested: null, latestError: (e as Error).message.split('\n')[0] }
-    }
-  })
 }
 
 /** The companion table: what is installed, against what Forge was tested with and upstream's newest release. */
@@ -102,11 +88,29 @@ export interface CliIO {
   err: (s: string) => void
   /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
   lsRemote?: LsRemote
+  /** for `forge dashboard`: opens the URL; defaults to the system browser */
+  openUrl?: (url: string) => void
+  /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
+  untilStopped?: () => Promise<void>
   /** for `forge approve`: the timestamp to stamp; defaults to now */
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
   judge?: JudgeRunner
 }
+
+/** Opens a URL in the default browser. The URL is ours (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. */
+function openInBrowser(url: string): void {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/.test(url)) throw new Error(`refusing to open ${url}`)
+  const [cmd, args, verbatim] = process.platform === 'win32' ? ['cmd', ['/d', '/c', 'start', '""', url], true]
+    : process.platform === 'darwin' ? ['open', [url], false] : ['xdg-open', [url], false]
+  const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim as boolean })
+  child.on('error', () => { /* the URL is printed; the user can open it */ })
+  child.unref()
+}
+
+const untilCtrlC = () => new Promise<void>(resolve => process.once('SIGINT', () => resolve()))
+
+const DASHBOARD_DIR = fileURLToPath(new URL('../dashboard/', import.meta.url))
 
 class UsageError extends Error {}
 
@@ -130,6 +134,11 @@ const USAGE = `usage:
   forge store init --repo <owner/name|git-url> --path <dir> [--create] [--import <dir>] [--force]
   forge store init --local [--path <dir>] [--import <dir>] [--force]
   forge store init --project [--repo <owner/name|git-url> --path <dir>] [--create] [--force]
+  forge projects add [dir]
+  forge projects remove <dir>
+  forge projects list [--json]
+  forge projects roots add|remove <dir>
+  forge projects roots list
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
   forge flow [--json | --mermaid]
@@ -137,6 +146,7 @@ const USAGE = `usage:
   forge flow check
   forge gate <stage> [--json]
   forge approve <stage> [--gate <name>] [--note "<text>"]
+  forge dashboard [--port <n>] [--no-open]
   forge score <stage> [--json]
   forge scores [--json]
   forge scores findings [--unharvested] [--json]
@@ -149,7 +159,7 @@ similar hides retired lessons unless --status asks for them; --min defaults to 0
 interface Args { positional: string[]; flags: Map<string, string[]>; bools: Set<string> }
 
 function parseArgs(argv: string[]): Args {
-  const valued = new Set(['--gate', '--note', '--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from'])
+  const valued = new Set(['--gate', '--note', '--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port'])
   const out: Args = { positional: [], flags: new Map(), bools: new Set() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -185,8 +195,6 @@ export function filterLessons(lessons: Lesson[], all: string[], any: string[], s
     (statuses.length === 0 || statuses.includes(l.status)) &&
     fitsStack(l, stacks))
 }
-
-export const SIMILAR_MIN = 0.35
 
 const round = (n: number) => Math.round(n * 100) / 100
 
@@ -324,7 +332,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     if (argv[0] === 'companions') {
       const flags = parseArgs(argv.slice(1)).bools
-      let rows: CompanionRow[] = companionStatus({ home: io.home, cwd: io.cwd })
+      let rows: CompanionRow[] = companionRows(io.home, io.cwd)
       if (!flags.has('--offline')) rows = withLatest(rows, io.lsRemote ?? gitLsRemote)
       io.out(flags.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
       return 0
@@ -332,11 +340,27 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 
     if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores') return await flowCommand(argv, io)
 
+    if (argv[0] === 'dashboard') {
+      const args = parseArgs(argv.slice(1))
+      const portArg = args.flags.get('--port')?.[0]
+      const port = portArg === undefined ? 0 : Number(portArg)
+      if (!/^\d+$/.test(portArg ?? '0') || port > 65535) throw new UsageError(`--port is a number from 0 to 65535, not ${portArg}`)
+      const dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
+      io.out(`Forge dashboard: ${dash.url}`)
+      if (!args.bools.has('--no-open')) {
+        try { (io.openUrl ?? openInBrowser)(dash.url) } catch (e) { io.err(`could not open a browser: ${(e as Error).message}`) }
+      }
+      io.out('Press Ctrl+C to stop.')
+      await (io.untilStopped ?? untilCtrlC)()
+      await dash.close()
+      return 0
+    }
+
     const [group, cmd, ...rest] = argv
     const args = parseArgs(rest)
     const json = args.bools.has('--json')
     const one = (f: string) => args.flags.get(f)?.[0]
-    const expand = (p: string) => resolve(io.cwd, p.replace(/^~(?=$|\/)/, io.home))
+    const expand = (p: string) => resolve(io.cwd, p.replace(process.platform === 'win32' ? /^~(?=$|[\\/])/ : /^~(?=$|\/)/, io.home))
 
     // before loadConfig: init is what creates the config
     if (group === 'store' && cmd === 'init') {
@@ -361,6 +385,44 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out,
       })
       return main(['store', 'info'], io)
+    }
+
+    // the project registry needs no library
+    if (group === 'projects') {
+      if (cmd === 'roots') {
+        const [sub, target] = args.positional
+        if (sub === 'list') {
+          const roots = (await loadConfig(io.home)).dashboard?.projectRoots ?? []
+          if (!roots.length) io.out('no project roots — run: forge projects roots add <dir>')
+          for (const r of roots) io.out(r)
+          return 0
+        }
+        if (sub !== 'add' && sub !== 'remove') throw new UsageError('use: forge projects roots add|remove <dir>, or roots list')
+        if (!target) throw new UsageError(`projects roots ${sub} needs a folder`)
+        const dir = expand(target)
+        if (sub === 'add') io.out((await addProjectRoot(io.home, dir)) ? `added ${dir}` : `already listed: ${dir}`)
+        else io.out((await removeProjectRoot(io.home, dir)) ? `removed ${dir}` : `not listed: ${dir}`)
+        return 0
+      }
+      if (cmd === 'add') {
+        const dir = args.positional[0] ? expand(args.positional[0]) : await projectRoot(io.cwd)
+        io.out((await registerProject(io.home, dir)) ? `registered ${dir}` : `already registered: ${dir}`)
+        return 0
+      }
+      if (cmd === 'remove') {
+        if (!args.positional[0]) throw new UsageError('projects remove needs a project folder')
+        const dir = expand(args.positional[0])
+        io.out((await unregisterProject(io.home, dir)) ? `removed ${dir}` : `not registered: ${dir}`)
+        return 0
+      }
+      if (cmd === 'list') {
+        const projects = await listProjects(io.home, (await loadConfig(io.home)).dashboard?.projectRoots ?? [])
+        if (json) io.out(JSON.stringify(projects, null, 2))
+        else if (!projects.length) io.out('no projects — run: forge projects add')
+        else for (const p of projects) io.out(`${p.name}  ${p.status}  ${p.state?.phase ?? '-'}  ${p.path}`)
+        return 0
+      }
+      throw new UsageError(`unknown command: projects ${cmd ?? ''}`.trim())
     }
 
     // a lint: needs no library

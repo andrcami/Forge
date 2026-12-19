@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Forge dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Forge dashboard</h1>
+  <span id="store" class="muted"></span>
+</header>
+<div id="banner" class="banner" hidden></div>
+<nav id="tabs" role="tablist">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="lessons" aria-selected="false">Lessons</button>
+  <button role="tab" data-tab="projects" aria-selected="false">Projects</button>
+</nav>
+<main>
+  <section id="tab-overview"><div id="optimise"></div><div id="overview-body"></div></section>
+  <section id="tab-lessons" hidden></section>
+  <section id="tab-projects" hidden></section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

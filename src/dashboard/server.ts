@@ -1,0 +1,401 @@
+/**
+ * The `forge dashboard` server: a static page and a small JSON API on
+ * 127.0.0.1. Every /api request carries the session token in `x-forge-token`;
+ * /files carries it in the path, so files an embedded page loads by relative
+ * path carry it too. The Host header must name this server (DNS-rebinding
+ * guard). /files serves only files that resolve inside a project's docs/forge/
+ * or one of the graphify-out/ folders listed for it, with an allowed extension.
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { extname, join, sep } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { loadConfig } from '../config.js'
+import { listProjects, type ProjectInfo } from '../projects.js'
+import { readProjectLessons } from '../project-lessons.js'
+import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
+import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
+import { createStore } from '../store/index.js'
+import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
+import { createSync, lessonStats, readLibrary } from './data.js'
+import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
+
+export interface DashboardDeps {
+  home: string
+  /** <forge root>/dashboard */
+  staticDir: string
+  /** null → Optimise disabled */
+  runClaude: RunClaude | null
+  /** reads upstream tags without blocking the event loop; defaults to async `git ls-remote` */
+  lsRemote?: LsRemoteAsync
+  /** injected in tests */
+  sync?: ReturnType<typeof createSync>
+  /** injected in tests; defaults to the configured store */
+  createStore?: (config: StoreConfig) => LessonStore
+}
+
+/** POST /api/apply's answer. `pushed` is null for a store that does not push. */
+export interface ApplyResponse extends MergeResult { pushed: boolean | null; pushError?: string }
+
+export interface Dashboard { url: string; token: string; port: number; close(): Promise<void> }
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+}
+
+const MAX_BODY = 64 * 1024
+
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+interface OptimiseRun { done: number; total: number; finished: boolean; error: string | null; proposals: Proposal[] }
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/**
+ * Splits a raw URL path (after a prefix) into decoded segments, or null if any
+ * segment is empty, cannot be decoded, or could step out of its folder once
+ * decoded: `/`, `\`, `..`, `:` (drive letters, Windows streams) or NUL.
+ */
+export function safeSegments(rawPath: string): string[] | null {
+  const parts = rawPath.split('/')
+  const out: string[] = []
+  for (const part of parts) {
+    let s: string
+    try { s = decodeURIComponent(part) } catch { return null }
+    if (s === '' || s === '.' || s.includes('..') || /[/\\:\0]/.test(s)) return null
+    out.push(s)
+  }
+  return out
+}
+
+const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p)
+
+/**
+ * The real path of `segments` under `base`, if it is a file inside one of
+ * `allowed` (folders under base) with an allowed extension; else null.
+ * Resolving links first means a link cannot lead out of an allowed folder.
+ */
+/** How long one project scan is reused. */
+const PROJECT_SCAN_TTL_MS = 3000
+
+async function guardedFile(base: string, segments: string[], allowed: string[]): Promise<string | null> {
+  if (!segments.length || !TYPES[extname(segments.at(-1)!).toLowerCase()]) return null
+  let real: string, realBase: string
+  try {
+    realBase = await realpath(base)
+    real = await realpath(join(base, ...segments))
+  } catch {
+    return null
+  }
+  if (!TYPES[extname(real).toLowerCase()]) return null
+  const inside = allowed.some(dir => fold(real).startsWith(fold(join(realBase, dir) + sep)))
+  if (!inside) return null
+  const st = await stat(real).catch(() => null)
+  return st?.isFile() ? real : null
+}
+
+function sameToken(given: string | undefined, token: string): boolean {
+  if (typeof given !== 'string') return false
+  const a = Buffer.from(given), b = Buffer.from(token)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Dashboard> {
+  const config = await loadConfig(deps.home)
+  const sync = deps.sync ?? createSync(config.store)
+  const token = randomBytes(24).toString('hex')
+  const runs = new Map<string, OptimiseRun>()
+  const proposals = new Map<string, Proposal>()
+  let running: string | null = null
+  let applying = false
+  let boundPort = 0
+  // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
+  let syncing: Promise<void> = Promise.resolve()
+  const startSync = () => {
+    syncing = sync.start().catch(() => { /* a failed pull is kept in sync.status() */ })
+  }
+  const makeStore = deps.createStore ?? createStore
+  const pushes = config.store.backend === 'git' && !!config.store.remote
+
+  /**
+   * After a failed merge: did it land in the local clone anyway (GitStore
+   * commits, then pushes)? Read from disk, with no pull, since the remote may
+   * be what failed. Landed means the kept lesson has the merged body and no
+   * other source answers under its own id.
+   */
+  async function landedLocally(p: Proposal): Promise<MergeResult | null> {
+    const merged = p.merged!
+    const { lessons } = await library().catch(() => ({ lessons: [] as Proposal['sources'] }))
+    const kept = lessons.find(l => l.id === merged.id)
+    if (!kept || kept.body !== merged.body) return null
+    const removed = p.sources.map(s => s.id).filter(id => id !== merged.id)
+    if (removed.some(id => lessons.some(l => l.id === id))) return null
+    return { lesson: kept, removed, droppedTags: p.droppedTags }
+  }
+
+  const roots = () => config.dashboard?.projectRoots ?? []
+  // The scan walks every repo under the roots; one result serves the burst of
+  // requests a page makes (list, then its files) instead of a walk per request.
+  // `at` is when the scan finished: an unfinished scan is always reused, so a
+  // slow walk never starts a second one beside it.
+  let scanned: { at: number | null; list: Promise<ProjectInfo[]> } | null = null
+  const projects = () => {
+    if (!scanned || (scanned.at !== null && Date.now() - scanned.at > PROJECT_SCAN_TTL_MS)) {
+      const entry: { at: number | null; list: Promise<ProjectInfo[]> } = { at: null, list: listProjects(deps.home, roots()) }
+      scanned = entry
+      entry.list.then(
+        () => { entry.at = Date.now() },
+        () => { if (scanned === entry) scanned = null },
+      )
+    }
+    return scanned.list
+  }
+  const library = () => readLibrary(config.store)
+  const companions = (): CompanionRow[] => {
+    try { return companionRows(deps.home, process.cwd()) } catch { return [] }
+  }
+
+  async function findProject(id: string): Promise<ProjectInfo | null> {
+    if (!/^[0-9a-f]{12}$/.test(id)) return null
+    return (await projects()).find(p => p.id === id) ?? null
+  }
+
+  async function readBody(req: IncomingMessage): Promise<unknown> {
+    let size = 0
+    const chunks: Buffer[] = []
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length
+      if (size > MAX_BODY) throw new HttpError(413, 'request body too large')
+      chunks.push(chunk as Buffer)
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch {
+      throw new HttpError(400, 'request body must be JSON')
+    }
+  }
+
+  function send(res: ServerResponse, status: number, body: Buffer | string, type: string, extra: Record<string, string> = {}) {
+    res.writeHead(status, {
+      'content-type': type,
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cache-control': 'no-store',
+      ...extra,
+    })
+    res.end(body)
+  }
+  const json = (res: ServerResponse, status: number, value: unknown) =>
+    send(res, status, JSON.stringify(value), 'application/json; charset=utf-8')
+  const notFound = (res: ServerResponse) => json(res, 404, { error: 'not found' })
+
+  async function api(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const method = req.method ?? 'GET'
+    const route = (m: string) => {
+      if (method !== m) throw new HttpError(405, `use ${m}`)
+    }
+
+    if (path === '/api/overview') {
+      route('GET')
+      const { lessons, skipped } = await library()
+      let projectLessonTotal = 0
+      let projectsError: string | undefined
+      try {
+        for (const p of await projects()) {
+          if (p.status !== 'missing') projectLessonTotal += (await readProjectLessons(p.path)).length
+        }
+      } catch (e) {
+        projectsError = message(e)
+      }
+      const s = config.store
+      return json(res, 200, {
+        store: { backend: s.backend, remote: s.remote ?? null, path: s.path },
+        stats: lessonStats(lessons),
+        skipped,
+        projectLessonTotal,
+        ...(projectsError ? { projectsError } : {}),
+        companions: companions(),
+        sync: sync.status(),
+        optimiseAvailable: deps.runClaude !== null,
+      })
+    }
+
+    if (path === '/api/companions/latest') {
+      route('GET')
+      return json(res, 200, await withLatestAsync(companions(), deps.lsRemote ?? gitLsRemoteAsync))
+    }
+
+    if (path === '/api/lessons') {
+      route('GET')
+      return json(res, 200, (await library()).lessons)
+    }
+
+    if (path === '/api/projects') {
+      route('GET')
+      const list = await projects()
+      return json(res, 200, await Promise.all(list.map(async p => ({
+        ...p,
+        lessonCount: p.status === 'missing' ? 0 : (await readProjectLessons(p.path)).length,
+      }))))
+    }
+
+    const projectLessons = /^\/api\/projects\/([^/]+)\/lessons$/.exec(path)
+    if (projectLessons) {
+      route('GET')
+      const p = await findProject(projectLessons[1])
+      if (!p) throw new HttpError(404, 'unknown project')
+      const known = new Set<string>()
+      for (const l of (await library()).lessons) for (const id of [l.id, ...(l.aliases ?? [])]) known.add(id)
+      const rows = await readProjectLessons(p.path)
+      return json(res, 200, rows.map(l => (l.portable ? { ...l, inLibrary: l.slug !== null && known.has(l.slug) } : l)))
+    }
+
+    if (path === '/api/refresh') {
+      route('POST')
+      startSync()
+      return json(res, 200, sync.status())
+    }
+
+    if (path === '/api/optimise') {
+      route('POST')
+      const run = deps.runClaude
+      if (!run) throw new HttpError(409, 'claude is not on PATH, so Optimise is off')
+      if (running) throw new HttpError(409, 'an Optimise run is already going')
+      const runId = randomUUID()
+      const state: OptimiseRun = { done: 0, total: 0, finished: false, error: null, proposals: [] }
+      runs.set(runId, state)
+      running = runId
+      void (async () => {
+        try {
+          const { lessons } = await library()
+          const result = await suggest(lessons, run, { onProgress: (done, total) => { state.done = done; state.total = total } })
+          state.total = result.length
+          state.done = result.length
+          state.proposals = result
+          for (const p of result) proposals.set(p.id, p)
+        } catch (e) {
+          state.error = message(e)
+        } finally {
+          state.finished = true
+          running = null
+        }
+      })()
+      return json(res, 200, { runId })
+    }
+
+    const optimiseRun = /^\/api\/optimise\/([^/]+)$/.exec(path)
+    if (optimiseRun) {
+      route('GET')
+      const state = runs.get(optimiseRun[1])
+      if (!state) throw new HttpError(404, 'unknown run')
+      return json(res, 200, state)
+    }
+
+    if (path === '/api/apply') {
+      route('POST')
+      const body = await readBody(req)
+      const proposalId = body && typeof body === 'object' && !Array.isArray(body) ? (body as { proposalId?: unknown }).proposalId : undefined
+      if (typeof proposalId !== 'string') throw new HttpError(400, 'body must be { "proposalId": "…" }')
+      const proposal = proposals.get(proposalId)
+      if (!proposal) throw new HttpError(404, 'unknown proposal — run Optimise again')
+      if (proposal.verdict !== 'merge' || !proposal.merged) {
+        throw new HttpError(422, `only a merge proposal can be applied (this one is ${proposal.verdict})`)
+      }
+      if (applying) throw new HttpError(409, 'another Apply is still running')
+      applying = true
+      try {
+        await syncing
+        try {
+          const result = await apply(proposal, makeStore(config.store))
+          proposals.delete(proposalId)
+          const body: ApplyResponse = { ...result, pushed: pushes ? true : null }
+          return json(res, 200, body)
+        } catch (e) {
+          if (e instanceof StaleProposalError) throw new HttpError(409, e.message)
+          const landed = await landedLocally(proposal)
+          if (!landed) throw new HttpError(500, message(e))
+          // Committed in the clone, not pushed: report it as done locally so a retry is not called stale.
+          proposals.delete(proposalId)
+          const body: ApplyResponse = { ...landed, pushed: false, pushError: message(e) }
+          return json(res, 200, body)
+        }
+      } finally {
+        applying = false
+      }
+    }
+
+    throw new HttpError(404, 'not found')
+  }
+
+  async function files(res: ServerResponse, rest: string): Promise<void> {
+    // rest: <token>/<project-id>/<path…>
+    const [given, id, ...parts] = rest.split('/')
+    if (!sameToken(given, token) || !id || !parts.length) return notFound(res)
+    const segments = safeSegments(parts.join('/'))
+    if (!segments) return notFound(res)
+    const p = await findProject(id).catch(() => null)
+    if (!p) return notFound(res)
+    const file = await guardedFile(p.path, segments, [join('docs', 'forge'), ...p.graphs.map(g => join(...g.dir.split('/')))])
+    if (!file) return notFound(res)
+    // Sandboxed even when opened in its own tab: an opaque origin cannot call the API.
+    send(res, 200, await readFile(file), TYPES[extname(file).toLowerCase()], { 'content-security-policy': 'sandbox allow-scripts' })
+  }
+
+  async function staticFile(res: ServerResponse, path: string): Promise<void> {
+    const rel = path === '/' ? 'index.html' : path.slice(1)
+    const segments = safeSegments(rel)
+    const file = segments && await guardedFile(deps.staticDir, segments, [''])
+    if (!file) return notFound(res)
+    send(res, 200, await readFile(file), TYPES[extname(file).toLowerCase()], { 'x-frame-options': 'DENY' })
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const host = (req.headers.host ?? '').toLowerCase()
+    if (host !== `127.0.0.1:${boundPort}` && host !== `localhost:${boundPort}`) return json(res, 403, { error: 'wrong Host' })
+    // The raw path, not a parsed URL: URL parsing would fold `..` and `%2e%2e` before the guard sees them.
+    const path = (req.url ?? '/').split(/[?#]/)[0]
+
+    if (path === '/api' || path.startsWith('/api/')) {
+      if (!sameToken(req.headers['x-forge-token'] as string | undefined, token)) return json(res, 401, { error: 'missing or wrong token' })
+      return api(req, res, path)
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'use GET' })
+    if (path.startsWith('/files/')) return files(res, path.slice('/files/'.length))
+    return staticFile(res, path)
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch(e => {
+      if (res.headersSent) { res.destroy(); return }
+      if (e instanceof HttpError) json(res, e.status, { error: e.message })
+      else json(res, 500, { error: message(e) })
+    })
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve() })
+  })
+  boundPort = (server.address() as AddressInfo).port
+  // Pull in the background; the page reads the local clone meanwhile. A failed pull is kept in sync.status().
+  startSync()
+
+  return {
+    url: `http://127.0.0.1:${boundPort}/?t=${token}`,
+    token,
+    port: boundPort,
+    close: () => new Promise<void>(resolve => {
+      server.close(() => resolve())
+      server.closeAllConnections()
+    }),
+  }
+}
