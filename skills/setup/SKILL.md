@@ -145,7 +145,7 @@ the folder above this project's git root (the parent of
 
 - **A folder:** run `forge projects roots add <dir>` for each one.
 - **No folder:** skip. The dashboard still shows each project that ran
-  `forge projects add`.
+  `forge projects add`. Go to step 10.
 
 ## 10. Dashboard icon
 
