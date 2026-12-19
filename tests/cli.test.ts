@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { simpleGit } from 'simple-git'
-import { main, filterLessons } from '../src/cli.js'
+import { main, filterLessons, browserCommand } from '../src/cli.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { loadCompanions } from '../hooks/companion-check.mjs'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
@@ -41,6 +41,21 @@ beforeEach(async () => {
   lsRemote = () => { throw new Error('tests do not reach the network') }
 })
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+
+describe('browserCommand', () => {
+  const url = 'http://127.0.0.1:4321/?t=abc123'
+  it('on Windows runs cmd.exe by absolute path under %SystemRoot%, never a bare cmd from the current folder', () => {
+    expect(browserCommand(url, 'win32', { SystemRoot: 'D:\\Win' })).toEqual({ cmd: 'D:\\Win\\System32\\cmd.exe', args: ['/d', '/c', 'start', '""', url], verbatim: true })
+    expect(browserCommand(url, 'win32', {}).cmd).toBe('C:\\Windows\\System32\\cmd.exe')
+  })
+  it('uses open on macOS and xdg-open elsewhere', () => {
+    expect(browserCommand(url, 'darwin', {})).toEqual({ cmd: 'open', args: [url], verbatim: false })
+    expect(browserCommand(url, 'linux', {})).toEqual({ cmd: 'xdg-open', args: [url], verbatim: false })
+  })
+  it('refuses any URL that is not ours', () => {
+    expect(() => browserCommand('http://127.0.0.1:1/?t=x&calc', 'win32', {})).toThrow(/refusing/)
+  })
+})
 
 describe('filterLessons', () => {
   const ls = [

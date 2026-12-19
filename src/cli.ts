@@ -43,7 +43,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { simpleGit } from 'simple-git'
@@ -105,12 +105,24 @@ export interface CliIO {
   judge?: JudgeRunner
 }
 
-/** Opens a URL in the default browser. The URL is ours (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. */
-function openInBrowser(url: string): void {
+/**
+ * How to open a URL in the default browser. The URL must be ours
+ * (http://127.0.0.1:<port>/?t=<hex>), checked before any shell sees it. On
+ * Windows cmd.exe is named by absolute path: a bare `cmd` would be looked up in
+ * the current folder first, where a planted file could win. (launcher.mjs has
+ * the same rule as `windowsTool`; importing it here would run its `--launch`
+ * check on the forge command line.)
+ */
+export function browserCommand(url: string, platform: NodeJS.Platform | string = process.platform, env: Record<string, string | undefined> = process.env): { cmd: string; args: string[]; verbatim: boolean } {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/.test(url)) throw new Error(`refusing to open ${url}`)
-  const [cmd, args, verbatim] = process.platform === 'win32' ? ['cmd', ['/d', '/c', 'start', '""', url], true]
-    : process.platform === 'darwin' ? ['open', [url], false] : ['xdg-open', [url], false]
-  const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim as boolean })
+  if (platform === 'win32') return { cmd: win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), args: ['/d', '/c', 'start', '""', url], verbatim: true }
+  return { cmd: platform === 'darwin' ? 'open' : 'xdg-open', args: [url], verbatim: false }
+}
+
+/** Opens a URL in the default browser; see browserCommand. */
+function openInBrowser(url: string): void {
+  const { cmd, args, verbatim } = browserCommand(url)
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim })
   child.on('error', () => { /* the URL is printed; the user can open it */ })
   child.unref()
 }
