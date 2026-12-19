@@ -1,5 +1,6 @@
 'use strict'
-// Forge dashboard page. All server-provided text goes in through textContent.
+// Forge dashboard page. Design rules: DESIGN.md at the repo root.
+// All server-provided text goes in through textContent.
 // Project HTML only ever loads in a sandboxed iframe (allow-scripts, never allow-same-origin).
 
 const TOKEN = new URLSearchParams(location.search).get('t') || ''
@@ -7,23 +8,33 @@ const TOKEN = new URLSearchParams(location.search).get('t') || ''
 /** Builds an element; children may be nodes or strings (strings become text nodes). */
 function h(tag, props, ...kids) {
   const e = document.createElement(tag)
-  if (props) {
-    for (const [k, v] of Object.entries(props)) {
-      if (v === undefined || v === null || v === false) continue
-      if (k === 'class') e.className = v
-      else if (k === 'text') e.textContent = v
-      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
-      else e.setAttribute(k, v === true ? '' : v)
-    }
-  }
-  for (const kid of kids.flat()) {
+  setProps(e, props)
+  for (const kid of kids.flat(Infinity)) {
     if (kid === null || kid === undefined || kid === false) continue
     e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)))
   }
   return e
 }
+/** Same as h(), for SVG elements. */
+function s(tag, props, ...kids) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  setProps(e, props)
+  for (const kid of kids.flat(Infinity)) if (kid) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)))
+  return e
+}
+function setProps(e, props) {
+  if (!props) return
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue
+    if (k === 'class') e.setAttribute('class', v)
+    else if (k === 'text') e.textContent = v
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
+    else e.setAttribute(k, v === true ? '' : v)
+  }
+}
 const clear = el => { el.replaceChildren(); return el }
 const $ = id => document.getElementById(id)
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -41,404 +52,393 @@ const errText = e => (e instanceof Error ? e.message : String(e))
 const tags = list => h('span', null, (list || []).map(t => h('span', { class: 'tag', text: t })))
 const fileUrl = (projectId, rel) =>
   `/files/${encodeURIComponent(TOKEN)}/${projectId}/${rel.split('/').map(encodeURIComponent).join('/')}`
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const state = { overview: null, lessons: null, projects: null, selected: null, sub: 'diagrams', diagram: null, graphDir: null, showPlain: true }
+const state = {
+  overview: null, lessons: null, projects: null, projectsError: null,
+  selected: null, sub: 'diagrams', diagram: null, graphDir: null,
+  expanded: new Set(), // board columns showing all their cards
+}
+
+const store = {
+  get(k) { try { return localStorage.getItem(k) } catch { return null } },
+  set(k, v) { try { localStorage.setItem(k, v) } catch { /* private mode */ } },
+}
+
+function showBanner(text) {
+  const b = $('banner')
+  b.hidden = !text
+  b.textContent = text || ''
+}
 
 // ---------- tabs ----------
-const TABS = ['overview', 'lessons', 'projects']
-function showTab(name) {
+const TABS = ['floor', 'lessons', 'companions', 'help']
+let currentTab = 'floor'
+
+function showTab(name, focus = false) {
+  currentTab = name
   for (const t of TABS) {
     $(`tab-${t}`).hidden = t !== name
-    document.querySelector(`[data-tab="${t}"]`).setAttribute('aria-selected', String(t === name))
+    const b = $(`tab-btn-${t}`)
+    b.setAttribute('aria-selected', String(t === name))
+    b.tabIndex = t === name ? 0 : -1
+    if (t === name && focus) b.focus()
   }
-  if (name === 'lessons') loadLessons()
-  if (name === 'projects') loadProjects()
+  if (name === 'lessons') loadLessons().then(renderLessons)
+  if (name === 'companions') renderCompanions()
+  if (name === 'help') renderHelp()
 }
-for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab))
+for (const b of document.querySelectorAll('#tabs button')) {
+  b.addEventListener('click', () => showTab(b.dataset.tab))
+  b.addEventListener('keydown', e => {
+    const i = TABS.indexOf(b.dataset.tab)
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key]
+    if (next === undefined) return
+    e.preventDefault()
+    showTab(TABS[(next + TABS.length) % TABS.length], true)
+  })
+}
 
-// ---------- stop ----------
-$('stop').addEventListener('click', async () => {
-  try { await api('/api/stop', { method: 'POST' }) } catch (e) { alert(errText(e)); return }
-  $('stop').disabled = true
-  for (const b of document.querySelectorAll('#tabs button')) b.disabled = true
-  document.querySelector('main').replaceChildren(h('p', { text: 'The dashboard has stopped. Click the Forge Dashboard icon to start it again.' }))
+// ---------- header: refresh, stop ----------
+$('refresh').addEventListener('click', async ev => {
+  ev.currentTarget.disabled = true
+  try { await api('/api/refresh', { method: 'POST' }) } catch (e) { showBanner(`Refresh failed: ${errText(e)}`) }
+  ev.currentTarget.disabled = false
+  state.lessons = null
+  loadAll()
 })
 
-// ---------- overview ----------
+$('stop').addEventListener('click', async () => {
+  try { await api('/api/stop', { method: 'POST' }) } catch (e) { showBanner(`Could not stop the dashboard: ${errText(e)}`); return }
+  for (const b of document.querySelectorAll('header button')) b.disabled = true
+  document.querySelector('main').replaceChildren(h('div', { class: 'card' },
+    h('h2', { text: 'The dashboard has stopped.' }),
+    h('p', { class: 'muted', text: 'Click the Forge Dashboard icon, or run forge dashboard, to start it again.' })))
+})
+
+// ---------- data ----------
 let syncTimer = null
 
 async function loadOverview() {
-  const root = $('overview-body')
   let o
   try {
     o = await api('/api/overview')
   } catch (e) {
-    clear(root).append(h('p', { class: 'bad', text: `Could not load the overview: ${errText(e)}` }))
+    showBanner(`Could not load the overview: ${errText(e)}`)
     return
   }
   state.overview = o
-  state.lessons = null // library may have changed
   renderHeader(o)
-  renderOverview(o)
   clearTimeout(syncTimer)
-  if (o.sync && o.sync.state === 'pulling') syncTimer = setTimeout(loadOverview, 1500)
+  if (o.sync && o.sync.state === 'pulling') syncTimer = setTimeout(() => { state.lessons = null; loadAll() }, 1500)
+}
+
+async function loadProjects() {
+  try {
+    state.projects = await api('/api/projects')
+    state.projectsError = null
+  } catch (e) {
+    state.projects = state.projects || []
+    state.projectsError = errText(e)
+  }
+}
+
+async function loadLessons() {
+  if (state.lessons) return
+  try { state.lessons = await api('/api/lessons') } catch (e) { state.lessons = { error: errText(e) } }
+}
+
+/** Overview first (fast, local), then the rest; each part paints when it arrives. */
+async function loadAll() {
+  await loadOverview()
+  renderAll()
+  await Promise.all([loadProjects(), loadLessons()])
+  renderAll()
+}
+
+function renderAll() {
+  renderFloor()
+  if (currentTab === 'lessons') renderLessons()
+  if (currentTab === 'companions') renderCompanions()
+  if (currentTab === 'help') renderHelp()
 }
 
 function renderHeader(o) {
-  const s = o.store
-  $('store').textContent = `store: ${s.backend}${s.remote ? ' - ' + s.remote : ''} (${s.path})`
-  const banner = $('banner')
+  const st = o.store
+  $('store').textContent = `Lesson library: ${st.backend}${st.remote ? ' - ' + st.remote : ''} (${st.path})`
   const sync = o.sync || {}
-  if (sync.state === 'failed') {
-    banner.hidden = false
-    banner.textContent = `Library pull failed, showing the local copy: ${sync.error || 'unknown error'}`
-  } else {
-    banner.hidden = true
-  }
+  const label = { idle: 'not synced yet', pulling: 'pulling...', done: 'synced', failed: 'pull failed' }[sync.state] || sync.state
+  const at = sync.at ? ' ' + new Date(sync.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+  const el = $('sync')
+  el.textContent = `Library ${label}${at}`
+  el.className = sync.state === 'failed' ? 'bad' : sync.state === 'pulling' ? 'muted live' : 'muted'
+  showBanner(sync.state === 'failed' ? `Library pull failed. Showing the local copy. Press Refresh to try again. (${sync.error || 'unknown error'})` : '')
+  const n = o.stats.nearDuplicatePairs
+  $('dupe-count').textContent = n ? String(n) : ''
+  updateOptimiseButton()
 }
 
-function tile(value, label) {
-  return h('div', { class: 'tile' }, h('b', { text: String(value) }), h('span', { text: label }))
+// ---------- floor ----------
+const PHASES = ['scope', 'architecture', 'design', 'build']
+const EMPTY_COL = {
+  scope: 'No project in scope. Run /forge:scope in a project to start one.',
+  architecture: 'No project in architecture. It runs after you approve the scope.',
+  design: 'No project in design. Design runs after you approve the architecture, when the project has UI.',
+  build: 'No project in build. Build runs after the architecture, and the design when there is UI.',
+}
+const COL_CAP = 6
+
+function renderFloor() {
+  renderChecklist()
+  renderBoard()
+  renderFloorRow()
+  if (state.selected) renderDetail()
 }
 
-function renderOverview(o) {
-  const root = clear($('overview-body'))
-  const st = o.stats
-  const sync = o.sync || {}
-  const syncLabel = { idle: 'not synced yet', pulling: 'pulling...', done: 'synced', failed: 'pull failed' }[sync.state] || sync.state
-  const refresh = h('button', { class: 'action', text: 'Refresh', onclick: async ev => {
-    ev.target.disabled = true
-    try { await api('/api/refresh', { method: 'POST' }) } catch (e) { alert(errText(e)) }
-    loadOverview()
-  } })
-  root.append(h('div', { class: 'toolbar' },
-    h('span', { class: 'muted', text: `Sync: ${syncLabel}${sync.at ? ' at ' + sync.at : ''}` }),
-    refresh))
+function hint(text) { return h('p', { class: 'hint', text }) }
 
-  if (o.skipped && o.skipped.length) {
-    root.append(h('p', { class: 'warn' },
-      `${o.skipped.length} lesson file${o.skipped.length === 1 ? '' : 's'} skipped: `,
-      o.skipped.map(s => `${s.file} (${s.error})`).join('; ')))
-  }
-
-  root.append(h('div', { class: 'tiles' },
-    tile(st.total, 'lessons'),
-    tile(st.byStatus.confirmed, 'confirmed'),
-    tile(st.byStatus.observed, 'observed'),
-    tile(st.byStatus.retired, 'retired'),
-    tile(st.nearDuplicatePairs, 'near-duplicate pairs'),
-    tile(o.projectLessonTotal, 'project lessons')))
-
-  const opt = h('button', { id: 'optimise-btn', class: 'action primary', text: 'Optimise lessons', disabled: !o.optimiseAvailable || optimiseActive, onclick: startOptimise })
-  root.append(h('div', { class: 'toolbar' }, opt,
-    o.optimiseAvailable ? null : h('span', { class: 'muted', text: 'Unavailable: claude is not on PATH.' })))
-
-  root.append(h('h2', { text: 'Top tags' }),
-    h('div', null, st.byTag.slice(0, 15).map(([t, n]) => h('span', { class: 'tag', text: `${t} ${n}` }))))
-  if (st.byStack.length) {
-    root.append(h('h2', { text: 'Stacks' }),
-      h('div', null, st.byStack.map(([t, n]) => h('span', { class: 'tag', text: `${t} ${n}` }))))
-  }
-  if (st.nearDuplicateTags && st.nearDuplicateTags.length) {
-    root.append(h('p', { class: 'muted', text: 'Similar tags: ' + st.nearDuplicateTags.map(p => p.join(' / ')).join(', ') }))
-  }
-  if (st.newest && st.newest.length) {
-    root.append(h('h2', { text: 'Newest lessons' }),
-      h('ul', { class: 'newest' }, st.newest.map(n =>
-        h('li', null, h('span', { class: 'id', text: n.id }), ' ', h('span', { class: 'muted', text: n.date })))))
-  }
-
-  root.append(h('h2', { text: 'Companions' }), companionsTable(o.companions || []))
-  loadLatest()
-}
-
-// Red only when something needs doing; "newer than tested" and the like are neutral.
-const stateClass = s => (s === 'current' ? 'good' : s === 'BEHIND' || s === 'not installed' ? 'bad' : 'muted')
-
-function companionsTable(rows) {
-  if (!rows.length) return h('p', { class: 'muted', text: 'No companions reported.' })
-  const body = h('tbody')
-  for (const r of rows) {
-    const needs = r.update && r.state !== 'current'
-    body.append(h('tr', { 'data-companion': r.name },
-      h('td', { text: r.name }),
-      h('td', { text: r.tag }),
-      h('td', { text: r.installed || '-' }),
-      h('td', { class: 'latest', text: '...' }),
-      h('td', { class: stateClass(r.state), text: r.state }),
-      h('td', null, needs ? h('code', { text: r.update }) : null)))
-  }
-  return h('table', null,
-    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { text: t })))),
-    body)
-}
-
-let latestPromise = null // looked up once per page load; re-renders reuse it
-
-async function loadLatest() {
-  if (!latestPromise) latestPromise = api('/api/companions/latest')
-  let rows
-  try { rows = await latestPromise } catch (e) {
-    latestPromise = null // allow a retry on the next render
-    for (const c of document.querySelectorAll('td.latest')) c.textContent = 'unavailable'
-    return
-  }
-  for (const r of rows) {
-    const cell = document.querySelector(`tr[data-companion="${CSS.escape(r.name)}"] td.latest`)
-    if (!cell) continue
-    cell.textContent = r.latest ? `${r.latest}${r.latestTested === false ? ' (newer than tested)' : ''}` : (r.latestError || 'unknown')
-  }
-}
-
-// ---------- lessons ----------
-const filters = { q: '', status: '', tag: '', stack: '' }
-
-async function loadLessons() {
-  const root = $('tab-lessons')
-  if (!state.lessons) {
-    try { state.lessons = await api('/api/lessons') } catch (e) {
-      clear(root).append(h('p', { class: 'bad', text: `Could not load lessons: ${errText(e)}` }))
-      return
-    }
-  }
-  renderLessons()
-}
-
-function select(label, options, value, onchange) {
-  const s = h('select', { 'aria-label': label, onchange: e => onchange(e.target.value) },
-    h('option', { value: '', text: label }),
-    options.map(o => h('option', { value: o, text: o })))
-  s.value = value
-  return s
-}
-
-function renderLessons() {
-  const root = clear($('tab-lessons'))
-  const all = state.lessons
-  const allTags = [...new Set(all.flatMap(l => l.tags))].sort()
-  const tagOnly = allTags.filter(t => !t.startsWith('stack:'))
-  const stacks = allTags.filter(t => t.startsWith('stack:'))
-  const list = h('div')
-  const count = h('span', { class: 'muted' })
-  const paint = () => {
-    const q = filters.q.toLowerCase()
-    const shown = all.filter(l =>
-      (!filters.status || l.status === filters.status) &&
-      (!filters.tag || l.tags.includes(filters.tag)) &&
-      (!filters.stack || l.tags.includes(filters.stack)) &&
-      (!q || l.id.toLowerCase().includes(q) || l.body.toLowerCase().includes(q) || l.tags.some(t => t.toLowerCase().includes(q))))
-    count.textContent = `${shown.length} of ${all.length}`
-    clear(list).append(...shown.map(lessonCard))
-  }
-  root.append(h('div', { class: 'toolbar' },
-    h('input', { type: 'search', placeholder: 'Search lessons', 'aria-label': 'Search lessons', value: filters.q, oninput: e => { filters.q = e.target.value; paint() } }),
-    select('any status', ['observed', 'confirmed', 'retired'], filters.status, v => { filters.status = v; paint() }),
-    select('any tag', tagOnly, filters.tag, v => { filters.tag = v; paint() }),
-    select('any stack', stacks, filters.stack, v => { filters.stack = v; paint() }),
-    count), list)
-  paint()
-}
-
-function lessonCard(l) {
-  return h('div', { class: 'lesson' },
-    h('div', null, h('span', { class: 'id', text: l.id }), ' ', h('span', { class: 'tag', text: l.status }), tags(l.tags)),
-    h('div', { class: 'body', text: l.body.trim() }),
-    l.evidence && l.evidence.length
-      ? h('div', { class: 'muted', text: 'Evidence: ' + l.evidence.map(e => `${e.project} ${e.ref} (${e.date})`).join('; ') })
-      : null,
-    l.status === 'retired' && l.retired_reason ? h('div', { class: 'bad', text: `Retired: ${l.retired_reason}` }) : null)
-}
-
-// ---------- optimise ----------
-let optimiseTimer = null
-let optimiseActive = false // a run is starting or going; the button stays off until it ends
-let optimiseRun = null // the run the panel shows; a poll for any other run stops
-
-function setOptimiseActive(on) {
-  optimiseActive = on
-  const btn = $('optimise-btn')
-  if (btn) btn.disabled = on || !(state.overview && state.overview.optimiseAvailable)
-}
-
-async function startOptimise() {
-  if (optimiseActive) return
-  setOptimiseActive(true)
-  const box = $('optimise')
-  let runId
-  try {
-    runId = (await api('/api/optimise', { method: 'POST' })).runId
-  } catch (e) {
-    // Keep whatever the panel showed; just say why this start failed.
-    box.prepend(h('p', { class: 'bad', text: `Could not start Optimise: ${errText(e)}` }))
-    setOptimiseActive(false)
-    return
-  }
-  clearTimeout(optimiseTimer)
-  optimiseRun = runId
-  const panel = h('div', { class: 'panel' })
-  const status = h('p', { text: 'Starting...' })
-  const results = h('div')
-  panel.append(h('h2', { text: 'Optimise lessons' }), status, results)
-  clear(box).append(panel)
-  const poll = async () => {
-    if (optimiseRun !== runId) return
-    let run
-    try { run = await api(`/api/optimise/${encodeURIComponent(runId)}`) } catch (e) {
-      if (optimiseRun !== runId) return
-      status.className = 'bad'
-      status.textContent = errText(e)
-      setOptimiseActive(false)
-      return
-    }
-    if (optimiseRun !== runId) return
-    if (!run.finished) {
-      status.textContent = `Looking at groups: ${run.done}/${run.total}`
-      optimiseTimer = setTimeout(poll, 1000)
-      return
-    }
-    setOptimiseActive(false)
-    if (run.error) {
-      status.className = 'bad'
-      status.textContent = `Optimise failed: ${run.error}`
-      return
-    }
-    status.textContent = run.proposals.length
-      ? `${run.proposals.length} proposal${run.proposals.length === 1 ? '' : 's'}. Nothing changes until you press Apply.`
-      : 'No near-duplicate groups to review.'
-    clear(results).append(...run.proposals.map(proposalCard))
-  }
-  poll()
-}
-
-function sourceCol(l, extra) {
-  return h('div', { class: extra },
-    h('div', { class: 'id', text: l.id }), tags(l.tags),
-    h('div', { class: 'body', text: l.body.trim() }))
-}
-
-function proposalCard(p) {
-  const result = h('div')
-  const card = h('div', { class: 'proposal' },
-    h('div', null, h('b', { text: p.verdict }), ' ', h('span', { class: 'muted', text: p.reason })),
-    h('div', { class: 'cols' }, p.sources.map(s => sourceCol(s))))
-  if (p.merged) {
-    card.append(h('h2', { text: 'Merged' }), h('div', { class: 'cols' }, sourceCol(p.merged, 'merged')))
-  }
-  if (p.error) card.append(h('p', { class: 'bad', text: p.error }))
-  for (const w of p.warnings || []) card.append(h('p', { class: 'warn', text: w }))
-  if (p.droppedTags && p.droppedTags.length) card.append(h('p', { class: 'muted', text: 'Dropped tags: ' + p.droppedTags.join(', ') }))
-  if (p.verdict === 'merge' && p.merged) {
-    const btn = h('button', { class: 'action primary', text: 'Apply', onclick: async () => {
-      btn.disabled = true
-      try {
-        const r = await api('/api/apply', { method: 'POST', body: { proposalId: p.id } })
-        const removed = r.removed || []
-        const dropped = r.droppedTags || []
-        const what = `${r.lesson.id}${removed.length ? ` (removed ${removed.join(', ')})` : ''}`
-        clear(result)
-        if (r.pushError) {
-          result.append(h('p', { class: 'warn', text: `Merged locally, push failed: ${r.pushError}. Push the lesson library clone by hand. Kept ${what}.` }))
-        } else {
-          const where = r.pushed === true ? 'merged and pushed' : 'merged (no remote, nothing to push)'
-          result.append(h('p', { class: 'good', text: `Applied: ${what}, ${where}.` }))
-        }
-        result.append(h('p', { class: 'muted', text: dropped.length ? `Dropped tags: ${dropped.join(', ')}` : 'No tags dropped.' }))
-        loadOverview()
-      } catch (e) {
-        btn.disabled = false
-        clear(result).append(h('p', { class: 'bad', text: errText(e) }))
-      }
-    } })
-    card.append(h('div', { class: 'row-actions' }, btn))
-  }
-  card.append(result)
-  return card
-}
-
-// ---------- projects ----------
-async function loadProjects() {
-  const root = $('tab-projects')
-  try { state.projects = await api('/api/projects') } catch (e) {
-    clear(root).append(h('p', { class: 'bad', text: `Could not load projects: ${errText(e)}` }))
-    return
-  }
-  renderProjects()
-}
-
-const approvals = s => (s && s.approvals
-  ? Object.entries(s.approvals).filter(([, v]) => v).map(([k, v]) => `${k} ${String(v).slice(0, 10)}`).join(' / ')
-  : '')
-
-function renderProjects() {
-  const root = clear($('tab-projects'))
+function checklistSteps() {
   const o = state.overview
-  if (o && o.projectsError) root.append(h('p', { class: 'warn', text: `Could not read projects: ${o.projectsError}` }))
-  const all = state.projects
-  if (!all.length) {
-    root.append(h('p', { class: 'muted', text: 'No projects found. Run forge projects roots add <folder> to choose where to look, or forge projects add in a project.' }))
+  const ps = state.projects || []
+  const total = o ? o.stats.total : 0
+  return [
+    { title: 'Tell Forge where projects live', how: ['Run ', h('code', { text: 'forge projects roots add <folder>' })], done: ps.length > 0 },
+    { title: 'Start a project', how: ['Run ', h('code', { text: '/forge:scope' }), ' in Claude Code'], done: ps.some(p => p.state) },
+    { title: 'Harvest lessons', how: ['Before each PR run ', h('code', { text: '/forge:harvest' })], done: total > 0 },
+    { title: 'Tidy the library', how: ['Press Optimise when duplicates appear'], done: total > 0 && o.stats.nearDuplicatePairs === 0 },
+  ]
+}
+
+function ring(done, total) {
+  const C = 2 * Math.PI * 32
+  return s('svg', { width: 80, height: 80, viewBox: '0 0 80 80', role: 'img', 'aria-label': `${done} of ${total} steps done` },
+    s('circle', { class: 'ring-track', cx: 40, cy: 40, r: 32, fill: 'none', 'stroke-width': 8 }),
+    s('circle', { class: 'ring-fill', cx: 40, cy: 40, r: 32, fill: 'none', 'stroke-width': 8, 'stroke-linecap': 'round',
+      'stroke-dasharray': `${(C * done) / total} ${C}`, transform: 'rotate(-90 40 40)', opacity: done ? 1 : 0 }),
+    s('text', { class: 'ring-text', x: 40, y: 46, 'text-anchor': 'middle', text: `${done}/${total}` }))
+}
+
+function renderChecklist() {
+  const box = clear($('checklist'))
+  if (!state.overview || !state.projects) return // wait for both: no flash of a wrong checklist
+  const steps = checklistSteps()
+  const doneMask = steps.map(x => (x.done ? '1' : '0')).join('')
+  const before = store.get('forge.checklist.done') || doneMask
+  store.set('forge.checklist.done', doneMask)
+  const done = steps.filter(x => x.done).length
+  const noProjects = state.projects.length === 0
+  if (done === steps.length) return
+  if (!noProjects && store.get('forge.checklist.hidden') === '1') return
+  box.append(h('div', { class: 'card start' },
+    ring(done, steps.length),
+    h('div', null,
+      h('h2', { text: 'Getting started with Forge' }),
+      h('ol', null, steps.map((x, i) => h('li', { class: (x.done ? 'done' : '') + (x.done && before[i] === '0' ? ' fresh' : '') },
+        h('b', null, h('span', { class: 'mark', 'aria-hidden': 'true', text: x.done ? '✓' : `${i + 1}` }), x.title,
+          h('span', { class: 'visually-hidden', text: x.done ? ' (done)' : '' })),
+        x.how)))),
+    noProjects ? null : h('button', { class: 'btn', type: 'button', text: 'Hide', onclick: () => { store.set('forge.checklist.hidden', '1'); renderChecklist() } })))
+}
+
+function laneLabel(p) {
+  return { 'no-state': 'Forge not set up', 'no-forge': 'no Forge', missing: 'folder missing', unreadable: 'state unreadable' }[p.status] || p.status
+}
+
+function projectCard(p) {
+  const st = p.state
+  const esc = st && st.escalation
+  const meta = []
+  if (st && st.sizeClass) meta.push(st.sizeClass)
+  if (st && st.hasUI) meta.push('UI')
+  meta.push(plural(p.lessonCount, 'lesson'))
+  if (!st) meta.unshift(laneLabel(p))
+  return h('button', {
+    type: 'button',
+    class: 'pcard' + (esc ? ' esc' : '') + (!st && p.status !== 'no-state' ? ' dim' : ''),
+    'aria-pressed': String(state.selected === p.id),
+    onclick: () => selectProject(p.id),
+  },
+  h('b', { text: p.name }),
+  h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
+  esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null)
+}
+
+function renderBoard() {
+  const box = clear($('board'))
+  if (!state.projects) {
+    box.append(h('div', { class: 'card' }, h('h2', { text: 'Project pipeline' }), h('p', { class: 'muted', text: 'Looking for projects...' })))
     return
   }
-  const plain = all.filter(p => p.status === 'no-forge').length
-  if (plain) {
-    root.append(h('label', { class: 'muted' },
-      h('input', { type: 'checkbox', checked: state.showPlain, onchange: e => { state.showPlain = e.target.checked; renderProjects() } }),
-      ` Show git repos without Forge (${plain})`))
+  if (state.projectsError) box.append(h('p', { class: 'warn', text: `Could not read projects: ${state.projectsError}` }))
+  const ps = state.projects
+  if (!ps.length) return // the checklist takes the board's place
+  const staged = ps.filter(p => p.state)
+  const phases = [...PHASES]
+  for (const p of staged) if (!phases.includes(p.state.phase)) phases.push(p.state.phase)
+  const card = h('div', { class: 'card' },
+    h('h2', { text: 'Project pipeline' }),
+    hint('Each project moves left to right. You approve every phase before the next one starts. A red border means a later phase sent work back.'))
+  const pipe = h('div', { class: 'pipe', style: `--cols:${Math.min(phases.length, 6)}` })
+  phases.forEach((ph, i) => {
+    const here = staged.filter(p => p.state.phase === ph)
+    const open = state.expanded.has(ph)
+    const shown = open ? here : here.slice(0, COL_CAP)
+    pipe.append(h('div', { class: 'col' },
+      h('h3', null, h('span', { text: `${i + 1} · ${ph}` }), h('span', { text: String(here.length) })),
+      here.length ? shown.map(projectCard) : h('div', { class: 'empty', text: EMPTY_COL[ph] || `No project in ${ph}.` }),
+      here.length > COL_CAP ? h('button', { class: 'linklike small', type: 'button', text: open ? 'Show fewer' : `+${here.length - COL_CAP} more`,
+        onclick: () => { open ? state.expanded.delete(ph) : state.expanded.add(ph); renderBoard() } }) : null))
+  })
+  card.append(pipe)
+  const lane = ps.filter(p => !p.state)
+  if (lane.length) {
+    const d = h('details', { class: 'lane' },
+      h('summary', { text: `Not on Forge (${lane.length}): git repos with no docs/forge/state.json. Their lessons, graphs and diagrams still open here.` }),
+      h('div', { class: 'grid' }, lane.map(projectCard)))
+    if (lane.some(p => p.id === state.selected)) d.open = true
+    card.append(d)
   }
-  const list = state.showPlain ? all : all.filter(p => p.status !== 'no-forge')
-  const body = h('tbody')
-  for (const p of list) {
-    const s = p.state
-    body.append(h('tr', { class: 'pick' + (state.selected === p.id ? ' selected' : ''), onclick: () => selectProject(p.id) },
-      h('td', null, h('button', { class: 'linklike', text: p.name, onclick: ev => { ev.stopPropagation(); selectProject(p.id) } })),
-      h('td', { text: s ? s.phase : '-' }),
-      h('td', { text: s && s.sizeClass ? s.sizeClass : '-' }),
-      h('td', { text: s && s.hasUI ? 'UI' : '' }),
-      h('td', { text: approvals(s) }),
-      h('td', { class: s && s.escalation ? 'bad' : '', text: s && s.escalation ? `${s.escalation.from} -> ${s.escalation.owner}` : '' }),
-      h('td', { text: String(p.lessonCount) }),
-      statusCell(p)))
+  box.append(card)
+}
+
+/** Lessons first seen in each of the last `weeks` weeks, oldest first. */
+function weeklyNew(lessons, weeks = 12) {
+  const counts = new Array(weeks).fill(0)
+  const now = Date.now()
+  for (const l of lessons) {
+    const first = (l.evidence || []).map(e => e.date).filter(Boolean).sort()[0]
+    if (!first) continue
+    const ago = Math.floor((now - Date.parse(first)) / (7 * 864e5))
+    if (ago >= 0 && ago < weeks) counts[weeks - 1 - ago]++
   }
-  root.append(h('table', null,
-    h('thead', null, h('tr', null, ['Project', 'Phase', 'Size', 'UI', 'Approvals', 'Escalation', 'Lessons', 'Status'].map(t => h('th', { text: t })))),
-    body))
-  root.append(h('div', { id: 'detail' }))
-  if (state.selected && list.some(p => p.id === state.selected)) renderDetail()
-  else state.selected = null
+  return counts
+}
+
+function sparkline(values) {
+  const W = 240, H = 64, max = Math.max(1, ...values)
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * W, H - 4 - (v / max) * (H - 8)])
+  const line = pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ')
+  return s('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img',
+    'aria-label': `New lessons per week, last ${values.length} weeks: ${values.join(', ')}` },
+  s('polygon', { class: 'spark-area', points: `0,${H} ${line} ${W},${H}` }),
+  s('polyline', { class: 'spark-line', points: line }))
+}
+
+function donut(parts) {
+  const total = parts.reduce((a, p) => a + p.n, 0)
+  const svg = s('svg', { class: 'donut', width: 120, height: 120, viewBox: '0 0 42 42', role: 'img',
+    'aria-label': parts.map(p => `${p.label} ${p.n}`).join(', ') })
+  if (!total) { svg.append(s('circle', { class: 'seg-0', cx: 21, cy: 21, r: 15.9155, fill: 'none', 'stroke-width': 6 })); return svg }
+  let at = 0
+  for (const p of parts) {
+    const pct = (p.n / total) * 100
+    if (pct) svg.append(s('circle', { class: p.cls, cx: 21, cy: 21, r: 15.9155, fill: 'none', 'stroke-width': 6,
+      'stroke-dasharray': `${pct} ${100 - pct}`, 'stroke-dashoffset': String(25 - at) }))
+    at += pct
+  }
+  return svg
+}
+
+const stateClass = st => (st === 'current' ? 'good' : st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
+const needsUpdate = r => r.update && r.state !== 'current'
+
+function renderFloorRow() {
+  const box = clear($('floor-row'))
+  const o = state.overview
+  if (!o) return
+  const st = o.stats
+
+  const lib = h('div', { class: 'card' }, h('h2', { text: 'Lesson library' }),
+    hint('Rules Forge learned in your projects. Optimise finds lessons that say the same thing.'))
+  const lessons = Array.isArray(state.lessons) ? state.lessons : null
+  const weeks = lessons ? weeklyNew(lessons) : null
+  const recent = weeks ? weeks.slice(-4).reduce((a, b) => a + b, 0) : null
+  lib.append(h('div', { class: 'lib' },
+    h('div', null, h('div', { class: 'big', text: String(st.total) }),
+      h('div', { class: 'muted small', text: recent === null ? 'lessons' : `lessons · ${recent} new in 4 weeks` })),
+    weeks ? sparkline(weeks) : h('span', { class: 'muted small', text: 'Loading history...' })))
+  const n = st.nearDuplicatePairs
+  lib.append(h('div', { class: 'toolbar', style: 'margin:12px 0 0' },
+    h('span', { class: 'small', text: n ? `${plural(n, 'near-duplicate pair')} to review.` : 'No near-duplicates.' }),
+    h('span', { class: 'muted small', text: 'Claude proposes; you Apply.' })))
+  if (o.skipped && o.skipped.length) {
+    lib.append(h('p', { class: 'warn small' }, `${plural(o.skipped.length, 'lesson file')} skipped: `,
+      o.skipped.map(x => `${x.file} (${x.error})`).join('; ')))
+  }
+
+  const parts = [
+    { label: 'confirmed', n: st.byStatus.confirmed, cls: 'seg-1', key: 'k1' },
+    { label: 'observed', n: st.byStatus.observed, cls: 'seg-2', key: 'k2' },
+    { label: 'retired', n: st.byStatus.retired, cls: 'seg-3', key: 'k3' },
+  ]
+  const status = h('div', { class: 'card' }, h('h2', { text: 'How sure are we?' }),
+    hint('Observed: seen in one project. Confirmed: seen again in a second project.'),
+    donut(parts),
+    h('div', { class: 'legend' }, parts.map(p => h('span', null, h('i', { class: p.key }), `${p.label} ${p.n}`))),
+    h('p', { class: 'muted small', style: 'text-align:center;margin:8px 0 0', text: `${o.projectLessonTotal} more kept inside projects` }))
+
+  const comps = o.companions || []
+  const behind = comps.filter(needsUpdate).length
+  const cc = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
+    hint(behind ? `${plural(behind, 'skill')} to install or update.` : 'Plugins Forge works with. All up to date.'))
+  if (!comps.length) cc.append(h('p', { class: 'muted small', text: 'No companions reported.' }))
+  for (const r of comps.slice(0, 6)) {
+    cc.append(h('div', { class: 'comp' }, h('span', { text: r.name }), h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })))
+  }
+  cc.append(h('button', { class: 'linklike small', type: 'button', text: comps.length > 6 ? `All ${comps.length} and update commands` : 'Versions and update commands',
+    onclick: () => showTab('companions') }))
+
+  box.append(lib, status, cc)
+}
+
+// ---------- project detail ----------
+function selectProject(id) {
+  const same = state.selected === id
+  state.selected = same ? null : id
+  state.graphDir = null
+  state.sub = 'diagrams'
+  state.diagram = null
+  renderBoard()
+  renderDetail()
+  if (!same) $('detail').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
 }
 
 const NO_FORGE = 'Forge is not used in this git repo: it has no docs/forge/state.json and no project lessons. ' +
   'Its graph and diagrams still show here if it has them.'
-
 const NO_STATE = 'Forge is not set up in this project: it has lessons in .claude/skills but no docs/forge/state.json, ' +
   'so its phase and approvals are unknown. Its lessons, graph and diagrams still show here.'
-
-function statusCell(p) {
-  if (p.status === 'no-state') {
-    return h('td', null, h('span', { class: 'warn', title: NO_STATE, text: 'Forge not set up' }))
-  }
-  if (p.status === 'no-forge') return h('td', null, h('span', { class: 'tag', title: NO_FORGE, text: 'no Forge' }))
-  return h('td', { class: p.status === 'ok' ? '' : 'bad', text: p.error ? `${p.status}: ${p.error}` : p.status })
-}
-
-function selectProject(id) {
-  state.selected = id
-  state.graphDir = null
-  state.sub = 'diagrams'
-  state.diagram = null
-  renderProjects()
-}
-
 const SUBS = [['diagrams', 'Diagrams'], ['graph', 'Graph'], ['report', 'Report'], ['lessons', 'Lessons']]
 
+const approvals = st => (st && st.approvals
+  ? Object.entries(st.approvals).filter(([, v]) => v).map(([k, v]) => `${k} ${String(v).slice(0, 10)}`).join(' · ')
+  : '')
+
 function renderDetail() {
-  const p = state.projects.find(x => x.id === state.selected)
   const box = clear($('detail'))
-  box.append(h('h2', { text: p.name }), h('div', { class: 'subtabs' }, SUBS.map(([key, label]) =>
-    h('button', { 'aria-selected': String(state.sub === key), text: label, onclick: () => { state.sub = key; renderDetail() } }))))
-  if (p.status === 'no-state') box.append(h('p', { class: 'warn', text: NO_STATE }))
-  if (p.status === 'no-forge') box.append(h('p', { class: 'muted', text: NO_FORGE }))
+  const p = state.projects && state.projects.find(x => x.id === state.selected)
+  if (!p) { state.selected = null; return }
+  const st = p.state
+  const card = h('div', { class: 'card' })
+  card.append(h('div', { class: 'detail-head' },
+    h('h2', { text: p.name }),
+    st ? h('span', { class: 'muted small', text: `phase ${st.phase}${st.sizeClass ? ' · ' + st.sizeClass : ''}${st.hasUI ? ' · UI' : ''}` }) : null,
+    st && approvals(st) ? h('span', { class: 'muted small', text: `approved: ${approvals(st)}` }) : null,
+    h('button', { class: 'btn', type: 'button', text: 'Close', style: 'margin-left:auto', onclick: () => selectProject(p.id) })))
+  if (st && st.escalation) {
+    const e = st.escalation
+    card.append(h('div', { class: 'lesson', style: 'border-color:var(--color-danger)' },
+      h('b', { class: 'bad', text: `Sent back from ${e.from} to ${e.owner}` }),
+      e.conflict ? h('div', { class: 'body', text: `Problem: ${e.conflict}` }) : null,
+      e.proposal ? h('div', { class: 'body', text: `Proposed: ${e.proposal}` }) : null,
+      h('div', { class: 'muted small', text: `Run the ${e.owner} phase in this project to resolve it.` })))
+  }
+  if (p.status === 'no-state') card.append(hint(NO_STATE))
+  if (p.status === 'no-forge') card.append(hint(NO_FORGE))
+  card.append(h('div', { class: 'subtabs' }, SUBS.map(([key, label]) =>
+    h('button', { type: 'button', 'aria-selected': String(state.sub === key), text: label, onclick: () => { state.sub = key; renderDetail() } }))))
   const pane = h('div')
-  box.append(pane)
+  card.append(pane)
+  box.append(card)
   if ((p.status === 'missing' || p.status === 'unreadable') && !p.diagrams.length && !p.graphs.length) {
     pane.append(h('p', { class: 'muted', text: p.error || p.status }))
     return
@@ -454,27 +454,35 @@ function frame(src, title) {
 }
 
 function diagramsPane(p, pane) {
-  if (!p.diagrams.length) { pane.append(h('p', { class: 'muted', text: 'No diagrams yet.' })); return }
+  if (!p.diagrams.length) { pane.append(h('p', { class: 'muted', text: 'No diagrams yet. archify writes them to docs/forge/ during architecture.' })); return }
   if (!state.diagram || !p.diagrams.some(d => d.file === state.diagram)) state.diagram = p.diagrams[0].file
   const holder = h('div')
   const paint = () => clear(holder).append(frame(fileUrl(p.id, state.diagram), 'diagram'))
   const chips = h('div', { class: 'chips toolbar' })
   const drawChips = () => clear(chips).append(...p.diagrams.map(d =>
-    h('button', { text: d.name, 'aria-pressed': String(d.file === state.diagram), onclick: () => { state.diagram = d.file; drawChips(); paint() } })))
+    h('button', { type: 'button', text: d.name, 'aria-pressed': String(d.file === state.diagram), onclick: () => { state.diagram = d.file; drawChips(); paint() } })))
   drawChips()
   pane.append(chips, holder)
   paint()
 }
 
+function select(label, options, value, onchange) {
+  const el = h('select', { 'aria-label': label, onchange: e => onchange(e.target.value) },
+    h('option', { value: '', text: label }),
+    options.map(o => h('option', { value: o, text: o })))
+  el.value = value
+  return el
+}
+
 /** The graph the picker shows: the one chosen before, else the first (top-level) one. */
 function pickGraph(p, pane, kind) {
   const have = p.graphs.filter(g => g[kind])
-  if (!have.length) { pane.append(h('p', { class: 'muted', text: 'Not generated yet.' })); return null }
+  if (!have.length) { pane.append(h('p', { class: 'muted', text: 'Not generated yet. Run /graphify in the project to make one.' })); return null }
   const g = have.find(x => x.dir === state.graphDir) || have[0]
   if (have.length > 1) {
-    pane.append(select('graph folder', have.map(x => x.dir), g.dir, v => { state.graphDir = v || null; renderDetail() }))
+    pane.append(h('div', { class: 'toolbar' }, select('graph folder', have.map(x => x.dir), g.dir, v => { state.graphDir = v || null; renderDetail() })))
   } else if (g.dir !== 'graphify-out') {
-    pane.append(h('p', { class: 'muted', text: g.dir }))
+    pane.append(h('p', { class: 'muted small', text: g.dir }))
   }
   return g
 }
@@ -513,27 +521,316 @@ async function lessonsPane(p, pane) {
     const bySkill = new Map()
     for (const r of shown) bySkill.set(r.skill, [...(bySkill.get(r.skill) || []), r])
     for (const [skill, items] of bySkill) {
-      list.append(h('h2', { text: `${skill} (${items.length})` }))
+      list.append(h('h3', { style: 'margin-top:14px', text: `${skill} (${items.length})` }))
       for (const r of items) {
         list.append(h('div', { class: 'lesson' },
           h('div', null,
-            r.title ? h('span', { class: 'id', text: r.title }) : null,
+            r.title ? h('span', { class: 'id', text: r.title + ' ' }) : null,
             r.status ? h('span', { class: 'tag', text: r.status }) : null,
-            r.portable && r.inLibrary === false ? h('span', { class: 'warn', text: 'not in library yet' }) : null,
-            tags(r.tags)),
+            r.portable && r.inLibrary === false ? h('span', { class: 'pill bad', text: 'not in library yet' }) : null,
+            ' ', tags(r.tags)),
           h('div', { class: 'body', text: r.text })))
       }
     }
     if (!shown.length) list.append(h('p', { class: 'muted', text: 'No matches.' }))
   }
-  pane.append(h('div', { class: 'toolbar' },
-    h('input', { type: 'search', placeholder: 'Filter project lessons', 'aria-label': 'Filter project lessons', oninput: e => paint(e.target.value) })), list)
+  pane.append(hint('Lessons kept in this project\'s .claude/skills. "Not in library yet" means /forge:harvest has not promoted it.'),
+    h('div', { class: 'toolbar' },
+      h('input', { type: 'search', placeholder: 'Filter project lessons', 'aria-label': 'Filter project lessons', oninput: e => paint(e.target.value) })), list)
   paint('')
+}
+
+// ---------- lessons tab ----------
+const filters = { q: '', status: '', tag: '', stack: '' }
+
+function renderLessons() {
+  const root = clear($('tab-lessons'))
+  const all = state.lessons
+  if (!all) { root.append(h('p', { class: 'muted', text: 'Loading lessons...' })); return }
+  if (all.error) { root.append(h('p', { class: 'bad', text: `Could not load lessons: ${all.error}` })); return }
+  const allTags = [...new Set(all.flatMap(l => l.tags))].sort()
+  const tagOnly = allTags.filter(t => !t.startsWith('stack:'))
+  const stacks = allTags.filter(t => t.startsWith('stack:'))
+  const list = h('div')
+  const count = h('span', { class: 'muted small' })
+  const paint = () => {
+    const q = filters.q.toLowerCase()
+    const shown = all.filter(l =>
+      (!filters.status || l.status === filters.status) &&
+      (!filters.tag || l.tags.includes(filters.tag)) &&
+      (!filters.stack || l.tags.includes(filters.stack)) &&
+      (!q || l.id.toLowerCase().includes(q) || l.body.toLowerCase().includes(q) || l.tags.some(t => t.toLowerCase().includes(q))))
+    count.textContent = `${shown.length} of ${all.length}`
+    clear(list).append(...shown.map(lessonCard))
+    if (!shown.length) list.append(h('p', { class: 'muted', text: 'No lessons match. Clear a filter to see more.' }))
+  }
+  const top = state.overview ? state.overview.stats.byTag.slice(0, 12) : []
+  const card = h('div', { class: 'card' },
+    h('h2', { text: 'Lesson library' }),
+    hint('Search by text, or narrow by status, tag or stack. Click a top tag to filter by it.'),
+    top.length ? h('div', { class: 'toolbar' }, top.map(([t, n]) => h('button', {
+      class: 'tag', type: 'button', style: 'cursor:pointer;background:none', 'aria-pressed': String(filters.tag === t || filters.stack === t),
+      text: `${t} ${n}`, onclick: () => {
+        if (t.startsWith('stack:')) filters.stack = filters.stack === t ? '' : t
+        else filters.tag = filters.tag === t ? '' : t
+        renderLessons()
+      },
+    }))) : null,
+    h('div', { class: 'toolbar' },
+      h('input', { type: 'search', placeholder: 'Search lessons', 'aria-label': 'Search lessons', value: filters.q, oninput: e => { filters.q = e.target.value; paint() } }),
+      select('any status', ['observed', 'confirmed', 'retired'], filters.status, v => { filters.status = v; paint() }),
+      select('any tag', tagOnly, filters.tag, v => { filters.tag = v; renderLessons() }),
+      select('any stack', stacks, filters.stack, v => { filters.stack = v; renderLessons() }),
+      count),
+    list)
+  root.append(card)
+  paint()
+}
+
+function lessonCard(l) {
+  return h('div', { class: 'lesson' },
+    h('div', null, h('span', { class: 'id', text: l.id + ' ' }), h('span', { class: 'tag', text: l.status }), tags(l.tags)),
+    h('div', { class: 'body', text: l.body.trim() }),
+    l.evidence && l.evidence.length
+      ? h('div', { class: 'muted small', text: 'Evidence: ' + l.evidence.map(e => `${e.project} ${e.ref} (${e.date})`).join('; ') })
+      : null,
+    l.status === 'retired' && l.retired_reason ? h('div', { class: 'bad small', text: `Retired: ${l.retired_reason}` }) : null)
+}
+
+// ---------- companions tab ----------
+function renderCompanions() {
+  const root = clear($('tab-companions'))
+  const o = state.overview
+  if (!o) return
+  const rows = o.companions || []
+  const card = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
+    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. To update, copy the command into Claude Code, then start a new session.'))
+  if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No companions reported.' })); root.append(card); return }
+  const body = h('tbody')
+  for (const r of rows) {
+    body.append(h('tr', { 'data-companion': r.name },
+      h('td', { text: r.name }),
+      h('td', { text: r.tag }),
+      h('td', { text: r.installed || '-' }),
+      h('td', { class: 'latest', text: '...' }),
+      h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
+      h('td', null, needsUpdate(r) ? h('code', { text: r.update }) : null)))
+  }
+  card.append(h('div', { class: 'table-wrap' }, h('table', null,
+    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { text: t })))),
+    body)))
+  root.append(card)
+  loadLatest()
+}
+
+let latestPromise = null // looked up once per page load; re-renders reuse it
+
+async function loadLatest() {
+  if (!latestPromise) latestPromise = api('/api/companions/latest')
+  let rows
+  try { rows = await latestPromise } catch {
+    latestPromise = null // allow a retry on the next render
+    for (const c of document.querySelectorAll('td.latest')) c.textContent = 'unavailable'
+    return
+  }
+  for (const r of rows) {
+    const cell = document.querySelector(`tr[data-companion="${CSS.escape(r.name)}"] td.latest`)
+    if (!cell) continue
+    cell.textContent = r.latest ? `${r.latest}${r.latestTested === false ? ' (newer than tested)' : ''}` : (r.latestError || 'unknown')
+  }
+}
+
+// ---------- help tab ----------
+function todoItems() {
+  const o = state.overview
+  const items = []
+  if (!o) return items
+  const sync = o.sync || {}
+  if (sync.state === 'failed') items.push(['Library pull failed. ', 'The page shows the local copy. Press Refresh to try again.'])
+  if (o.skipped && o.skipped.length) items.push([`${plural(o.skipped.length, 'lesson file')} could not be read. `, 'Fix them in the library clone: ' + o.skipped.map(x => x.file).join(', ')])
+  const n = o.stats.nearDuplicatePairs
+  if (n) items.push([`Review ${plural(n, 'near-duplicate pair')}. `, 'Press Optimise. Read each proposal and press Apply only on the ones you agree with.'])
+  for (const r of (o.companions || []).filter(needsUpdate)) items.push([`${r.state === 'not installed' ? 'Install' : 'Update'} ${r.name}. `, 'Run ', h('code', { text: r.update })])
+  for (const p of state.projects || []) {
+    const e = p.state && p.state.escalation
+    if (e) items.push([`${p.name} was sent back from ${e.from} to ${e.owner}. `, `Run the ${e.owner} phase in that project. Open its card on the Floor to read why.`])
+  }
+  if (state.projects && !state.projects.length) items.push(['Tell Forge where your projects are. ', 'Run ', h('code', { text: 'forge projects roots add <folder>' })])
+  return items
+}
+
+const GLOSSARY = [
+  ['Lesson', 'One short rule learned while building, with evidence of where it came from.'],
+  ['Library', 'Lessons shared by all your projects. Kept in git, so every machine sees the same ones.'],
+  ['Observed', 'A lesson seen in one project so far.'],
+  ['Confirmed', 'Seen again in a second, independent project. It is now a rule.'],
+  ['Retired', 'Found wrong or out of date. Kept for history.'],
+  ['Project lesson', 'A lesson kept inside one project\'s .claude/skills. /forge:harvest promotes it to the library.'],
+  ['Near-duplicate', 'Two lessons whose text is very similar. They probably say the same rule twice.'],
+  ['Optimise', 'Claude reads each near-duplicate group and proposes one merged lesson. Nothing changes until you press Apply.'],
+  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts.'],
+  ['Size class', 'throwaway, tool or product. Sets how much ceremony each phase has.'],
+  ['Escalation', 'A later phase found a problem in an earlier one and sent the work back to it.'],
+  ['Companion skill', 'A plugin Forge works with. "BEHIND" means older than the version Forge was tested with.'],
+]
+
+function renderHelp() {
+  const root = clear($('tab-help'))
+  const items = todoItems()
+  const todo = h('div', { class: 'card' }, h('h2', { text: 'Do this next' }), hint('Built from what the dashboard sees right now.'))
+  todo.append(items.length
+    ? h('ol', { class: 'todo' }, items.map(([title, ...rest]) => h('li', null, h('b', { text: title }), rest)))
+    : h('p', { class: 'muted', text: 'Nothing needs doing right now.' }))
+
+  const how = h('div', { class: 'card' }, h('h2', { text: 'How to' }),
+    h('h3', { text: 'Tidy the library' }),
+    h('ol', { class: 'todo' },
+      h('li', { text: 'Press Optimise in the header. The number on it is how many near-duplicate pairs there are.' }),
+      h('li', { text: 'Wait while Claude reads each group. It only suggests; it changes nothing.' }),
+      h('li', { text: 'Read each proposal: the source lessons side by side, and the merged lesson.' }),
+      h('li', { text: 'Press Apply on the ones you agree with. The library is updated and pushed.' })),
+    h('h3', { style: 'margin-top:14px', text: 'Not seeing a project?' }),
+    h('p', null, 'Run ', h('code', { text: 'forge projects roots add <folder>' }), ' to choose where Forge looks, or ',
+      h('code', { text: 'forge projects add' }), ' inside the project. Then press Refresh.'),
+    h('h3', { style: 'margin-top:14px', text: 'Start, stop, reopen' }),
+    h('p', null, 'Stop in the header ends the dashboard server. The Forge Dashboard icon, or ', h('code', { text: 'forge dashboard' }),
+      ', starts it again. Only one dashboard runs at a time.'))
+
+  const gloss = h('div', { class: 'card' }, h('h2', { text: 'Words on this page' }),
+    h('dl', { class: 'gloss' }, GLOSSARY.map(([t, d]) => [h('dt', { text: t }), h('dd', { text: d })])))
+
+  root.append(h('div', { class: 'help-grid' }, h('div', { style: 'display:grid;gap:14px;align-content:start' }, todo, how), gloss))
+}
+
+// ---------- optimise ----------
+let optimiseTimer = null
+let optimiseActive = false // a run is starting or going; the button stays off until it ends
+let optimiseRun = null // the run the panel shows; a poll for any other run stops
+
+function updateOptimiseButton() {
+  const btn = $('optimise-btn')
+  const o = state.overview
+  const available = !!(o && o.optimiseAvailable)
+  btn.disabled = optimiseActive || !available
+  btn.title = !o ? '' : !available ? 'Unavailable: claude is not on PATH.' : optimiseActive ? 'A run is going.' : 'Ask Claude to propose merges for near-duplicate lessons. Nothing changes until you press Apply.'
+}
+
+function setOptimiseActive(on) {
+  optimiseActive = on
+  updateOptimiseButton()
+}
+
+$('optimise-btn').addEventListener('click', startOptimise)
+
+async function startOptimise() {
+  if (optimiseActive) return
+  showTab('floor')
+  setOptimiseActive(true)
+  const box = $('optimise')
+  let runId
+  try {
+    runId = (await api('/api/optimise', { method: 'POST' })).runId
+  } catch (e) {
+    // Keep whatever the panel showed; just say why this start failed.
+    box.prepend(h('p', { class: 'bad', text: `Could not start Optimise: ${errText(e)}` }))
+    setOptimiseActive(false)
+    return
+  }
+  clearTimeout(optimiseTimer)
+  optimiseRun = runId
+  const status = h('p', { class: 'live', text: 'Starting...' })
+  const results = h('div')
+  const close = h('button', { class: 'btn', type: 'button', text: 'Close', style: 'margin-left:auto', hidden: true, onclick: () => clear(box) })
+  const panel = h('div', { class: 'card panel' },
+    h('div', { class: 'detail-head' }, h('h2', { text: 'Optimise lessons' }), close),
+    hint('Claude proposes merges. Nothing changes until you press Apply on a proposal.'),
+    status, results)
+  clear(box).append(panel)
+  const poll = async () => {
+    if (optimiseRun !== runId) return
+    let run
+    try { run = await api(`/api/optimise/${encodeURIComponent(runId)}`) } catch (e) {
+      if (optimiseRun !== runId) return
+      status.className = 'bad'
+      status.textContent = errText(e)
+      close.hidden = false
+      setOptimiseActive(false)
+      return
+    }
+    if (optimiseRun !== runId) return
+    if (!run.finished) {
+      status.textContent = `Looking at groups: ${run.done}/${run.total}`
+      optimiseTimer = setTimeout(poll, 1000)
+      return
+    }
+    setOptimiseActive(false)
+    close.hidden = false
+    status.className = ''
+    if (run.error) {
+      status.className = 'bad'
+      status.textContent = `Optimise failed: ${run.error}`
+      return
+    }
+    status.textContent = run.proposals.length
+      ? `${plural(run.proposals.length, 'proposal')}. Nothing changes until you press Apply.`
+      : 'No near-duplicate groups to review.'
+    clear(results).append(...run.proposals.map(proposalCard))
+  }
+  poll()
+}
+
+function sourceCol(l, extra) {
+  return h('div', { class: 'src' + (extra ? ' ' + extra : '') },
+    h('div', { class: 'id', text: l.id }), tags(l.tags),
+    h('div', { class: 'body', text: l.body.trim() }))
+}
+
+function proposalCard(p) {
+  const result = h('div')
+  const kept = p.verdict !== 'merge'
+  const card = h('div', { class: 'proposal' },
+    h('div', { style: 'margin-bottom:8px' },
+      h('span', { class: `pill ${kept ? 'mut' : 'good'}`, text: kept ? `kept apart: ${p.verdict}` : 'merge' }), ' ',
+      h('span', { class: 'muted', text: p.reason })),
+    h('div', { class: 'cols' }, p.sources.map(x => sourceCol(x))))
+  if (p.merged) {
+    card.append(h('h3', { style: 'margin-top:12px', text: 'Merged lesson' }), h('div', { class: 'cols' }, sourceCol(p.merged, 'merged')))
+  }
+  if (p.error) card.append(h('p', { class: 'bad', text: p.error }))
+  for (const w of p.warnings || []) card.append(h('p', { class: 'warn small', text: w }))
+  if (p.droppedTags && p.droppedTags.length) card.append(h('p', { class: 'muted small', text: 'Dropped tags: ' + p.droppedTags.join(', ') }))
+  if (p.verdict === 'merge' && p.merged) {
+    const btn = h('button', { class: 'btn primary', type: 'button', text: 'Apply', onclick: async () => {
+      btn.disabled = true
+      try {
+        const r = await api('/api/apply', { method: 'POST', body: { proposalId: p.id } })
+        const removed = r.removed || []
+        const dropped = r.droppedTags || []
+        const what = `${r.lesson.id}${removed.length ? ` (removed ${removed.join(', ')})` : ''}`
+        clear(result)
+        if (r.pushError) {
+          result.append(h('p', { class: 'warn', text: `Merged locally, push failed: ${r.pushError}. Push the lesson library clone by hand. Kept ${what}.` }))
+        } else {
+          const where = r.pushed === true ? 'merged and pushed' : 'merged (no remote, nothing to push)'
+          result.append(h('p', { class: 'good', text: `Applied: ${what}, ${where}.` }))
+        }
+        result.append(h('p', { class: 'muted small', text: dropped.length ? `Dropped tags: ${dropped.join(', ')}` : 'No tags dropped.' }))
+        state.lessons = null
+        loadAll()
+      } catch (e) {
+        btn.disabled = false
+        clear(result).append(h('p', { class: 'bad', text: errText(e) }))
+      }
+    } })
+    card.append(h('div', { class: 'row-actions' }, btn))
+  }
+  card.append(result)
+  return card
 }
 
 // ---------- start ----------
 if (!TOKEN) {
-  clear($('overview-body')).append(h('p', { class: 'bad', text: 'No session token in the address. Open the URL printed by forge dashboard.' }))
+  showBanner('No session token in the address. Open the URL printed by forge dashboard, or click the Forge Dashboard icon.')
 } else {
-  loadOverview()
+  loadAll()
 }

@@ -6,24 +6,41 @@
 <meta name="referrer" content="no-referrer">
 <title>Forge dashboard</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23f08a3c' d='M10 2c2 4 6 5 6 10a6 6 0 0 1-12 0c0-3 2-4 3-6 1 2 2 2 3 2-1-2-1-4 0-6z'/%3E%3C/svg%3E">
 </head>
 <body>
 <header>
-  <h1>Forge dashboard</h1>
-  <span id="store" class="muted"></span>
-  <button id="stop" type="button">Stop dashboard</button>
+  <span class="brand">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path class="flame" d="M10 2c2 4 6 5 6 10a6 6 0 0 1-12 0c0-3 2-4 3-6 1 2 2 2 3 2-1-2-1-4 0-6z"/></svg>
+    Forge
+  </span>
+  <nav id="tabs" role="tablist" aria-label="Dashboard sections">
+    <button role="tab" id="tab-btn-floor" data-tab="floor" aria-controls="tab-floor" aria-selected="true">Floor</button>
+    <button role="tab" id="tab-btn-lessons" data-tab="lessons" aria-controls="tab-lessons" aria-selected="false" tabindex="-1">Lessons</button>
+    <button role="tab" id="tab-btn-companions" data-tab="companions" aria-controls="tab-companions" aria-selected="false" tabindex="-1">Companions</button>
+    <button role="tab" id="tab-btn-help" data-tab="help" aria-controls="tab-help" aria-selected="false" tabindex="-1">Help</button>
+  </nav>
+  <span class="sync">
+    <span id="sync" class="muted"></span>
+    <button id="refresh" class="btn" type="button">Refresh</button>
+  </span>
+  <button id="optimise-btn" class="btn primary" type="button" disabled>Optimise <span id="dupe-count" class="count"></span></button>
+  <button id="stop" class="btn" type="button" title="Stop the dashboard server. Click the Forge Dashboard icon to start it again.">Stop</button>
 </header>
-<div id="banner" class="banner" hidden></div>
-<nav id="tabs" role="tablist">
-  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-  <button role="tab" data-tab="lessons" aria-selected="false">Lessons</button>
-  <button role="tab" data-tab="projects" aria-selected="false">Projects</button>
-</nav>
+<div id="banner" class="banner" role="status" hidden></div>
 <main>
-  <section id="tab-overview"><div id="optimise"></div><div id="overview-body"></div></section>
-  <section id="tab-lessons" hidden></section>
-  <section id="tab-projects" hidden></section>
+  <section id="tab-floor" role="tabpanel" aria-labelledby="tab-btn-floor">
+    <div id="checklist"></div>
+    <div id="optimise"></div>
+    <div id="board"><div class="card"><h2>Project pipeline</h2><p class="muted live">Loading...</p></div></div>
+    <div id="floor-row" class="row3"></div>
+    <div id="detail"></div>
+  </section>
+  <section id="tab-lessons" role="tabpanel" aria-labelledby="tab-btn-lessons" hidden></section>
+  <section id="tab-companions" role="tabpanel" aria-labelledby="tab-btn-companions" hidden></section>
+  <section id="tab-help" role="tabpanel" aria-labelledby="tab-btn-help" hidden></section>
 </main>
+<p id="store" class="muted foot"></p>
 <script src="/app.js"></script>
 </body>
 </html>
