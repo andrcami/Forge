@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createServer, type Server } from 'node:http'
-import { mkdtemp, mkdir, rm, stat, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, stat, utimes, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -90,6 +90,28 @@ describe('start lock', () => {
     await mkdir(dirname(lockPath()), { recursive: true })
     await writeFile(lockPath(), JSON.stringify({ pid: process.pid, at: Date.now() - 31000 }))
     expect(await acquireLock(lockPath())).toBe(false)
+  })
+
+  it('lets exactly one of several stealers take a stale lock', async () => {
+    await mkdir(dirname(lockPath()), { recursive: true })
+    await writeFile(lockPath(), JSON.stringify({ pid: DEAD_PID, at: Date.now() - 31000 }))
+    const results = await Promise.all(Array.from({ length: 5 }, () => acquireLock(lockPath())))
+    expect(results.filter(Boolean)).toHaveLength(1)
+    expect(JSON.parse(await readFile(lockPath(), 'utf8')).pid).toBe(process.pid)
+  })
+
+  it.each([['empty', ''], ['garbage', '{half a lo']])('keeps a fresh %s lock (it may be mid-write)', async (_n, content) => {
+    await mkdir(dirname(lockPath()), { recursive: true })
+    await writeFile(lockPath(), content)
+    expect(await acquireLock(lockPath())).toBe(false)
+  })
+
+  it.each([['empty', ''], ['garbage', '{half a lo']])('replaces an %s lock older than 30 s', async (_n, content) => {
+    await mkdir(dirname(lockPath()), { recursive: true })
+    await writeFile(lockPath(), content)
+    const old = new Date(Date.now() - 31000)
+    await utimes(lockPath(), old, old)
+    expect(await acquireLock(lockPath())).toBe(true)
   })
 
   it('releaseLock tolerates a missing file', async () => {

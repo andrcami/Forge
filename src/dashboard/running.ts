@@ -5,7 +5,7 @@
  * Everything lives under the `home` passed in.
  */
 import { request } from 'node:http'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 export interface RunningInfo { url: string; pid: number; startedAt: string }
@@ -87,20 +87,49 @@ export async function acquireLock(path: string, now: () => number = Date.now): P
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
   }
-  let held: { pid?: unknown; at?: unknown } | null = null
-  try { held = JSON.parse(await readFile(path, 'utf8')) } catch { /* unreadable: treated as stale below */ }
-  const pid = typeof held?.pid === 'number' ? held.pid : null
-  const at = typeof held?.at === 'number' ? held.at : null
-  const stale = at === null || pid === null || (now() - at > STALE_LOCK_MS && !isAlive(pid))
-  if (!stale) return false
-  await rm(path, { force: true })
+  if (!(await lockIsStale(path, now))) return false
+
+  // Only one stealer may replace the lock: the claim file is created with `wx`,
+  // so the others give up. The winner checks again, since another stealer may
+  // have replaced the lock between our first look and our claim.
+  const claim = `${path}.steal`
   try {
+    await writeFile(claim, String(process.pid), { flag: 'wx' })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    // A claim left by a crashed stealer must not block the lock for ever.
+    const age = await stat(claim).then(s => now() - s.mtimeMs, () => 0)
+    if (age > STALE_LOCK_MS) await rm(claim, { force: true })
+    return false
+  }
+  try {
+    if (!(await lockIsStale(path, now))) return false
+    await rm(path, { force: true })
     await mine()
     return true
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
     throw e
+  } finally {
+    await rm(claim, { force: true })
   }
+}
+
+/**
+ * Whether the lock at `path` may be replaced: older than 30 s and (when it
+ * names a pid) that pid is gone. A lock whose content cannot be read, such as
+ * one caught between creation and write, goes by the file's age alone.
+ */
+async function lockIsStale(path: string, now: () => number): Promise<boolean> {
+  let text: string
+  try { text = await readFile(path, 'utf8') } catch { return true } // gone: nothing to protect
+  let held: { pid?: unknown; at?: unknown } | null = null
+  try { held = JSON.parse(text) } catch { /* handled below */ }
+  if (typeof held?.pid === 'number' && typeof held?.at === 'number') {
+    return now() - held.at > STALE_LOCK_MS && !isAlive(held.pid)
+  }
+  const age = await stat(path).then(s => now() - s.mtimeMs, () => null)
+  return age === null || age > STALE_LOCK_MS
 }
 
 export async function releaseLock(path: string): Promise<void> {
