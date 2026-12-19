@@ -18,7 +18,7 @@ import { closeSync, existsSync, openSync, statSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const STALE_LOCK_MS = 30_000
@@ -50,6 +50,16 @@ export async function findRoot(home, fallbackRoot) {
 }
 
 /**
+ * Absolute path of a Windows system tool under %SystemRoot%. A bare name would
+ * be looked up in the current folder first, where a planted file could win.
+ * @param {string} rel  e.g. 'System32\\cmd.exe'
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function windowsTool(rel, env = process.env) {
+  return win32.join(env.SystemRoot ?? 'C:\\Windows', rel)
+}
+
+/**
  * How to run `npm ci`: npm's own `npm-cli.js` next to `nodePath`, run with that
  * node, else `npm` on PATH. On Windows PATH npm is `npm.cmd`, which cannot run
  * without a shell, so it goes through `cmd /d /c`.
@@ -58,10 +68,10 @@ export async function findRoot(home, fallbackRoot) {
  * @param {string} [platform]
  * @returns {{ cmd: string, args: string[] }}
  */
-export function npmCommand(nodePath, exists, platform = process.platform) {
+export function npmCommand(nodePath, exists, platform = process.platform, env = process.env) {
   const cli = join(dirname(nodePath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
   if (exists(cli)) return { cmd: nodePath, args: [cli, 'ci'] }
-  return platform === 'win32' ? { cmd: 'cmd', args: ['/d', '/c', 'npm', 'ci'] } : { cmd: 'npm', args: ['ci'] }
+  return platform === 'win32' ? { cmd: windowsTool('System32\\cmd.exe', env), args: ['/d', '/c', 'npm', 'ci'] } : { cmd: 'npm', args: ['ci'] }
 }
 
 /** @param {number} pid */
@@ -298,7 +308,7 @@ function realDeps(home, launchJson) {
         const timer = setTimeout(() => {
           timedOut = true
           // cmd /c npm leaves npm's own node running when only cmd is killed.
-          if (platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+          if (platform === 'win32') spawn(windowsTool('System32\\taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
           else child.kill('SIGTERM')
         }, timeoutMs)
         child.on('error', e => { clearTimeout(timer); resolve({ ok: false, reason: `could not run npm (${e.message})` }) })
@@ -312,7 +322,7 @@ function realDeps(home, launchJson) {
     },
     openFile(path) {
       if (process.env.FORGE_LAUNCHER_NO_OPEN === '1') return // tests: log only, open nothing
-      const opener = platform === 'win32' ? 'explorer.exe' : platform === 'darwin' ? 'open' : 'xdg-open'
+      const opener = platform === 'win32' ? windowsTool('explorer.exe') : platform === 'darwin' ? 'open' : 'xdg-open'
       try {
         const child = spawn(opener, [path], { detached: true, stdio: 'ignore' })
         child.on('error', () => {})

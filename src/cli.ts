@@ -116,9 +116,9 @@ function openInBrowser(url: string): void {
 }
 
 /** Runs a command without a shell (so a multi-line PowerShell script arrives intact) and returns its exit code and stdout. */
-function runCommand(cmd: string, args: string[]): Promise<{ code: number; stdout: string }> {
+function runCommand(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true })
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true, cwd })
     let stdout = '', stderr = ''
     child.stdout.on('data', d => { stdout += d })
     child.stderr.on('data', d => { stderr += d })
@@ -365,7 +365,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const args = parseArgs(argv.slice(2))
       const env: ShortcutEnv = {
         platform: process.platform, home: io.home, forgeRoot: fileURLToPath(new URL('../', import.meta.url)),
-        nodePath: process.execPath, env: process.env, run: runCommand, ...io.shortcutEnv,
+        nodePath: process.execPath, env: process.env, run: (cmd, args) => runCommand(cmd, args, io.home), ...io.shortcutEnv,
       }
       const json = args.bools.has('--json')
       let written: string[] = [], removed: string[] = []

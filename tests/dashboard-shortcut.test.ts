@@ -53,10 +53,10 @@ function makeEnv(platform: NodeJS.Platform, over: { gio?: 'ok' | 'fail' | 'throw
     home,
     forgeRoot: root,
     nodePath: NODE,
-    env: { APPDATA: appData() },
+    env: { APPDATA: appData(), SystemRoot: 'C:\\Windows' },
     run: async (cmd, args) => {
       calls.push({ cmd, args })
-      if (cmd === 'powershell' && args.join(' ').includes("GetFolderPath('Desktop')")) return { code: 0, stdout: `${winDesktop()}\r\n` }
+      if (cmd === PS && args.join(' ').includes("GetFolderPath('Desktop')")) return { code: 0, stdout: `${winDesktop()}\r\n` }
       if (cmd === 'xdg-user-dir') return { code: 0, stdout: `${linuxDesktop()}\n` }
       if (cmd === 'gio') {
         if (over.gio === 'throw') throw new Error('spawn gio ENOENT')
@@ -68,8 +68,9 @@ function makeEnv(platform: NodeJS.Platform, over: { gio?: 'ok' | 'fail' | 'throw
   return { e, calls }
 }
 
+const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const lnkScripts = (calls: Call[]) =>
-  calls.filter(c => c.cmd === 'powershell' && c.args.join(' ').includes('WScript.Shell'))
+  calls.filter(c => c.cmd === PS && c.args.join(' ').includes('WScript.Shell'))
 const psQuote = (p: string) => `'${p.replace(/'/g, "''")}'`
 const isExecutable = async (p: string) => ((await stat(p)).mode & 0o111) !== 0
 
@@ -137,6 +138,9 @@ describe('writeShortcut on win32', () => {
     expect(script).toContain(psQuote(startMenuLnk()))
     expect(script).toContain(psQuote(desktopLnk()))
     expect(script).toContain('WindowStyle = 7')
+    expect(scripts[0].cmd).toBe(PS)
+    expect(calls.every(c => c.cmd !== 'powershell')).toBe(true)
+    expect(script).toContain(`$link.WorkingDirectory = ${psQuote(launcherDir())}`)
     expect(script).toContain(`TargetPath = ${psQuote(cmdPath)}`)
     expect(script).toContain(`IconLocation = ${psQuote(ico)}`)
     expect(script).not.toContain("O'B") // every apostrophe doubled

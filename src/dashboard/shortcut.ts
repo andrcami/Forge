@@ -19,7 +19,7 @@
  */
 import { existsSync } from 'node:fs'
 import { chmod, copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 
 export interface ShortcutEnv {
   platform: NodeJS.Platform
@@ -77,12 +77,15 @@ export function desktopEntryQuote(arg: string): string {
 /** Escape for a plain Desktop Entry string value such as `Icon=`. */
 const desktopString = (s: string) => s.replace(/\\/g, '\\\\')
 
+/** Windows PowerShell by absolute path: a bare name would be searched in the current folder first. */
+const powershell = (e: ShortcutEnv) => win32.join(e.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+
 async function tryRun(e: ShortcutEnv, cmd: string, args: string[]) {
   try { return await e.run(cmd, args) } catch { return null }
 }
 
 async function windowsDesktop(e: ShortcutEnv): Promise<string> {
-  const r = await tryRun(e, 'powershell', ['-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('Desktop')"])
+  const r = await tryRun(e, powershell(e), ['-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('Desktop')"])
   const dir = r?.code === 0 ? r.stdout.trim() : ''
   return dir || join(e.home, 'Desktop')
 }
@@ -234,7 +237,7 @@ export async function writeShortcut(e: ShortcutEnv, opts: { desktop: boolean }):
       '  $link.Save()',
       '}',
     ].join('\n')
-    const r = await e.run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])
+    const r = await e.run(powershell(e), ['-NoProfile', '-NonInteractive', '-Command', script])
     if (r.code !== 0) throw new Error(`PowerShell could not create the ${NAME} shortcuts (exit ${r.code}): ${r.stdout.trim()}`)
     written.push(...links)
     return written

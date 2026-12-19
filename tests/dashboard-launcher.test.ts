@@ -5,7 +5,7 @@ import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile, readFile } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findRoot, npmCommand, launch, type LaunchDeps } from '../src/dashboard/launcher.mjs'
+import { findRoot, npmCommand, windowsTool, launch, type LaunchDeps } from '../src/dashboard/launcher.mjs'
 
 let tmp: string, home: string, root: string
 
@@ -108,7 +108,9 @@ describe('npmCommand', () => {
 
   it('else uses npm on PATH (through cmd on Windows, since npm.cmd needs a shell)', () => {
     expect(npmCommand('/usr/bin/node', () => false, 'linux')).toEqual({ cmd: 'npm', args: ['ci'] })
-    expect(npmCommand('C:\\node\\node.exe', () => false, 'win32')).toEqual({ cmd: 'cmd', args: ['/d', '/c', 'npm', 'ci'] })
+    expect(npmCommand('C:\\node\\node.exe', () => false, 'win32', { SystemRoot: 'C:\\Windows' })).toEqual({ cmd: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/c', 'npm', 'ci'] })
+    expect(windowsTool('explorer.exe', { SystemRoot: 'D:\\Win' })).toBe('D:\\Win\\explorer.exe')
+    expect(windowsTool('System32\\taskkill.exe', {})).toBe('C:\\Windows\\System32\\taskkill.exe')
   })
 })
 
