@@ -260,7 +260,22 @@ function projectCard(p) {
   },
   h('b', { text: p.name }),
   h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
+  approvalLine(st),
   esc ? h('span', { class: 'esc-t', text: `Sent back from ${esc.from} to ${esc.owner}` }) : null)
+}
+
+/** Approved phases, oldest first, as "scope 17 Dec · design 18 Dec"; the full date is in the tooltip. */
+function approvalLine(st) {
+  const done = st && st.approvals
+    ? Object.entries(st.approvals).filter(([, v]) => v).map(([k, v]) => [k, String(v)]).sort((a, b) => a[1].localeCompare(b[1]))
+    : []
+  if (!done.length) return null
+  const short = v => {
+    const d = new Date(v.length === 10 ? v + 'T00:00:00' : v)
+    return isNaN(d) ? v.slice(0, 10) : d.toLocaleDateString([], { day: 'numeric', month: 'short' })
+  }
+  return h('span', { class: 'appr', title: 'Approved: ' + done.map(([k, v]) => `${k} ${v.slice(0, 10)}`).join(', ') },
+    done.map(([k, v]) => h('span', null, h('span', { class: 'ok', 'aria-hidden': 'true', text: '✓' }), ` ${k} ${short(v)}`)))
 }
 
 function renderBoard() {
