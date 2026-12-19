@@ -370,6 +370,13 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         io.err('another forge dashboard is starting; try again')
         return 1
       }
+      // A starter that held the lock before us may have finished since our first look.
+      const again = await readRunning(io.home)
+      if (again && sameRequest(again.url) && await isHealthy(again.url)) {
+        await releaseLock(lockPath)
+        reuse(again.url)
+        return 0
+      }
       let dash: Awaited<ReturnType<typeof startDashboard>>
       try {
         dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)

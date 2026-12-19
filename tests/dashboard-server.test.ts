@@ -667,6 +667,29 @@ describe('forge dashboard (CLI)', () => {
     }
   })
 
+  it('re-checks the running file after it gets the lock', async () => {
+    // The first look finds a file whose server hangs; while the probe waits, another starter finishes.
+    const hang = createServer(() => {})
+    await new Promise<void>(r => hang.listen(0, '127.0.0.1', r))
+    const hangPort = (hang.address() as { port: number }).port
+    const other = await startDashboard({ home, staticDir, runClaude: async () => '' }, 0)
+    try {
+      await writeRunning(home, { url: `http://127.0.0.1:${hangPort}/?t=00`, pid: 999999, startedAt: 'x' })
+      const b = run([])
+      await new Promise(r => setTimeout(r, 300))
+      await writeRunning(home, { url: other.url, pid: 424242, startedAt: 'now' })
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([other.url])
+      expect(b.out.join('\n')).toContain(`already running: ${other.url}`)
+      expect((await readRunning(home))?.url).toBe(other.url)
+    } finally {
+      await other.close()
+      hang.closeAllConnections()
+      await new Promise(r => hang.close(r))
+      await rm(join(home, '.claude', 'forge', 'dashboard.json'), { force: true })
+    }
+  })
+
   it('index.html has the Stop button', async () => {
     const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
     expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
