@@ -25,6 +25,12 @@ export interface ProjectInfo {
   /** Every graphify-out folder found in the project, the top-level one first. Paths use '/'. */
   graphs: ProjectGraph[]
   source: ('registry' | 'scan')[]
+  /**
+   * ISO time of the latest activity seen: the newer of the git HEAD log
+   * (commit, checkout, merge, reset) and docs/forge/state.json. Null when
+   * neither exists. Read from file times, so no git process runs.
+   */
+  lastActivity: string | null
 }
 
 export interface ProjectGraph {
@@ -133,12 +139,52 @@ async function hasProjectLessons(dir: string): Promise<boolean> {
   try { return (await readProjectLessons(dir)).length > 0 } catch { return false }
 }
 
+const mtime = (p: string) => stat(p).then(s => s.mtimeMs, () => null)
+
+/**
+ * A UNC or device path (`\\server\share`, `//server/share`, `\\?\…`, `\\.\…`).
+ * Touching one on Windows can open an SMB connection and send the user's
+ * NTLM hash to that server, so a path taken from a repo's files must never be one.
+ */
+export function isNetworkPath(p: string): boolean {
+  return /^[\\/]{2}/.test(p)
+}
+
+/**
+ * The git folder of a repo: `.git` itself, or the folder a worktree's `.git`
+ * file names. That file comes from the repo, so it is not trusted: a network
+ * path is refused before any file system call, and the folder must point back
+ * to this project through its own `gitdir` file, as git writes for a worktree.
+ */
+async function gitDirOf(path: string): Promise<string | null> {
+  const dotGit = join(path, '.git')
+  if (await isDir(dotGit)) return dotGit
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dotGit, 'utf8'))
+    if (!m || isNetworkPath(m[1])) return null
+    const gitDir = resolve(path, m[1])
+    if (isNetworkPath(gitDir)) return null
+    const back = (await readFile(join(gitDir, 'gitdir'), 'utf8')).trim()
+    return keyOf(resolve(gitDir, back)) === keyOf(dotGit) ? gitDir : null
+  } catch { return null }
+}
+
+async function lastActivityOf(path: string): Promise<string | null> {
+  const gitDir = await gitDirOf(path)
+  const times = await Promise.all([
+    gitDir ? mtime(join(gitDir, 'logs', 'HEAD')) : null,
+    mtime(join(path, 'docs', 'forge', 'state.json')),
+  ])
+  const ms = Math.max(...times.filter((t): t is number => t !== null))
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}
+
 async function inspect(path: string, source: ProjectInfo['source']): Promise<ProjectInfo> {
   const key = keyOf(path)
   const info: ProjectInfo = {
     id: createHash('sha256').update(key).digest('hex').slice(0, 12),
     name: basename(path), path, status: 'ok', state: null,
-    diagrams: [], graphs: [], source,
+    diagrams: [], graphs: [], source, lastActivity: null,
   }
   if (!(await isDir(path))) return { ...info, status: 'missing', error: 'folder not found' }
   try {
@@ -157,6 +203,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
   }
   info.diagrams = await diagramsOf(path)
   info.graphs = await graphsOf(path)
+  info.lastActivity = await lastActivityOf(path)
   return info
 }
 

@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { closeSync, existsSync } from 'node:fs'
+import { closeSync, existsSync, writeSync } from 'node:fs'
 import { chmod, copyFile, mkdtemp, mkdir, rm, stat, symlink, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findRoot, npmCommand, windowsTool, launch, openLog, runInstall, type LaunchDeps } from '../src/dashboard/launcher.mjs'
+import { findRoot, npmCommand, windowsTool, launch, openLog, LOG_MAX_BYTES, runInstall, type LaunchDeps } from '../src/dashboard/launcher.mjs'
 
 let tmp: string, home: string, root: string
 
@@ -344,6 +344,58 @@ describe.runIf(process.platform !== 'win32')('dashboard.log is private (POSIX)',
     const { deps } = stubDeps({ launchJson: { node: '/fake/node' } })
     await launch(deps)
     expect(await mode(logPath())).toBe(0o600)
+  })
+})
+
+// dashboard.log gets the child's output on every start: it must not grow without limit.
+describe('dashboard.log rotation', () => {
+  const old = () => `${logPath()}.1`
+  const openAndWrite = (text: string, max?: number) => {
+    const fd = max === undefined ? openLog(logPath()) : openLog(logPath(), max)
+    writeSync(fd, text)
+    closeSync(fd)
+  }
+
+  it('keeps appending while the log is under the limit', async () => {
+    await touch(logPath(), 'earlier\n')
+    openAndWrite('later\n', 100)
+    expect(await readLog()).toBe('earlier\nlater\n')
+    expect(existsSync(old())).toBe(false)
+  })
+
+  it('moves a log at the limit to dashboard.log.1 and starts a new one', async () => {
+    await touch(logPath(), 'x'.repeat(100))
+    openAndWrite('fresh\n', 100)
+    expect(await readLog()).toBe('fresh\n')
+    expect(await readFile(old(), 'utf8')).toBe('x'.repeat(100))
+  })
+
+  it('replaces an older dashboard.log.1, so at most two files are kept', async () => {
+    await touch(old(), 'oldest\n')
+    await touch(logPath(), 'y'.repeat(100))
+    openAndWrite('fresh\n', 100)
+    expect(await readFile(old(), 'utf8')).toBe('y'.repeat(100))
+  })
+
+  it('goes on appending when the log cannot be moved', async () => {
+    await touch(join(old(), 'blocker'), 'a folder in the way makes the rename fail')
+    await touch(logPath(), 'z'.repeat(100))
+    openAndWrite('more\n', 100)
+    expect(await readLog()).toBe(`${'z'.repeat(100)}more\n`)
+  })
+
+  it('uses a 1 MiB limit by default', async () => {
+    expect(LOG_MAX_BYTES).toBe(1024 * 1024)
+    await touch(logPath(), 'x'.repeat(LOG_MAX_BYTES - 1))
+    openAndWrite('fits\n')
+    expect(existsSync(old())).toBe(false)
+  })
+
+  it.runIf(process.platform !== 'win32')('keeps dashboard.log.1 private (mode 600)', async () => {
+    await touch(logPath(), 'x'.repeat(100))
+    await chmod(logPath(), 0o644)
+    openAndWrite('fresh\n', 100)
+    expect((await stat(old())).mode & 0o777).toBe(0o600)
   })
 })
 
