@@ -109,8 +109,11 @@ $('refresh').addEventListener('click', async ev => {
   loadAll()
 })
 
-$('stop').addEventListener('click', async () => {
-  try { await api('/api/stop', { method: 'POST' }) } catch (e) { showBanner(`Could not stop the dashboard: ${errText(e)}`); return }
+$('stop').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget
+  if (btn.disabled) return
+  btn.disabled = true // a second click while the first request runs must do nothing
+  try { await api('/api/stop', { method: 'POST' }) } catch (e) { btn.disabled = false; showBanner(`Could not stop the dashboard: ${errText(e)}`); return }
   for (const b of document.querySelectorAll('header button')) b.disabled = true
   document.querySelector('main').replaceChildren(h('div', { class: 'card' },
     h('h2', { text: 'The dashboard has stopped.' }),
