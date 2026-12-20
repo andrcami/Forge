@@ -14,7 +14,7 @@
  * health and lock rules mirror `src/dashboard/running.ts`.
  */
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, fchmodSync, openSync, statSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fchmodSync, openSync, renameSync, statSync, writeSync } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
@@ -26,6 +26,8 @@ const INSTALL_LIMIT_MS = 5 * 60_000
 const START_LIMIT_MS = 15_000
 const POLL_MS = 250
 const STOP_LIMIT_MS = 10_000
+/** dashboard.log is moved to dashboard.log.1 when it reaches this size. */
+export const LOG_MAX_BYTES = 1024 * 1024
 
 const isDir = p => { try { return statSync(p).isDirectory() } catch { return false } }
 
@@ -80,13 +82,32 @@ export function npmCommand(nodePath, exists, platform = process.platform, env = 
  * session token included, into this log, so other users must not read it: a
  * log made earlier with a wider mode is set to 600 on every open. (On Windows
  * the mode only sets the read-only flag, which 600 leaves off.)
+ *
+ * A log at `maxBytes` or more is moved to `dashboard.log.1`, which replaces
+ * any older one, and a new log is started: at most two files are kept. A
+ * process that still has the old log open goes on writing to dashboard.log.1.
+ * When the move fails (say, something sits at dashboard.log.1), the old
+ * log gets the output, so opening the log never fails because of rotation.
  * @param {string} logPath
+ * @param {number} [maxBytes]
  * @returns {number} the file descriptor
  */
-export function openLog(logPath) {
+export function openLog(logPath, maxBytes = LOG_MAX_BYTES) {
+  rotateLog(logPath, maxBytes)
   const fd = openSync(logPath, 'a', 0o600)
   try { fchmodSync(fd, 0o600) } catch (e) { closeSync(fd); throw e }
   return fd
+}
+
+/** @param {string} logPath @param {number} maxBytes */
+function rotateLog(logPath, maxBytes) {
+  let size
+  try { size = statSync(logPath).size } catch { return }
+  if (size < maxBytes) return
+  const old = `${logPath}.1`
+  try { renameSync(logPath, old) } catch { return }
+  // The moved log holds the same session tokens, so it stays private too.
+  try { chmodSync(old, 0o600) } catch {}
 }
 
 /** @param {number} pid */

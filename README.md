@@ -260,6 +260,8 @@ the dashboard, starting it first if it is not running; a second click opens the
 same one. The **Stop** button in the page header stops it. If Forge's
 dependencies are not installed yet, the first click installs them (a minute or
 so, shown in `~/.claude/forge/dashboard.log`) and then opens the dashboard.
+Each time the dashboard starts, a log of 1 MiB or more is moved to
+`dashboard.log.1` (replacing the older one) and a new log is begun.
 `--json` prints `{ "written": [...], "removed": [...] }`.
 
 The search goes up to 3 folder levels below each root. A folder is a project

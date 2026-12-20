@@ -18,7 +18,8 @@ export function npmCommand(nodePath: string, exists: (p: string) => boolean, pla
 export function windowsTool(rel: string, env?: Record<string, string | undefined>): string
 export function isHealthy(url: string, timeoutMs?: number): Promise<boolean>
 export function launch(deps: LaunchDeps): Promise<'running' | 'failed'>
-export function openLog(logPath: string): number
+export const LOG_MAX_BYTES: number
+export function openLog(logPath: string, maxBytes?: number): number
 export function runInstall(
   cmd: string, args: string[], cwd: string, timeoutMs: number,
   opts: { logPath: string; platform?: string; spawnFn?: (...args: any[]) => any; stopLimitMs?: number },
