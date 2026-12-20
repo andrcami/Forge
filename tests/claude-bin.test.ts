@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
-import { resolveClaudeBin, type ClaudeBinDeps } from '../evals/src/claude-bin.js'
+import { resolveClaudeBin, type ClaudeBinDeps } from '../src/claude-bin.js'
 
 const exe = (root: string) => join(root, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
 

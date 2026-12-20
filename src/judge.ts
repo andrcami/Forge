@@ -8,7 +8,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../evals/src/claude-bin.js'
+import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import type { Scorer } from './scorers.js'
 
 export interface PointResult { point: string; met: boolean; note: string }

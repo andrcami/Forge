@@ -22,7 +22,7 @@ import {
   checkProject, isHarvest, validateExpectation,
   type Expectation, type Finding, type HarvestExpectation, type PhaseExpectation, type PluginPin, type VerifyStep,
 } from './check.js'
-import { resolveClaudeBin, systemDeps } from './claude-bin.js'
+import { resolveClaudeBin, systemDeps } from '../../src/claude-bin.js'
 import { record, type SampleResult } from './receipt.js'
 import { refusedCommands, resumePrompt } from './refusals.js'
 

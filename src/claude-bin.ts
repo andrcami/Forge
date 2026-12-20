@@ -1,5 +1,9 @@
 /**
- * Which executable the eval runner starts as `claude`.
+ * Which executable Forge starts as `claude`: the judge, the dashboard's
+ * optimise step, and the eval runner all use it.
+ *
+ * It lives in src/ because shipped code needs it; evals/ imports it from here,
+ * never the other way round (tests/layering.test.ts holds that rule).
  *
  * On Windows, npm installs `claude` as a POSIX shell script plus `claude.cmd`,
  * and Node's spawn cannot start either without a shell. A shell is not an
