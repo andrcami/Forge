@@ -158,6 +158,18 @@ describe('isHealthy', () => {
     expect(await isHealthy(`http://127.0.0.1:${port}/?t=abc`)).toBe(false)
   })
 
+  it('is false, within its timeout, for a server that accepts the connection but never answers', async () => {
+    plain = createServer(() => { /* never answers */ })
+    await new Promise<void>(r => plain!.listen(0, '127.0.0.1', r))
+    const port = (plain.address() as AddressInfo).port
+    const started = Date.now()
+    expect(await isHealthy(`http://127.0.0.1:${port}/?t=abc`)).toBe(false)
+    const took = Date.now() - started
+    expect(took).toBeGreaterThanOrEqual(900) // the default 1 s timeout, not an early give-up
+    expect(took).toBeLessThan(3000)
+    plain.closeAllConnections()
+  })
+
   it('is false for a closed port', async () => {
     const probe = createServer()
     await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))

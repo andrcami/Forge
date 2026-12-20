@@ -20,6 +20,7 @@
 import { existsSync } from 'node:fs'
 import { chmod, copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, win32 } from 'node:path'
+import { systemRoot } from './system-root.js'
 
 export interface ShortcutEnv {
   platform: NodeJS.Platform
@@ -78,7 +79,7 @@ export function desktopEntryQuote(arg: string): string {
 const desktopString = (s: string) => s.replace(/\\/g, '\\\\')
 
 /** Windows PowerShell by absolute path: a bare name would be searched in the current folder first. */
-const powershell = (e: ShortcutEnv) => win32.join(e.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+const powershell = (e: ShortcutEnv) => win32.join(systemRoot(e.env), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 
 async function tryRun(e: ShortcutEnv, cmd: string, args: string[]) {
   try { return await e.run(cmd, args) } catch { return null }
@@ -138,15 +139,21 @@ function launchCmd(e: ShortcutEnv): string {
 }
 
 /**
- * The macOS and Linux wrapper. The login-shell script must parse in sh, bash,
- * zsh and fish, so launch.mjs reaches it in `FORGE_LAUNCH`, not `"$0"`, and it
- * uses no `${…}` or `$(…)`. launch.mjs exits 0 or 1 and logs its own failures;
- * any other status (127: no node, else the shell failed) is logged here.
+ * The macOS and Linux wrapper. When the recorded node is gone it asks the
+ * user's login shell where node is and runs that node itself, so the only exit
+ * 0 or 1 comes from launch.mjs (which logs its own failures); every other way
+ * of ending is logged here. The question to the shell parses in sh, bash, zsh,
+ * fish, csh and tcsh: `command -v node`, or `which node` for csh and tcsh,
+ * which have no `command`. csh and tcsh take `-l` only as their sole flag, so
+ * they get `-c`; that still reads ~/.cshrc or ~/.tcshrc, where they set PATH.
  */
 function launchSh(e: ShortcutEnv, sys: 'darwin' | 'linux'): string {
   const opener = sys === 'darwin' ? 'open "$LOG"' : 'xdg-open "$LOG" >/dev/null 2>&1 &'
-  const noShell = 'Forge could not start node through the login shell $SHELL: it exited with status $status. '
-    + 'Check that this shell starts, or install Node.js, then run Forge setup again.'
+  // One message for both causes: the exit status can not tell them apart (dash's
+  // `command -v` gives 127 for "not found", the same as a missing shell).
+  const noNode = 'Forge could not start the dashboard: the node recorded in launch.json is missing, '
+    + 'and the login shell $SHELL found no node (it exited with status $status). '
+    + 'Install Node.js, or check that this shell starts, then run Forge setup again.'
   return [
     '#!/bin/sh',
     '# Forge Dashboard launcher, written by "forge dashboard shortcut".',
@@ -154,19 +161,26 @@ function launchSh(e: ShortcutEnv, sys: 'darwin' | 'linux'): string {
     `LAUNCH=${shQuote(join(launcherDir(e), 'launch.mjs'))}`,
     `LOG=${shQuote(logPath(e))}`,
     'if [ -x "$NODE" ]; then exec "$NODE" "$LAUNCH" --launch; fi',
-    '# The recorded node is gone: let the login shell\'s PATH find one. 127 means none.',
+    '# The recorded node is gone: ask the login shell where node is.',
     ': "${SHELL:=/bin/sh}"',
-    'FORGE_LAUNCH="$LAUNCH" "$SHELL" -lc \'command -v node >/dev/null 2>&1 && exec node "$FORGE_LAUNCH" --launch; exit 127\'',
+    'case "$SHELL" in',
+    `  */csh|*/tcsh) FOUND=$("$SHELL" -c 'which node' </dev/null 2>/dev/null) ;;`,
+    `  *) FOUND=$("$SHELL" -lc 'command -v node' </dev/null 2>/dev/null) ;;`,
+    'esac',
     'status=$?',
-    'case $status in 0|1) exit "$status" ;; esac',
+    '# A login shell can print a greeting first: the path is the last line.',
+    `FOUND=$(printf '%s\\n' "$FOUND" | tail -n 1)`,
+    'case "$FOUND" in',
+    '  /*) if [ -x "$FOUND" ]; then',
+    '    # npm sits next to node, and launch.mjs runs it when Forge is not installed yet.',
+    '    PATH=$(dirname "$FOUND"):$PATH; export PATH',
+    '    exec "$FOUND" "$LAUNCH" --launch',
+    '  fi ;;',
+    'esac',
     '# The log can hold the dashboard token: only this user may read it.',
     'umask 077',
     'mkdir -p "$(dirname "$LOG")"',
-    'if [ "$status" -eq 127 ]; then',
-    `  printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${shQuote(NO_NODE)} >> "$LOG"`,
-    'else',
-    `  printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${noShell}" >> "$LOG"`,
-    'fi',
+    `printf '%s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${noNode}" >> "$LOG"`,
     'chmod 600 "$LOG" 2>/dev/null',
     'if [ "$FORGE_LAUNCHER_NO_OPEN" != "1" ]; then',
     `  ${opener}`,

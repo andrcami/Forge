@@ -51,13 +51,26 @@ export async function findRoot(home, fallbackRoot) {
 }
 
 /**
- * Absolute path of a Windows system tool under %SystemRoot%. A bare name would
- * be looked up in the current folder first, where a planted file could win.
+ * The Windows folder to take system tools from: %SystemRoot% when it is an
+ * absolute drive path, else `C:\\Windows`. An empty or relative value would
+ * give a path searched from the current folder, and a UNC value would run a
+ * tool from another machine. Same rule as src/dashboard/system-root.ts, copied
+ * because this file may import nothing from Forge; a test checks they agree.
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function systemRoot(env = process.env) {
+  const r = env.SystemRoot
+  return typeof r === 'string' && /^[A-Za-z]:[\\/]/.test(r) ? r : 'C:\\Windows'
+}
+
+/**
+ * Absolute path of a Windows system tool under `systemRoot()`. A bare name
+ * would be looked up in the current folder first, where a planted file could win.
  * @param {string} rel  e.g. 'System32\\cmd.exe'
  * @param {Record<string, string | undefined>} [env]
  */
 export function windowsTool(rel, env = process.env) {
-  return win32.join(env.SystemRoot ?? 'C:\\Windows', rel)
+  return win32.join(systemRoot(env), rel)
 }
 
 /**

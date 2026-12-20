@@ -610,6 +610,32 @@ describe('forge dashboard (CLI)', () => {
     }
   })
 
+  // dashboard.json names a live pid (this process), but its port is held by something
+  // that is not that dashboard: it must not be reused, and the file is rewritten.
+  it.each([
+    ['accepts the connection but never answers (the 1 s probe timeout)', () => {}],
+    ['answers 200 hello to everything (another program reused the port)', (_q: unknown, res: { writeHead: (n: number) => void; end: (s: string) => void }) => { res.writeHead(200); res.end('hello') }],
+  ] as const)('a running file whose port %s starts a new server', async (_label, handler) => {
+    const other = createServer(handler as never)
+    await new Promise<void>(r => other.listen(0, '127.0.0.1', r))
+    const port = (other.address() as { port: number }).port
+    const staleUrl = `http://127.0.0.1:${port}/?t=0123abcd`
+    try {
+      await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+      await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), JSON.stringify({ url: staleUrl, pid: process.pid, startedAt: '2026-12-20T00:00:00.000Z' }))
+      const a = run(['--no-open'])
+      const info = await runningUp()
+      expect(a.out.join('\n')).not.toContain('already running')
+      expect(info.url).not.toBe(staleUrl)
+      expect(info.startedAt).not.toBe('2026-12-20T00:00:00.000Z')
+      a.stop()
+      expect(await a.done).toBe(0)
+    } finally {
+      other.closeAllConnections()
+      await new Promise(r => other.close(r))
+    }
+  })
+
   it('--port naming another port starts a new server', async () => {
     const a = run(['--no-open'])
     const first = await runningUp()
