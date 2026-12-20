@@ -59,6 +59,7 @@ import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
+import { systemRoot } from './dashboard/system-root.js'
 import { acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, writeRunning } from './dashboard/running.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
@@ -111,11 +112,12 @@ export interface CliIO {
  * Windows cmd.exe is named by absolute path: a bare `cmd` would be looked up in
  * the current folder first, where a planted file could win. (launcher.mjs has
  * the same rule as `windowsTool`; importing it here would run its `--launch`
- * check on the forge command line.)
+ * check on the forge command line.) `systemRoot` refuses an empty, relative or
+ * UNC %SystemRoot%.
  */
 export function browserCommand(url: string, platform: NodeJS.Platform | string = process.platform, env: Record<string, string | undefined> = process.env): { cmd: string; args: string[]; verbatim: boolean } {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+$/.test(url)) throw new Error(`refusing to open ${url}`)
-  if (platform === 'win32') return { cmd: win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), args: ['/d', '/c', 'start', '""', url], verbatim: true }
+  if (platform === 'win32') return { cmd: win32.join(systemRoot(env), 'System32', 'cmd.exe'), args: ['/d', '/c', 'start', '""', url], verbatim: true }
   return { cmd: platform === 'darwin' ? 'open' : 'xdg-open', args: [url], verbatim: false }
 }
 

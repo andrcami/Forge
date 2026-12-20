@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request, createServer } from 'node:http'
 import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
+import { healthProof, isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { safeSegments, startDashboard, type DashboardDeps } from '../src/dashboard/server.js'
@@ -172,11 +172,11 @@ describe('dashboard server: access', () => {
 })
 
 describe('health and stop', () => {
-  it('answers GET /api/health with { ok: true } for the token, 401 without, 403 for a foreign Host', async () => {
-    await start()
+  it('answers GET /api/health with { ok: true, proof } for the token, 401 without, 403 for a foreign Host', async () => {
+    const d = await start()
     const ok = await send('/api/health')
     expect(ok.status).toBe(200)
-    expect(ok.json()).toEqual({ ok: true })
+    expect(ok.json()).toEqual({ ok: true, proof: healthProof(d.token) })
     expect((await send('/api/health', { token: null })).status).toBe(401)
     expect((await send('/api/health', { headers: { host: 'evil.test' } })).status).toBe(403)
   })
@@ -607,6 +607,33 @@ describe('forge dashboard (CLI)', () => {
       expect(info.url).not.toContain(':1/')
       a.stop()
       expect(await a.done).toBe(0)
+    }
+  })
+
+  // dashboard.json names a live pid (this process), but its port is held by something
+  // that is not that dashboard: it must not be reused, and the file is rewritten.
+  it.each([
+    ['accepts the connection but never answers (the 1 s probe timeout)', () => {}],
+    ['answers 200 hello to everything (another program reused the port)', (_q: unknown, res: { writeHead: (n: number) => void; end: (s: string) => void }) => { res.writeHead(200); res.end('hello') }],
+    ['answers {"ok":true} to everything, as many health endpoints do', (_q: unknown, res: { writeHead: (n: number) => void; end: (s: string) => void }) => { res.writeHead(200); res.end('{"ok":true}') }],
+  ] as const)('a running file whose port %s starts a new server', async (_label, handler) => {
+    const other = createServer(handler as never)
+    await new Promise<void>(r => other.listen(0, '127.0.0.1', r))
+    const port = (other.address() as { port: number }).port
+    const staleUrl = `http://127.0.0.1:${port}/?t=0123abcd`
+    try {
+      await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+      await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), JSON.stringify({ url: staleUrl, pid: process.pid, startedAt: '2026-12-20T00:00:00.000Z' }))
+      const a = run(['--no-open'])
+      const info = await runningUp()
+      expect(a.out.join('\n')).not.toContain('already running')
+      expect(info.url).not.toBe(staleUrl)
+      expect(info.startedAt).not.toBe('2026-12-20T00:00:00.000Z')
+      a.stop()
+      expect(await a.done).toBe(0)
+    } finally {
+      other.closeAllConnections()
+      await new Promise(r => other.close(r))
     }
   })
 

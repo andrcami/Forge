@@ -212,7 +212,8 @@ describe('launch', () => {
 
   it('waits for an install another click holds the lock for, then spawns', async () => {
     await makeRoot({ tsx: false })
-    await touch(lockPath(), JSON.stringify({ pid: process.pid, at: Date.now() }))
+    // `at` is on the stub clock (it starts at 1_000_000): 5 s old, held by a live pid, so not stale.
+    await touch(lockPath(), JSON.stringify({ pid: process.pid, at: 1_000_000 - 5_000 }))
     const { deps, names } = stubDeps({
       onSleep: async (n: number) => {
         if (n === 3) { await touch(tsxPath()); await rm(lockPath()) }
@@ -222,6 +223,60 @@ describe('launch', () => {
     expect(await launch(deps)).toBe('running')
     expect(names()).not.toContain('runInstall')
     expect(names()).toContain('spawnChild')
+  })
+
+  describe('install.lock left by another click', () => {
+    /** The pid of a process that has exited. */
+    const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid!
+    /** A root without tsx, and an install that puts tsx there. */
+    async function installing(onSleep?: (n: number) => unknown) {
+      await makeRoot({ tsx: false })
+      const lockSeen: boolean[] = []
+      const stub = stubDeps({
+        runInstall: async (cmd: string) => { lockSeen.push(existsSync(lockPath())); stub.calls.push(['runInstall', cmd]); await touch(tsxPath()); return { ok: true } },
+        onSleep: onSleep ?? (async (n: number) => { if (n === 1) await writeRunningFile() }),
+      })
+      return { ...stub, lockSeen }
+    }
+
+    it('a lock older than 30 s whose pid is dead is taken: the install runs under it, then it is released', async () => {
+      await touch(lockPath(), JSON.stringify({ pid: deadPid(), at: 1_000_000 - 31_000 }))
+      const { deps, names, lockSeen } = await installing()
+      expect(await launch(deps)).toBe('running')
+      expect(names()).toContain('runInstall')
+      expect(lockSeen).toEqual([true])
+      expect(existsSync(lockPath())).toBe(false)
+      expect(existsSync(`${lockPath()}.steal`)).toBe(false)
+    })
+
+    it('a lock younger than 30 s is not taken, even when its pid is dead', async () => {
+      await touch(lockPath(), JSON.stringify({ pid: deadPid(), at: 1_000_000 - 25_000 }))
+      const { deps, names } = await installing(async (n: number) => {
+        if (n === 2) { await touch(tsxPath()); await rm(lockPath()) }
+        if (n === 3) await writeRunningFile()
+      })
+      expect(await launch(deps)).toBe('running')
+      expect(names()).not.toContain('runInstall')
+    })
+
+    it('a lock older than 30 s whose pid is alive is not taken', async () => {
+      await touch(lockPath(), JSON.stringify({ pid: process.pid, at: 1_000_000 - 60_000 }))
+      const { deps, names } = await installing(async (n: number) => {
+        if (n === 2) { await touch(tsxPath()); await rm(lockPath()) }
+        if (n === 3) await writeRunningFile()
+      })
+      expect(await launch(deps)).toBe('running')
+      expect(names()).not.toContain('runInstall')
+    })
+  })
+
+  it('an unexpected error is logged, the log is opened, and the launch fails', async () => {
+    await makeRoot()
+    const { deps, calls } = stubDeps({ spawnChild: () => { throw new Error('spawn EACCES') } })
+    expect(await launch(deps)).toBe('failed')
+    expect(await readLog()).toMatch(/The Forge launcher hit an error: spawn EACCES/)
+    expect(calls).toContainEqual(['openFile', logPath()])
+    if (process.platform !== 'win32') expect((await stat(logPath())).mode & 0o777).toBe(0o600)
   })
 
   it('fails when the child exits non-zero before the server is healthy', async () => {

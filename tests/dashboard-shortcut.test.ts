@@ -160,6 +160,16 @@ describe('writeShortcut on win32', () => {
     expect(text).toContain('\r\n')
   })
 
+  it('launch.cmd doubles % in the recorded node path, so cmd.exe does not read it as a variable', async () => {
+    const { e } = makeEnv('win32')
+    e.nodePath = 'C:\\Tools 100%\\%NODE%\\node.exe'
+    await writeShortcut(e, { desktop: false })
+    const text = await readFile(join(launcherDir(), 'launch.cmd'), 'utf8')
+    expect(text).toContain('if not exist "C:\\Tools 100%%\\%%NODE%%\\node.exe" goto pathnode')
+    expect(text).toContain('"C:\\Tools 100%%\\%%NODE%%\\node.exe" "%~dp0launch.mjs" --launch')
+    expect(text).not.toContain('Tools 100%\\')
+  })
+
   it('launch.cmd embeds no home-derived path, so a non-ASCII home survives the OEM code page', async () => {
     home = join(tmp, 'José Ñandú')
     await mkdir(home, { recursive: true })
@@ -204,6 +214,15 @@ describe('writeShortcut on win32', () => {
     })
   })
 
+  // An empty, relative or UNC %SystemRoot% must not decide which powershell.exe runs.
+  it.each(['', 'Windows', '\\\\evil\\share'])('runs powershell.exe from C:\\Windows when SystemRoot is %j', async value => {
+    const { e, calls } = makeEnv('win32')
+    e.env.SystemRoot = value
+    await writeShortcut(e, { desktop: false })
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(c => c.cmd === PS)).toBe(true)
+  })
+
   it('desktop: false makes only the Start Menu .lnk', async () => {
     const { e, calls } = makeEnv('win32')
     const written = await writeShortcut(e, { desktop: false })
@@ -211,7 +230,8 @@ describe('writeShortcut on win32', () => {
     expect(written).not.toContain(desktopLnk())
     const script = lnkScripts(calls)[0].args.at(-1)!
     expect(script).toContain(psQuote(startMenuLnk()))
-    expect(script).not.toContain('Desktop')
+    expect(script).not.toContain(psQuote(desktopLnk()))
+    expect(calls.some(c => c.args.join(' ').includes("GetFolderPath('Desktop')"))).toBe(false)
   })
 
   it('a failing PowerShell fails the write', async () => {
@@ -264,12 +284,23 @@ describe('writeShortcut on linux', () => {
     expect(text).toMatch(/^Type=Application$/m)
     expect(text).toMatch(/^Name=Forge Dashboard$/m)
     expect(text).toMatch(/^Terminal=false$/m)
-    expect(text).toContain(`\nExec=/bin/sh ${desktopEntryQuote(sh)}\n`)
     expect(text).toContain(`\nIcon=${png.replace(/\\/g, '\\\\')}\n`)
     const wrapper = await readFile(sh, 'utf8')
     expect(wrapper).toContain(`'${NODE}'`)
     expect(wrapper).toContain('"$SHELL" -lc')
     expect(wrapper).toContain('xdg-open "$LOG"')
+  })
+
+  it('Exec= quotes the wrapper path per the Desktop Entry spec (a literal check, not desktopEntryQuote again)', async () => {
+    home = join(tmp, 'Jo O`B$x 100%')
+    await mkdir(home, { recursive: true })
+    const { e } = makeEnv('linux')
+    await writeShortcut(e, { desktop: false })
+    const exec = (await readFile(appEntry(), 'utf8')).split('\n').find(l => l.startsWith('Exec='))!
+    // Inside the quotes ` and $ get a backslash; the string value then doubles every backslash; % doubles.
+    const S = process.platform === 'win32' ? '\\\\\\\\' : '/' // a Windows separator, escaped twice: four backslashes
+    expect(exec.startsWith('Exec=/bin/sh "')).toBe(true)
+    expect(exec.endsWith(`${S}Jo O\\\\\`B\\\\$x 100%%${S}.claude${S}forge${S}launcher${S}launch.sh"`)).toBe(true)
   })
 
   it('no desktop folder: no desktop copy and no gio', async () => {
@@ -332,27 +363,40 @@ describe.each(['darwin', 'linux'] as const)('the sh wrapper (%s)', platform => {
     expect(umask).toBeLessThan(sh.indexOf('mkdir -p'))
   })
 
-  it('passes launch.mjs to the login shell in the environment: no "$0", ${…} or $(…) in the inner script (fish rejects them)', async () => {
+  it('asks the login shell only where node is, in words sh, bash, zsh, fish, csh and tcsh all parse', async () => {
     const sh = await wrapper()
-    const line = sh.split('\n').find(l => l.includes('"$SHELL" -lc'))!
-    expect(line).toMatch(/^FORGE_LAUNCH="\$LAUNCH" "\$SHELL" -lc '/)
-    const inner = line.slice(line.indexOf("-lc '") + 5, line.lastIndexOf("'"))
-    expect(inner).toContain('exec node "$FORGE_LAUNCH" --launch')
-    expect(inner).not.toMatch(/\$0|\$\{|\$\(/)
+    const asks = sh.split('\n').filter(l => l.includes('FOUND=$("$SHELL"'))
+    expect(asks).toEqual([
+      `  */csh|*/tcsh) FOUND=$("$SHELL" -c 'which node' </dev/null 2>/dev/null) ;;`,
+      `  *) FOUND=$("$SHELL" -lc 'command -v node' </dev/null 2>/dev/null) ;;`,
+    ])
+    // The login shell never runs launch.mjs: its exit status can not be taken for the launcher's.
+    expect(sh.match(/exec .*--launch/g)).toEqual(['exec "$NODE" "$LAUNCH" --launch', 'exec "$FOUND" "$LAUNCH" --launch'])
   })
 
-  it('a login-shell exit other than the launcher\'s 0 or 1 is logged and the log opened', async () => {
+  it('logs why no node was found, with the shell and its status, and opens the log', async () => {
     const sh = await wrapper()
-    expect(sh).toContain('0|1) exit "$status"')
-    expect(sh).toContain('could not start node through the login shell')
+    expect(sh).toContain('the login shell $SHELL found no node (it exited with status $status)')
+    expect(sh).toContain('FORGE_LAUNCHER_NO_OPEN')
   })
 
   describe.runIf(process.platform !== 'win32')('real sh run', () => {
+    const NO_NODE_SH = /node recorded in launch\.json is missing, and the login shell .* found no node/
     const logFile = () => join(home, '.claude', 'forge', 'dashboard.log')
-    /** Runs the wrapper with $SHELL set to a script with `body`; the recorded node is missing. */
-    async function runWith(body: string, extraPath?: string) {
+    const ran = () => join(tmp, 'ran')
+    /** A fake node that records its arguments and PATH, then exits with `code`. */
+    async function fakeNode(code = 0) {
+      const bin = join(tmp, 'node bin')
+      await mkdir(bin, { recursive: true })
+      const q = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`
+      await writeFile(join(bin, 'node'), `#!/bin/sh\nprintf '%s ' "$@" > ${q(ran())}\nprintf '%s' "$PATH" > ${q(ran() + '.path')}\nexit ${code}\n`)
+      await chmod(join(bin, 'node'), 0o755)
+      return bin
+    }
+    /** Runs the wrapper with $SHELL set to a script named `name` with `body`; the recorded node is missing. */
+    async function runWith(body: string, { extraPath, name = 'fake shell' }: { extraPath?: string; name?: string } = {}) {
       const sh = await wrapper()
-      const fakeShell = join(tmp, 'fake shell')
+      const fakeShell = join(tmp, name)
       await writeFile(fakeShell, `#!/bin/sh\n${body}\n`)
       await chmod(fakeShell, 0o755)
       await writeFile(join(tmp, 'w.sh'), sh)
@@ -361,45 +405,87 @@ describe.each(['darwin', 'linux'] as const)('the sh wrapper (%s)', platform => {
         encoding: 'utf8',
       })
     }
+    /** A POSIX fake login shell: runs the -lc or -c script it is given. */
+    const posixShell = 'shift; exec /bin/sh -c "$1"'
 
-    it('a shell that rejects the script (exit 2) is logged, not silent', async () => {
+    it('a shell that fails (exit 2) is logged with its status, not silent', async () => {
       const r = await runWith('exit 2')
       expect(r.status).toBe(1)
-      expect(await readFile(logFile(), 'utf8')).toMatch(/could not start node through the login shell .*fake shell.* 2/)
+      expect(await readFile(logFile(), 'utf8')).toMatch(/login shell .*fake shell found no node \(it exited with status 2\)/)
       expect((await stat(logFile())).mode & 0o777).toBe(0o600)
     })
 
-    it('no node (127) logs the no-node reason', async () => {
-      const r = await runWith('exit 127')
-      expect(r.status).toBe(1)
-      expect(await readFile(logFile(), 'utf8')).toContain('no node was found on PATH')
-    })
-
-    it('the launcher\'s own exit 1 is passed on without a second log line', async () => {
+    it('a shell that exits 1, as csh does on a script it can not parse, is logged, not silent', async () => {
       const r = await runWith('exit 1')
       expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toMatch(NO_NODE_SH)
+    })
+
+    it('a shell with no node on its PATH logs the no-node reason', async () => {
+      const r = await runWith(posixShell)
+      expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toMatch(NO_NODE_SH)
+    })
+
+    it('an answer that is not an absolute path to a program is not run', async () => {
+      const r = await runWith("echo 'node: aliased to nvm exec node'")
+      expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toMatch(NO_NODE_SH)
+    })
+
+    it('a POSIX login shell finds node; the wrapper runs it on launch.mjs with its folder first on PATH', async () => {
+      const bin = await fakeNode()
+      const r = await runWith(posixShell, { extraPath: bin })
+      expect(r.status, r.stderr).toBe(0)
+      expect(await readFile(ran(), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+      expect((await readFile(ran() + '.path', 'utf8')).split(':')[0]).toBe(bin)
       expect(existsSync(logFile())).toBe(false)
     })
 
-    it('a POSIX login shell finds node on its PATH and runs it on launch.mjs', async () => {
-      const bin = join(tmp, 'bin')
-      await mkdir(bin)
-      await writeFile(join(bin, 'node'), `#!/bin/sh\nprintf '%s ' "$@" > '${join(tmp, 'ran').replace(/'/g, `'\\''`)}'\nexit 0\n`)
-      await chmod(join(bin, 'node'), 0o755)
-      const r = await runWith('shift; exec /bin/sh -c "$1"', bin)
+    it('a greeting printed by the login shell before the path is skipped', async () => {
+      const bin = await fakeNode()
+      const r = await runWith(`echo 'Welcome back'; ${posixShell}`, { extraPath: bin })
       expect(r.status, r.stderr).toBe(0)
-      expect(await readFile(join(tmp, 'ran'), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+      expect(existsSync(ran())).toBe(true)
     })
 
-    it.runIf(spawnSync('fish', ['--version']).status === 0)('fish as the login shell finds node and runs it', async () => {
-      const bin = join(tmp, 'bin')
-      await mkdir(bin)
-      await writeFile(join(bin, 'node'), `#!/bin/sh\nprintf '%s ' "$@" > '${join(tmp, 'ran').replace(/'/g, `'\\''`)}'\nexit 0\n`)
-      await chmod(join(bin, 'node'), 0o755)
-      const fish = spawnSync('sh', ['-c', 'command -v fish'], { encoding: 'utf8' }).stdout.trim()
-      const r = await runWith(`exec '${fish}' "$@"`, bin)
+    it('the launcher\'s own exit 1 is passed on without a second log line', async () => {
+      const bin = await fakeNode(1)
+      const r = await runWith(posixShell, { extraPath: bin })
+      expect(r.status).toBe(1)
+      expect(existsSync(ran())).toBe(true)
+      expect(existsSync(logFile())).toBe(false)
+    })
+
+    it('a shell named csh or tcsh is asked "which node" with -c, not -lc', async () => {
+      for (const name of ['csh', 'tcsh']) {
+        const args = join(tmp, `${name}.args`)
+        const r = await runWith(`printf '%s|' "$@" > '${args.replace(/'/g, `'\\''`)}'; exit 1`, { name })
+        expect(r.status).toBe(1)
+        expect(await readFile(args, 'utf8')).toBe('-c|which node|')
+      }
+    })
+
+    const tcsh = spawnSync('sh', ['-c', 'command -v tcsh'], { encoding: 'utf8' }).stdout.trim()
+    it.runIf(tcsh !== '')('a real tcsh login shell finds node and the wrapper runs it', async () => {
+      const bin = await fakeNode()
+      const r = await runWith(`exec '${tcsh}' "$@"`, { extraPath: bin, name: 'tcsh' })
       expect(r.status, r.stderr).toBe(0)
-      expect(await readFile(join(tmp, 'ran'), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+      expect(await readFile(ran(), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
+    })
+
+    it.runIf(tcsh !== '')('a real tcsh with no node logs the no-node reason', async () => {
+      const r = await runWith(`exec '${tcsh}' "$@"`, { name: 'tcsh' })
+      expect(r.status).toBe(1)
+      expect(await readFile(logFile(), 'utf8')).toMatch(NO_NODE_SH)
+    })
+
+    it.runIf(spawnSync('fish', ['--version']).status === 0)('fish as the login shell finds node and the wrapper runs it', async () => {
+      const bin = await fakeNode()
+      const fish = spawnSync('sh', ['-c', 'command -v fish'], { encoding: 'utf8' }).stdout.trim()
+      const r = await runWith(`exec '${fish}' "$@"`, { extraPath: bin })
+      expect(r.status, r.stderr).toBe(0)
+      expect(await readFile(ran(), 'utf8')).toBe(`${join(launcherDir(), 'launch.mjs')} --launch `)
     })
   })
 })

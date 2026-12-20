@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net'
 import {
   acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, runningPath, writeRunning,
 } from '../src/dashboard/running.js'
+import { healthProof } from '../src/dashboard/running.js'
+import { isHealthy as launcherIsHealthy, healthProof as launcherHealthProof } from '../src/dashboard/launcher.mjs'
 import { startDashboard } from '../src/dashboard/server.js'
 
 let tmp: string, home: string
@@ -156,6 +158,45 @@ describe('isHealthy', () => {
     await new Promise<void>(r => plain!.listen(0, '127.0.0.1', r))
     const port = (plain.address() as AddressInfo).port
     expect(await isHealthy(`http://127.0.0.1:${port}/?t=abc`)).toBe(false)
+  })
+
+  it('is false, within its timeout, for a server that accepts the connection but never answers', async () => {
+    plain = createServer(() => { /* never answers */ })
+    await new Promise<void>(r => plain!.listen(0, '127.0.0.1', r))
+    const port = (plain.address() as AddressInfo).port
+    const started = Date.now()
+    expect(await isHealthy(`http://127.0.0.1:${port}/?t=abc`)).toBe(false)
+    const took = Date.now() - started
+    expect(took).toBeGreaterThanOrEqual(900) // the default 1 s timeout, not an early give-up
+    expect(took).toBeLessThan(3000)
+    plain.closeAllConnections()
+  })
+
+  // Another local app on the old port may well answer {"ok":true} on /api/health.
+  // Only the dashboard that made the token can answer with its proof.
+  it.each([
+    ['running.ts', isHealthy],
+    ['launcher.mjs', launcherIsHealthy],
+  ] as const)('%s: is false for a server that answers {"ok":true} without the token\'s proof', async (_name, check) => {
+    plain = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') })
+    await new Promise<void>(r => plain!.listen(0, '127.0.0.1', r))
+    const port = (plain.address() as AddressInfo).port
+    expect(await check(`http://127.0.0.1:${port}/?t=abc`)).toBe(false)
+  })
+
+  it.each([
+    ['running.ts', isHealthy],
+    ['launcher.mjs', launcherIsHealthy],
+  ] as const)('%s: is true for a real dashboard', async (_name, check) => {
+    const d = await startReal()
+    expect(await check(d.url)).toBe(true)
+  })
+
+  it('the proof is the same in running.ts and launcher.mjs, and differs per token', () => {
+    expect(launcherHealthProof('abc')).toBe(healthProof('abc'))
+    expect(healthProof('abc')).toMatch(/^[0-9a-f]{64}$/)
+    expect(healthProof('abd')).not.toBe(healthProof('abc'))
+    expect(healthProof('abc')).not.toContain('abc')
   })
 
   it('is false for a closed port', async () => {

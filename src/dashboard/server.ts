@@ -19,6 +19,7 @@ import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
+import { healthProof } from './running.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
 
 export interface DashboardDeps {
@@ -213,7 +214,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/health') {
       route('GET')
-      return json(res, 200, { ok: true })
+      return json(res, 200, { ok: true, proof: healthProof(token) })
     }
 
     if (path === '/api/stop') {

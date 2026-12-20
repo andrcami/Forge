@@ -15,6 +15,8 @@ export interface LaunchDeps {
 
 export function findRoot(home: string, fallbackRoot: string | undefined): Promise<string | null>
 export function npmCommand(nodePath: string, exists: (p: string) => boolean, platform?: string, env?: Record<string, string | undefined>): { cmd: string; args: string[] }
+export function systemRoot(env?: Record<string, string | undefined>): string
+export function healthProof(token: string): string
 export function windowsTool(rel: string, env?: Record<string, string | undefined>): string
 export function isHealthy(url: string, timeoutMs?: number): Promise<boolean>
 export function launch(deps: LaunchDeps): Promise<'running' | 'failed'>

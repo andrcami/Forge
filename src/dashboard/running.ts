@@ -4,6 +4,7 @@
  * (`~/.claude/forge/dashboard.json`), a start lock, and a health probe.
  * Everything lives under the `home` passed in.
  */
+import { createHash } from 'node:crypto'
 import { request } from 'node:http'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -50,25 +51,41 @@ export async function removeRunningIfOwn(home: string, pid: number): Promise<voi
 }
 
 /**
+ * What /api/health answers besides `ok`: a hash of the session token. Another
+ * program that took over the port may answer `{ ok: true }` too, but it can not
+ * give this proof by chance, so its URL is never reused. launcher.mjs keeps a
+ * copy of this rule; tests/dashboard-running.test.ts checks the two agree.
+ */
+export function healthProof(token: string): string {
+  return createHash('sha256').update(`forge-dashboard-health:${token}`).digest('hex')
+}
+
+/**
  * True when `url` (as printed by the dashboard: `?t=<token>`) answers
- * GET /api/health with 200 and `{ ok: true }`. Any other answer, a stale port
- * included, is false.
+ * GET /api/health with 200 and `{ ok: true, proof }`, where proof is
+ * healthProof(token). Any other answer is false, including `{ ok: true }` from
+ * another program now on the port. A dashboard started by Forge 0.19.0 gives no
+ * proof, so after an update it is not reused: a new one starts.
  */
 export function isHealthy(url: string, timeoutMs = 1000): Promise<boolean> {
   return new Promise(resolve => {
     let target: URL
     try { target = new URL(url) } catch { return resolve(false) }
+    const token = target.searchParams.get('t') ?? ''
     const req = request({
       host: '127.0.0.1',
       port: target.port,
       path: '/api/health',
       method: 'GET',
-      headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': target.searchParams.get('t') ?? '' },
+      headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': token },
       timeout: timeoutMs,
     }, res => {
       let text = ''
       res.setEncoding('utf8').on('data', d => { text += d }).on('end', () => {
-        try { resolve(res.statusCode === 200 && JSON.parse(text)?.ok === true) } catch { resolve(false) }
+        try {
+          const body = JSON.parse(text)
+          resolve(res.statusCode === 200 && body?.ok === true && body?.proof === healthProof(token))
+        } catch { resolve(false) }
       }).on('error', () => resolve(false))
     })
     req.on('timeout', () => req.destroy())
