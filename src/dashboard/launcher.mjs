@@ -14,6 +14,7 @@
  * health and lock rules mirror `src/dashboard/running.ts`.
  */
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, existsSync, fchmodSync, openSync, statSync, writeSync } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
@@ -117,8 +118,20 @@ async function readRunning(home) {
 }
 
 /**
+ * The proof /api/health gives: a hash of the session token. Same rule as
+ * healthProof in running.ts (this file may import nothing from Forge); a test
+ * checks the two agree.
+ * @param {string} token
+ */
+export function healthProof(token) {
+  return createHash('sha256').update(`forge-dashboard-health:${token}`).digest('hex')
+}
+
+/**
  * Same rule as running.ts: GET /api/health with the token from `?t=` answers
- * 200 and `{ ok: true }` within the timeout.
+ * 200 and `{ ok: true, proof }` within the timeout, where proof is
+ * healthProof(token). Another program on the port can answer `{ ok: true }`;
+ * it can not give the proof.
  * @param {string} url
  * @returns {Promise<boolean>}
  */
@@ -126,17 +139,21 @@ export function isHealthy(url, timeoutMs = 1000) {
   return new Promise(resolve => {
     let target
     try { target = new URL(url) } catch { return resolve(false) }
+    const token = target.searchParams.get('t') ?? ''
     const req = request({
       host: '127.0.0.1',
       port: target.port,
       path: '/api/health',
       method: 'GET',
-      headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': target.searchParams.get('t') ?? '' },
+      headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': token },
       timeout: timeoutMs,
     }, res => {
       let text = ''
       res.setEncoding('utf8').on('data', d => { text += d }).on('end', () => {
-        try { resolve(res.statusCode === 200 && JSON.parse(text)?.ok === true) } catch { resolve(false) }
+        try {
+          const body = JSON.parse(text)
+          resolve(res.statusCode === 200 && body?.ok === true && body?.proof === healthProof(token))
+        } catch { resolve(false) }
       }).on('error', () => resolve(false))
     })
     req.on('timeout', () => req.destroy())
