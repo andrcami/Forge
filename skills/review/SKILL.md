@@ -60,15 +60,28 @@ or intent that the branch breaks. When the conflict is with a document, not
 the code, raise an escalation in the format every phase reads (see
 `skills/architect/SKILL.md`, *Escalation*), with `"from": "review"` and
 `owner` set to the phase that owns the document. Its owner closes it with
-`forge approve <owner>`. Then record the stop:
+`forge approve <owner>`.
+
+Then record the stop with its evidence:
+
+- Write a findings file with one `BLOCK` per conflict. `where` is a
+  `file:line` in the diff that builds the non-goal or breaks the decision.
+  `rule` is the non-goal as `scope.md` names it, or the decision id
+  (`architecture D2`).
+- Write a short report that names the non-goal or decision and the intent
+  source.
+- Run, with no `--panel` (no reviewer ran):
 
 ```
-forge review mark --verdict misaligned --intent misaligned --source "<intent source>" --base <base sha>
+forge review mark --verdict misaligned --intent misaligned --source "<intent source>" \
+  --base <base sha> --findings <findings.json> --report <report.md>
 ```
 
 ## Stage 2 — The panel
 
-Choose the reviewers with `references/review/panel.md`. Then:
+Choose the reviewers with `references/review/panel.md`. A change to docs only
+or to lockfiles only needs no reviewer: say so, skip this stage, and go to
+stage 3. Else:
 
 - Start each reviewer as a subagent with the brief in
   `references/review/reviewer.md`. Start all of them in one message, so they
@@ -156,8 +169,9 @@ stage 1 against the plan file instead of a diff. Report:
 - each step that touches a non-goal or contradicts a binding decision;
 - each flow the plan covers that has no test in the plan.
 
-A step that touches a non-goal makes the plan `misaligned`: stop, as in
-stage 1. **Write no marker.** A plan has no `HEAD` to hold.
+A step that touches a non-goal or contradicts a binding decision makes the
+plan `misaligned`. Then stop and raise the escalation, as in stage 1.
+**Write no marker.** A plan has no `HEAD` to hold.
 
 ## What harvest takes from this
 
@@ -170,8 +184,11 @@ that lesson.
 
 So record each outcome. When the user confirms or rejects a finding in the
 session, set its `outcome` to `confirmed` or `rejected` in the findings file.
-Then run `forge review mark` again at the same `HEAD` with the updated file. It
-overwrites the marker for that sha.
+Then run `forge review mark` again at the same `HEAD`, with **all** the same
+flags as before (`--verdict`, `--intent`, `--source`, `--base`, `--panel`,
+each `--test`, `--report`) and the updated `--findings` file. It overwrites the
+marker for that sha, so a flag you omit resets to empty. Record outcomes
+before harvest: a new mark resets the marker's `harvested` state.
 
 ## Rules
 
