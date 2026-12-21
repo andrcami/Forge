@@ -289,5 +289,17 @@ Every task in the plan names the generated skills it needs, by the concern it
 touches: `database` for a migration, `frontend` and `design-system` for a page,
 `security` for a trust boundary, and `qa` always. Whoever runs the task, this
 session or a subagent, loads those skills before writing code, so their rules
-and lessons apply. That is the terminal
-step — do not start implementing.
+and lessons apply.
+
+### Review the plan
+
+After the plan is written, by `superpowers:writing-plans` or the built-in path,
+run `/forge:review --plan` on it.
+
+- Show its result before the terminal step. `--plan` writes no marker, so the
+  result text is all there is to show.
+- A plan with a non-goal or a contradicted decision (verdict `misaligned`) goes
+  back to the planner, not forward.
+- With parallel execution, run it on the whole plan before the first wave.
+
+Showing the result is the terminal step — do not start implementing.

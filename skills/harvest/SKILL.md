@@ -69,6 +69,23 @@ When done, run `forge scores done <stage>` for each stage handled, so
 the same points are not proposed again — including points the person
 declined.
 
+## 6. Fold in the review findings
+
+Run `forge review findings --unharvested`. Add `--json` to get each marker's
+full `sha`. For each finding:
+
+- A finding that cited a lesson id is a sighting. Write it with
+  `forge lessons write` under that id, so it counts as evidence.
+- A confirmed `BLOCK` or `WARN` that cited no lesson is a candidate. Put it
+  through the same questions 1 to 3.
+- A rejected finding that came from a lesson is evidence against that lesson.
+  Propose `forge lessons retire <id> --reason ...`. Never run it unasked.
+- An open `WARN` goes to `docs/context/status.md`, with origin `review <sha7>`.
+
+When done, run `forge review done <full sha>` for each marker handled, so the
+same findings are not proposed again — including the ones the person declined.
+Use the full `sha` from `forge review findings --json`, not the short one.
+
 ## How to write it
 
 Everything this pass writes or proposes follows Simplified Technical English:
