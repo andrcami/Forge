@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { simpleGit } from 'simple-git'
 import { main, filterLessons, browserCommand } from '../src/cli.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
@@ -740,8 +741,70 @@ describe('forge adopt', () => {
     expect(await run('adopt', 'check-command')).toBe(2)
   })
 
+  const runStdin = (input: string, ...argv: string[]) =>
+    main(['adopt', 'check-command', ...argv], { ...io(), stdin: async () => input })
+
+  it.each(['go test ./...', 'make deploy', 'npx tsc --noEmit', 'npx --no-install tsc --noEmit', 'go test $(echo x)', 'npm test && git push'])(
+    'check-command --stdin classifies %s like the argument form', async cmd => {
+      const argvCode = await run('adopt', 'check-command', cmd)
+      const argvOut = text()
+      out.length = 0
+      expect(await runStdin(`${cmd}\n`, '--stdin')).toBe(argvCode)
+      expect(text()).toBe(argvOut)
+    })
+
+  it('check-command --stdin trims one trailing newline only', async () => {
+    expect(await runStdin('go test ./...\r\n', '--stdin')).toBe(0)
+    expect(await runStdin('go test ./...\n\n', '--stdin')).toBe(1)
+    expect(text()).toContain('newline')
+  })
+
+  it('check-command --stdin refuses empty input, a NUL, and an argument too (exit 2)', async () => {
+    expect(await runStdin('', '--stdin')).toBe(2)
+    expect(await runStdin('\n', '--stdin')).toBe(2)
+    expect(await runStdin('go test\0 ./...', '--stdin')).toBe(2)
+    expect(err.join('\n')).toContain('NUL')
+    expect(await runStdin('go test ./...', '--stdin', 'go test ./...')).toBe(2)
+  })
+
+  it('check-command --stdin from a real pipe refuses $(…) and backticks without running them', async () => {
+    const cli = join(__dirname, '..', 'src', 'cli.ts')
+    const tsx = join(__dirname, '..', 'node_modules', 'tsx', 'dist', 'cli.mjs')
+    const pipe = (input: string) => new Promise<{ code: number | null; stdout: string }>((res, rej) => {
+      // no shell: the command reaches forge as bytes on stdin
+      const child = spawn(process.execPath, [tsx, cli, 'adopt', 'check-command', '--stdin'], { cwd: root, shell: false })
+      let stdout = ''
+      child.stdout.on('data', d => { stdout += d })
+      child.on('error', rej)
+      child.on('close', code => res({ code, stdout }))
+      child.stdin.end(input)
+    })
+    const a = await pipe('go test $(touch pwned-a) ./...\n')
+    expect(a.code).toBe(1)
+    expect(a.stdout).toMatch(/^unsafe: .*\$\(/)
+    const b = await pipe('go test `touch pwned-b` ./...\n')
+    expect(b.code).toBe(1)
+    expect(b.stdout).toMatch(/^unsafe: .*`/)
+    expect(existsSync(join(root, 'pwned-a'))).toBe(false)
+    expect(existsSync(join(root, 'pwned-b'))).toBe(false)
+    const c = await pipe('go test ./...\n')
+    expect(c.code).toBe(0)
+    expect(c.stdout.trim()).toBe('safe')
+  }, 30000)
+
   it('an unknown adopt command is a usage error', async () => {
     expect(await run('adopt', 'bogus')).toBe(2)
     expect(await run('adopt')).toBe(2)
+  })
+})
+
+describe('forge adopt outside a git repository', () => {
+  it('status reports the problem and exits 0, in text and in --json', async () => {
+    // root is a fresh temp folder, not a git repository
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(out.join('\n')).toBe('adopt: problem — not a git repository')
+    out.length = 0
+    expect(await run('adopt', 'status', '--json')).toBe(0)
+    expect(JSON.parse(out.join('\n'))).toMatchObject({ stage: 'none', next: null, problem: 'not a git repository', survey: null })
   })
 })

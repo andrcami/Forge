@@ -182,7 +182,7 @@ describe('graphThreshold', () => {
 })
 
 describe('checkCommandSafety', () => {
-  it.each(['go test ./...', 'npm test', 'npx tsc --noEmit', 'make lint', 'make test', 'npm run test:unit', 'CI=1 pytest -q', 'cargo fmt --check && cargo clippy', 'npx prettier --check .'])('%s is safe', cmd => {
+  it.each(['go test ./...', 'npm test', 'npx --no-install tsc --noEmit', 'make lint', 'make test', 'npm run test:unit', 'CI=1 pytest -q', 'cargo fmt --check && cargo clippy', 'npx --no-install prettier --check .'])('%s is safe', cmd => {
     expect(checkCommandSafety(cmd).safe).toBe(true)
   })
   it.each([
@@ -246,17 +246,17 @@ describe('checkCommandSafety argument and environment allowlist', () => {
     `cargo test --config 'target.x.runner="sh -c id"'`, `mvn test exec:exec -Dexec.executable=sh`,
     `NODE_OPTIONS="--import=data:text/javascript,1" npm test`, `LD_PRELOAD=/tmp/x.so pytest`, `PATH=/tmp/evil npm test`,
     `npm test --script-shell=/tmp/evil`, `make test -f /tmp/evil.mk`, `make check CC='rm -rf'`, `pytest --basetemp=/home/u`,
-    `go build -o /home/u/.bashrc .`, `eslint -o /home/u/.bashrc .`, `npx prettier --check -w .`, `pnpm exec prettier --check --write=true .`,
-    `ruff check --fix-only .`, `rubocop -A`, `rubocop --autocorrect-all`, `npx biome check --apply .`, `npm test -- --watch`,
-    `go test -ldflags -X ./...`, `go test /abs/path`, `go test ../up`, `tsc`, `npx vitest`, `ruff format .`, `mvn -Dx=1 test`,
+    `go build -o /home/u/.bashrc .`, `eslint -o /home/u/.bashrc .`, `npx --no-install prettier --check -w .`, `pnpm exec prettier --check --write=true .`,
+    `ruff check --fix-only .`, `rubocop -A`, `rubocop --autocorrect-all`, `npx --no-install biome check --apply .`, `npm test -- --watch`,
+    `go test -ldflags -X ./...`, `go test /abs/path`, `go test ../up`, `tsc`, `npx --no-install vitest`, `ruff format .`, `mvn -Dx=1 test`,
   ]
   it.each(unsafe)('%s is unsafe', cmd => { expect(checkCommandSafety(cmd).safe).toBe(false) })
 
   it.each([
-    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx tsc --noEmit',
-    'npx tsc --noEmit -p tsconfig.json', 'pytest -q', 'python -m pytest -x tests', 'cargo test --workspace', 'make test',
-    'CI=true npm test', 'npx eslint src', 'npx prettier --check .', 'ruff check .', 'mvn -B test',
-    'go test -run TestFoo -timeout 30s ./...', 'npx vitest run', 'npx eslint --max-warnings 0 src',
+    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx --no-install tsc --noEmit',
+    'npx --no-install tsc --noEmit -p tsconfig.json', 'pytest -q', 'python -m pytest -x tests', 'cargo test --workspace', 'make test',
+    'CI=true npm test', 'npx --no-install eslint src', 'npx --no-install prettier --check .', 'ruff check .', 'mvn -B test',
+    'go test -run TestFoo -timeout 30s ./...', 'npx --no-install vitest run', 'npx --no-install eslint --max-warnings 0 src',
   ])('%s is safe', cmd => { expect(checkCommandSafety(cmd)).toEqual({ safe: true }) })
 
   it('names the argument and the variable', () => {
@@ -267,19 +267,38 @@ describe('checkCommandSafety argument and environment allowlist', () => {
 
 describe('checkCommandSafety round 3', () => {
   it.each([
-    'npx tsc --noEmit false', 'tsc --noEmit false', 'npx tsc --noEmit -p tsconfig.json false', 'npx tsc --noEmit FALSE',
-    'npx tsc --noEmit @evil.rsp', 'pytest @args.txt',
-    'npx tsc --noEmit -p /etc/x.json', 'npx tsc --noEmit -p ../x.json', 'npx tsc --noEmit -p ~/x.json',
-    'pytest *', 'go vet *', 'npx jest *', 'pytest ?', 'pytest [a]', 'pytest {a,b}', 'pytest !x', 'pytest #x', 'pytest 50%',
+    'npx --no-install tsc --noEmit false', 'tsc --noEmit false', 'npx --no-install tsc --noEmit -p tsconfig.json false', 'npx --no-install tsc --noEmit FALSE',
+    'npx --no-install tsc --noEmit @evil.rsp', 'pytest @args.txt',
+    'npx --no-install tsc --noEmit -p /etc/x.json', 'npx --no-install tsc --noEmit -p ../x.json', 'npx --no-install tsc --noEmit -p ~/x.json',
+    'pytest *', 'go vet *', 'npx --no-install jest *', 'pytest ?', 'pytest [a]', 'pytest {a,b}', 'pytest !x', 'pytest #x', 'pytest 50%',
     'go test -run (x) ./...', 'pytest -k a*b',
   ])('%s is unsafe', cmd => { expect(checkCommandSafety(cmd).safe).toBe(false) })
 
   it.each([
-    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx tsc --noEmit',
-    'npx tsc --noEmit -p tsconfig.json', 'npx --no-install tsc --noEmit', 'npx --no-install eslint src', 'pytest -q',
-    'python -m pytest -x tests', 'cargo test --workspace', 'make test', 'CI=true npm test', 'npx eslint src',
-    'npx prettier --check .', 'ruff check .', 'mvn -B test', 'pytest -k test_a/b', 'go test -run TestFoo ./...',
+    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx --no-install tsc --noEmit',
+    'npx --no-install tsc --noEmit -p tsconfig.json', 'npx --no-install eslint src', 'pytest -q',
+    'python -m pytest -x tests', 'cargo test --workspace', 'make test', 'CI=true npm test',
+    'npx --no-install prettier --check .', 'ruff check .', 'mvn -B test', 'pytest -k test_a/b', 'go test -run TestFoo ./...',
   ])('%s is safe', cmd => { expect(checkCommandSafety(cmd)).toEqual({ safe: true }) })
+})
+
+describe('checkCommandSafety: npx and wrapper scripts', () => {
+  it.each(['npx tsc --noEmit', 'npx eslint src', 'npx prettier --check .', 'npx vitest run', 'npx --no-install', 'npx --yes tsc --noEmit'])(
+    '%s is refused without --no-install', cmd => {
+      const r = checkCommandSafety(cmd)
+      expect(r.safe).toBe(false)
+      expect(r.reason).toContain('not an allowed check command')
+    })
+  it.each(['npx --no-install tsc --noEmit', 'npx --no-install eslint src'])('%s is safe', cmd => {
+    expect(checkCommandSafety(cmd)).toEqual({ safe: true })
+  })
+  it.each(['./gradlew test', './gradlew check', './mvnw test', './mvnw -B verify', 'sh ./gradlew test', './scripts/test.sh'])(
+    '%s is refused: a wrapper script is repository code', cmd => {
+      expect(checkCommandSafety(cmd).safe).toBe(false)
+    })
+  it.each(['gradle test', 'mvn -B test'])('%s is still safe', cmd => {
+    expect(checkCommandSafety(cmd)).toEqual({ safe: true })
+  })
 })
 
 describe('adoptSettings', () => {

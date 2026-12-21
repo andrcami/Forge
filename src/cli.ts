@@ -44,7 +44,7 @@
  *   forge adopt plan <items.json> [--replace]   (items.json: [{ "id": "...", "title": "..." }])
  *   forge adopt done <id> | forge adopt skip <id>
  *   forge adopt count [--json]             (source files, and whether a code graph is worth building)
- *   forge adopt check-command "<cmd>"      (exit 0 safe, 1 unsafe)
+ *   forge adopt check-command --stdin      (the command on stdin; exit 0 safe, 1 unsafe, 2 usage)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -111,6 +111,8 @@ export interface CliIO {
   untilStopped?: () => Promise<void>
   /** for `forge dashboard shortcut`: replaces the platform, Forge root, node path, env or command runner (tests inject `platform` and `run`) */
   shortcutEnv?: Partial<ShortcutEnv>
+  /** for `forge adopt check-command --stdin`: reads all of stdin; defaults to the process's stdin */
+  stdin?: () => Promise<string>
   /** for `forge approve`: the timestamp to stamp; defaults to now */
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
@@ -207,7 +209,7 @@ const USAGE = `usage:
   forge adopt done <id>
   forge adopt skip <id>
   forge adopt count [--json]
-  forge adopt check-command "<cmd>"
+  forge adopt check-command --stdin
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -395,6 +397,13 @@ const adoptCounts = (items: AdoptItem[]) => ({
   pending: items.filter(i => i.status === 'pending').length, total: items.length,
 })
 
+/** All of the process's stdin, as UTF-8. */
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const c of process.stdin) chunks.push(typeof c === 'string' ? Buffer.from(c) : c)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /** forge adopt status|plan|done|skip|count|check-command: what /forge:adopt leaves behind. Needs no library and no state.json. */
 async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
   const args = parseArgs(rest)
@@ -403,6 +412,13 @@ async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
   const cwd = io.cwd
 
   if (sub === 'status') {
+    // outside a git repository there is no adopt directory: report it, still exit 0
+    try { await adoptDir(cwd) } catch {
+      const problem = 'not a git repository'
+      io.out(json ? JSON.stringify({ stage: 'none', next: null, problem, survey: null, items: [], counts: adoptCounts([]) }, null, 2)
+        : `adopt: problem — ${problem}`)
+      return 0
+    }
     const st = await adoptStage(cwd)
     const items = (st.problem ? null : await readProgress(cwd)) ?? []
     const counts = adoptCounts(items)
@@ -460,8 +476,19 @@ async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
   }
 
   if (sub === 'check-command') {
-    if (arg === undefined) throw new UsageError('adopt check-command needs the command as one quoted argument')
-    const r = checkCommandSafety(arg)
+    // --stdin: the command arrives as data, so the shell never expands $(…) or backticks in it
+    let cmd: string
+    if (args.bools.has('--stdin')) {
+      if (arg !== undefined) throw new UsageError('adopt check-command --stdin takes the command on stdin, not as an argument')
+      const raw = await (io.stdin ?? readStdin)()
+      cmd = raw.endsWith('\r\n') ? raw.slice(0, -2) : raw.endsWith('\n') ? raw.slice(0, -1) : raw
+      if (cmd.includes('\0')) throw new UsageError('adopt check-command --stdin: the command holds a NUL byte')
+      if (cmd.trim() === '') throw new UsageError('adopt check-command --stdin: no command on stdin')
+    } else {
+      if (arg === undefined) throw new UsageError('adopt check-command needs the command: forge adopt check-command --stdin')
+      cmd = arg
+    }
+    const r = checkCommandSafety(cmd)
     io.out(r.safe ? 'safe' : `unsafe: ${r.reason}`)
     return r.safe ? 0 : 1
   }

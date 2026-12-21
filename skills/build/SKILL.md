@@ -252,7 +252,7 @@ rule. Each rule below names the adopt item id it produces.
 - Record a missing layer (no e2e, no integration) as a follow-up, not a scaffold. Item `status`.
 - Keep the root `CLAUDE.md`. Add Forge's sections: session start, skills index, authority order, session end. Item `claude-md`.
 - Ask before you add a line that contradicts an existing rule.
-- Add Forge's own hooks only, with the review gate in `warn`. Keep existing hooks. Item `claude-md`.
+- Write no hook configuration: no hooks in `.claude/settings.json`, no `.forge.json`. The plugin's hooks already apply, and the review hold defaults to `warn`. Keep existing hooks.
 - For a repo over the graph threshold, propose one folder-level `CLAUDE.md` per top-level package that has its own stack or boundary. Approve each one alone. Item `claude-md-<package>`.
 - Seed `docs/context/` from the as-built architecture. Item `context`.
 - Commit `docs/forge/` and `DESIGN.md` with item `docs`.

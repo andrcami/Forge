@@ -72,19 +72,48 @@ these places, and prefer the command that CI runs:
 
 Before each command runs:
 
-1. When it is an `npm run`, `make`, or `just` target, read the target's body.
-   Pass each command line in the body to `forge adopt check-command`. A target
-   that calls an unsafe command is unsafe.
-2. Pass the command itself to `forge adopt check-command "<cmd>"`.
-3. Exit 0: run it once. Exit 1: do not run it. Record
-   `not run (refused: <reason>)`, with the reason the CLI printed. It becomes
-   a follow-up. Continue the survey.
+1. Pass the command itself to the check (below).
+2. When it is a target (`npm test`, `npm run <name>`, `pnpm`/`yarn` scripts,
+   `make <target>`, `just <recipe>`), find **every command it will actually
+   run**, and pass each one to the check too, recursively:
+   - each command line of the target's body;
+   - Make and just prerequisites: `test: migrate` runs `migrate` first, so
+     check `migrate` and its body as well;
+   - npm, pnpm, and yarn lifecycle scripts: `npm test` and `npm run <name>`
+     also run `pre<name>` and `post<name>` when `package.json` defines them;
+   - each target or script named inside a body (`npm run build`, `make x`,
+     `just y`): check that one the same way.
+
+   A target that runs an unsafe command is unsafe. When a command cannot be
+   resolved from what you read (a Make `include`, a variable that expands to
+   a command, a generated target, a script file such as `./scripts/test.sh`),
+   refuse the target: record `not run (refused: <reason>)`.
+3. Exit 0 for every command: run the target once. Exit 1 for any: do not run
+   it. Record `not run (refused: <reason>)`, with the reason the CLI printed.
+   It becomes a follow-up. Continue the survey.
+
+Pass each command to the check only through a quoted heredoc, exactly:
+
+```
+forge adopt check-command --stdin <<'FORGE_CMD'
+<command text, verbatim>
+FORGE_CMD
+```
+
+Never place the command in double quotes or in an unquoted heredoc: the shell
+would expand `$(…)` and backticks in it, and run them, before the check sees
+it. When the command text itself contains a line `FORGE_CMD`, treat it as
+unsafe and do not run it.
 
 The check is default-deny. Only known read-only check commands with
 allowlisted arguments pass. A target passes only for a check name (`test`,
 `lint`, `typecheck`, `check`, `build`, `vet`, `fmt-check`, and similar) and
-with no extra arguments. Run an `npx` tool as `npx --no-install <tool>`, so it
-cannot download code.
+with no extra arguments. An `npx` tool passes only as
+`npx --no-install <tool>`, so it cannot download code. A repository's wrapper
+script (`./gradlew`, `./mvnw`) never passes: it is the repository's own code.
+
+Running tests or builds runs the repository's own code (test files, build
+scripts). The check limits which commands run, not what the code they run does.
 
 Record each result as one of:
 

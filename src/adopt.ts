@@ -274,10 +274,8 @@ function allowed(words: string[]): { arg?: string; missing?: string } | 'program
     case 'yarn':
       if (a === 'test' || CHECK.test(a ?? '')) return none(words.slice(2))
       return a ? tool(rest) : 'program'
-    case 'npx': {
-      const t = a === '--no-install' ? rest.slice(1) : rest
-      return t.length ? tool(t) : 'program'
-    }
+    // npx only with --no-install: a bare npx may download and run a package (R7)
+    case 'npx': return a === '--no-install' && words.length > 2 ? tool(words.slice(2)) : 'program'
     case 'tsc': case 'eslint': return tool(words)
     case 'pytest': return run(rest, PYTEST)
     case 'python': case 'python3':
@@ -296,10 +294,11 @@ function allowed(words: string[]): { arg?: string; missing?: string } | 'program
       if (a === 'fmt') return run(words.slice(2), { bool: ['--check'], need: ['--check'] })
       return ['test', 'check', 'clippy', 'build'].includes(a)
         ? run(words.slice(2), { bool: ['--all', '--workspace', '--all-targets', '--all-features', '-q', '--locked'] }) : 'program'
-    case 'mvn': case './mvnw':
+    // not ./mvnw or ./gradlew: a wrapper script is the repository's own code
+    case 'mvn':
       return run(rest, { bool: ['-q', '-B', '-o', '--batch-mode', '--offline'], words: ['test', 'verify', 'compile', 'validate'],
         need: ['test', 'verify', 'compile', 'validate'] })
-    case 'gradle': case './gradlew':
+    case 'gradle':
       return run(rest, { bool: ['--offline', '-q', '--no-daemon'], words: ['test', 'check', 'build'], need: ['test', 'check', 'build'] })
     case 'dotnet':
       return a === 'test' || a === 'build'

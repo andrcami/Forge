@@ -20,9 +20,8 @@ it. It does not change application code, and it does not decide the stack again.
 ```
 
 Every adopt step goes through the `forge` CLI. While the plugin is enabled
-`forge` is on the Bash PATH; if it is not found, call
-`${CLAUDE_PLUGIN_ROOT}/bin/forge`. The documents, skills, and `CLAUDE.md` read
-as normal prose; caveman mode does not apply to them.
+`forge` is on the Bash PATH; else call `${CLAUDE_PLUGIN_ROOT}/bin/forge`. The
+documents, skills, and `CLAUDE.md` read as normal prose (no caveman mode).
 
 ## Before starting
 
@@ -59,23 +58,26 @@ The survey is read-only. It writes only `<adopt dir>/survey.md`.
 
 1. Ask once for approval to read the repo. Say what you will read and that
    you will run each check command once. Do not start before a yes.
-2. Run `forge adopt count --json` **first**. It decides how to read: in full
-   when `over` is false; else through the graph, or by sampling each top-level
-   package (*Large repositories* in `references/adopt/survey.md`).
+2. Run `forge adopt count --json` **first**. It decides how to read the repo
+   (*Large repositories* in `references/adopt/survey.md`).
 3. Read the repo in the order in `references/adopt/survey.md`.
 4. Find the check commands (test, lint, typecheck, build) as that reference
-   says. Before each one runs:
-   - When it is an `npm run`, `make`, or `just` target, read the target's body.
-     Pass each command line in the body to `forge adopt check-command` too.
-   - Run `forge adopt check-command "<cmd>"`. Exit 0 means safe. Exit 1 prints
-     `unsafe: <reason>`: do not run it. Record `not run (refused: <reason>)`.
-     It becomes a follow-up. Continue the survey.
-   - The check is default-deny: only known read-only check commands with
-     allowlisted arguments pass. A target passes only for a check name
-     (`test`, `lint`, `typecheck`, `check`, `build`, `vet`, `fmt-check`…) with
-     no extra arguments. Run an `npx` tool as `npx --no-install <tool>`.
-   - Run each safe command once. Record `passed`, `failed`, or
-     `needs a service` (and which service).
+   says. Check **every command a target will really run** (its body,
+   prerequisites, `pre`/`post` scripts, nested targets), as *Check commands*
+   there says. Refuse a target when one cannot be resolved. Check each
+   command this way only:
+
+   ```
+   forge adopt check-command --stdin <<'FORGE_CMD'
+   <command text, verbatim>
+   FORGE_CMD
+   ```
+
+   Never put the command in double quotes or in an unquoted heredoc. When the
+   command text holds a line `FORGE_CMD`, it is unsafe: do not run it.
+   - Exit 0: run it once. Record `passed`, `failed`, or `needs a service`
+     (and which). Exit 1 prints `unsafe: <reason>`: do not run it. Record
+     `not run (refused: <reason>)`; it becomes a follow-up. Continue.
    - Never run a deploy, release, publish, push, or migration command, even
      when the user asks during the survey. The CLI decides what is safe, not you.
 5. Write `<adopt dir>/survey.md` with the headings in the reference. Show the
