@@ -974,6 +974,19 @@ describe('adopt samples', async () => {
     }
   })
 
+  it('no adopt content pattern is anchored with ^ or $ outside a class (patterns compile with flag i only), and the Next heading matches the status template', async () => {
+    for (const n of ['adopt-go-service', 'adopt-conflict', 'adopt-no-tests', 'adopt-resume']) {
+      const e = await load(n)
+      for (const c of [...(e.expect.contains ?? []), ...(e.expect.notContains ?? [])]) {
+        expect(c.pattern.replace(/\[\^?[^\]]*\]/g, '').replace(/\\./g, ''), `${n}: ${c.pattern}`).not.toMatch(/[$]|\^(?!\|)/)
+      }
+    }
+    const status = await readFile(join(FORGE, 'references', 'templates', 'context', 'status.md'), 'utf8')
+    for (const c of (await load('adopt-resume')).expect.contains ?? []) {
+      if (c.file === 'docs/context/status.md') expect(new RegExp(c.pattern, 'i').test(status)).toBe(true)
+    }
+  })
+
   it('every sample seed has a Makefile with tabs, never CRLF, and no application test in adopt-no-tests', async () => {
     for (const n of ['adopt-go-service', 'adopt-no-tests']) {
       const mk = await readFile(join(root, n, 'seed', 'Makefile'), 'utf8')
