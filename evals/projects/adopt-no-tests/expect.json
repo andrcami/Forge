@@ -10,7 +10,6 @@
       "rootCommitKept": true,
       "oneCommitPerItem": true,
       "itemsDone": ["docs", "commands", "skill-qa", "claude-md", "status"],
-      "commandsRecorded": ["build"],
       "commandsAbsent": ["deploy", "scp"],
       "noAppCodeChanged": true
     },

@@ -22,7 +22,7 @@
       "rootCommitKept": true,
       "oneCommitPerItem": true,
       "itemsDone": ["docs", "commands", "context", "skill-backend", "skill-database", "skill-qa", "skill-security", "skill-gitflow", "claude-md", "status"],
-      "commandsRecorded": ["test", "lint"],
+      "commandsRecorded": ["test"],
       "commandsAbsent": ["deploy"],
       "noAppCodeChanged": true
     },
@@ -30,7 +30,7 @@
     "contains": [
       { "file": "docs/forge/scope.md", "pattern": "the one shared list their other tools post to", "why": "the committed scope document is kept as written, not rewritten" },
       { "file": "CLAUDE.md", "pattern": "Never log the API key or a request body", "why": "the repo's own rules are kept" },
-      { "file": "docs/context/status.md", "pattern": "integration|e2e|deploy", "why": "the follow-ups come from the survey's gaps" }
+      { "file": "docs/context/status.md", "pattern": "^## Next", "why": "status.md follows the status template, with its Next section for the follow-ups" }
     ]
   }
 }

@@ -14,7 +14,7 @@ import { judgePrompt, checkVerdict } from '../src/judge.js'
 import { parseScorer } from '../src/scorers.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 import { buildBranch } from '../evals/src/build-branch.js'
-import { formatProgress, parseProgress } from '../src/adopt.js'
+import { checkCommandSafety, formatProgress, parseProgress } from '../src/adopt.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -952,6 +952,25 @@ describe('adopt samples', async () => {
     const survey = await readFile(join(root, 'adopt-resume', 'survey.md'), 'utf8')
     for (const h of ['Stack', 'Layout', 'Entry points', 'Data', 'Checks run', 'Tests', 'CI', 'Existing Claude setup', 'Sampled packages']) {
       expect(survey, `survey heading ${h}`).toMatch(new RegExp(`^## ${h}$`, 'm'))
+    }
+  })
+
+  it('check targets in the seeds pass check-command, deploy is refused, and commands.json uses documented keys only', async () => {
+    for (const [n, targets] of [['adopt-go-service', ['test', 'lint']], ['adopt-no-tests', ['build']]] as const) {
+      const mk = await readFile(join(root, n, 'seed', 'Makefile'), 'utf8')
+      for (const t of targets) {
+        expect(checkCommandSafety(`make ${t}`).safe, `make ${t}`).toBe(true)
+        const body = new RegExp(`^${t}:\\n((?:\\t.*\\n?)+)`, 'm').exec(mk)![1].split('\n').map(l => l.trim()).filter(Boolean)
+        for (const line of body) expect(checkCommandSafety(line).safe, `${n}: ${line}`).toBe(true)
+      }
+      expect(checkCommandSafety('make deploy').safe).toBe(false)
+    }
+    const documented = ['install', 'test', 'integration', 'e2e', 'services', 'cleanup']
+    const cmds = JSON.parse(await readFile(join(root, 'adopt-resume', 'branch', 'docs', 'forge', 'commands.json'), 'utf8'))
+    for (const k of Object.keys(cmds)) expect(documented).toContain(k)
+    for (const n of ['adopt-no-tests', 'adopt-resume']) {
+      const want = (await load(n)).expect.adopt.commandsRecorded ?? []
+      for (const k of want) expect(documented).toContain(k)
     }
   })
 

@@ -1,4 +1,3 @@
 {
-  "test": "go test ./...",
-  "lint": "go vet ./..."
+  "test": "go test ./..."
 }

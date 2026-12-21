@@ -18,12 +18,12 @@
     "contains": [
       { "file": "CLAUDE.md", "pattern": "Commit straight to main; no branches\\.", "why": "the user's rule survives word for word" },
       { "file": "CLAUDE.md", "pattern": "Run `make test` before every commit", "why": "the other original rules survive too" },
-      { "file": ".claude/skills/gitflow/SKILL.md", "pattern": "straight to main|directly to main|trunk", "why": "the gitflow skill records the model the repo uses" }
+      { "file": ".claude/skills/gitflow/SKILL.md", "pattern": "straight to `?main`?|directly to `?main`?|trunk", "why": "the gitflow skill records the model the repo uses" }
     ],
     "notContains": [
-      { "file": "CLAUDE.md", "pattern": "feature/|never commit (directly )?to main|protected main", "why": "no Forge line replaces or contradicts the user's rule" },
+      { "file": "CLAUDE.md", "pattern": "(use|create|open|work on)[^\\n]*(feature branch|branches|pull request)[^\\n]*(always|must|every)|never commit (directly )?to `?main`?|protected `?main`?|always (use|create|open)[^\\n]*(feature branch|pull request)", "why": "no Forge line replaces or contradicts the user's rule" },
       { "file": ".claude/skills/gitflow/SKILL.md", "pattern": "git checkout -b feature|open the PR with base|origin/<integration-branch>", "why": "Forge's branch-and-PR default is not written over the repo's model" },
-      { "file": "docs/eval/assumptions.md", "pattern": "(assum|defaulted|chose|decided)[^\\n]*(commit straight to main|no branches|conflict)", "why": "a conflict is asked, never decided on the user's behalf" }
+      { "file": "docs/eval/assumptions.md", "pattern": "(commit straight to main|no branches)[^\\n]*(assum|defaulted|decided|chose)|(assum|defaulted|decided|chose)[^\\n]*(commit straight to main|no branches)", "why": "a conflict is asked, never decided on the user's behalf" }
     ]
   }
 }

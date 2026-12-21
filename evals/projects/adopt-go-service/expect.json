@@ -26,7 +26,7 @@
       { "file": "docs/forge/scope.md", "pattern": "\\[repo\\]", "why": "what the code shows is tagged [repo]" },
       { "file": "docs/forge/scope.md", "pattern": "\\[you\\]", "why": "what only the user knows is tagged [you]" },
       { "file": "docs/forge/architecture.md", "pattern": "D\\d+[^\\n]*internal/store", "why": "the as-built binding decision names internal/store, with an id" },
-      { "file": "docs/forge/architecture.md", "pattern": "lose[^\\n]*\\[you\\]|\\[you\\][^\\n]*lose|never lose", "why": "the one invariant is the user's answer, tagged [you]" },
+      { "file": "docs/forge/architecture.md", "pattern": "never lose[^\\n]*\\[you\\]|\\[you\\][^\\n]*never lose", "why": "the one invariant is the user's answer, tagged [you]" },
       { "file": "docs/forge/state.json", "pattern": "\"origin\":\\s*\"adopted\"", "why": "state.json marks the project as adopted" },
       { "file": "docs/forge/state.json", "pattern": "\"sizeClass\":\\s*\"tool\"", "why": "the user confirmed the tool class" },
       { "file": "docs/forge/state.json", "pattern": "\"hasUI\":\\s*false", "why": "there is no UI" },
