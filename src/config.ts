@@ -7,8 +7,6 @@ export interface ForgeConfig {
   store: StoreConfig
   /** Machine-only: where `forge dashboard` looks for projects. Roots are expanded like store.path. */
   dashboard?: { projectRoots: string[] }
-  /** Read from a project's .forge.json by `forge adopt count`. */
-  adopt?: { graphThreshold?: number }
 }
 
 export const DEFAULT_CONFIG: ForgeConfig = {
@@ -133,7 +131,7 @@ export async function resolveConfig(home: string = homedir(), cwd: string = proc
       validate(parsed, file)
       const p = parsed.store.path
       const path = p.startsWith('~') ? expand(p, home) : isAbsolute(p) ? p : join(dir, p)
-      return { store: { ...parsed.store, path }, ...(parsed.adopt !== undefined ? { adopt: parsed.adopt } : {}), source: { kind: 'project', file } }
+      return { store: { ...parsed.store, path }, source: { kind: 'project', file } }
     }
     const parent = dirname(dir)
     if (dir === home || parent === dir) break

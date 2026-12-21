@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  adoptDir, adoptStage, checkCommandSafety, countSourceFiles, formatProgress, graphThreshold,
+  adoptDir, adoptSettings, adoptStage, checkCommandSafety, countSourceFiles, formatProgress, graphThreshold,
   markItem, parseProgress, ProgressError, readProgress, writePlan,
 } from '../src/adopt.js'
 
@@ -280,4 +280,22 @@ describe('checkCommandSafety round 3', () => {
     'python -m pytest -x tests', 'cargo test --workspace', 'make test', 'CI=true npm test', 'npx eslint src',
     'npx prettier --check .', 'ruff check .', 'mvn -B test', 'pytest -k test_a/b', 'go test -run TestFoo ./...',
   ])('%s is safe', cmd => { expect(checkCommandSafety(cmd)).toEqual({ safe: true }) })
+})
+
+describe('adoptSettings', () => {
+  it('reads an adopt-only .forge.json from a parent folder', async () => {
+    await mkdir(join(dir, 'sub'), { recursive: true })
+    await writeFile(join(dir, '.forge.json'), JSON.stringify({ adopt: { graphThreshold: 400 } }))
+    const r = await adoptSettings(join(dir, 'sub'))
+    expect(graphThreshold(r.settings)).toBe(400)
+    expect(r.warning).toBeUndefined()
+  })
+
+  it('warns, naming the file, when it does not parse', async () => {
+    await writeFile(join(dir, '.forge.json'), '{ nope')
+    const r = await adoptSettings(dir)
+    expect(r.settings).toBeUndefined()
+    expect(r.warning).toContain('.forge.json')
+    expect(graphThreshold(r.settings)).toBe(1500)
+  })
 })

@@ -4,7 +4,7 @@
  * in the work tree, so every worktree of the repository shares them.
  */
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { gateProblems, loadBlueprint } from './blueprint.js'
 import { readState } from './state.js'
@@ -341,4 +341,31 @@ export function checkCommandSafety(cmd: string): { safe: boolean; reason?: strin
     if (r && 'arg' in r) return { safe: false, reason: `argument not allowed: ${r.arg}` }
   }
   return { safe: true }
+}
+
+/**
+ * The `adopt` settings of the nearest `.forge.json` at or above `cwd`. A project file
+ * need not name a store, so this reads the one key and nothing else. A file that does
+ * not parse gives no settings and a `warning` naming it.
+ */
+export async function adoptSettings(cwd: string): Promise<{ settings: unknown; warning?: string }> {
+  for (let dir = resolve(cwd); ;) {
+    const file = join(dir, '.forge.json')
+    let raw: string | null = null
+    try { raw = await readFile(file, 'utf8') } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') {
+        return { settings: undefined, warning: `${file} is not readable (${(e as Error).message}); using the default graph threshold` }
+      }
+    }
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { settings: parsed }
+      } catch { /* reported below */ }
+      return { settings: undefined, warning: `${file} is not a JSON object; using the default graph threshold` }
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return { settings: undefined }
+    dir = parent
+  }
 }

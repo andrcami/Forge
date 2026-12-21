@@ -75,7 +75,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
-import { adoptDir, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
+import { adoptDir, adoptSettings, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
 import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
 const STATE_TEXT: Record<string, string> = {
@@ -407,7 +407,8 @@ async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
     const items = (st.problem ? null : await readProgress(cwd)) ?? []
     const counts = adoptCounts(items)
     if (json) {
-      io.out(JSON.stringify({ stage: st.stage, next: st.next, ...(st.problem ? { problem: st.problem } : {}), items, counts }, null, 2))
+      const survey = join(await adoptDir(cwd), 'survey.md')
+      io.out(JSON.stringify({ stage: st.stage, next: st.next, ...(st.problem ? { problem: st.problem } : {}), survey: existsSync(survey) ? survey : null, items, counts }, null, 2))
       return 0
     }
     const next = st.next
@@ -448,9 +449,10 @@ async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
 
   if (sub === 'count') {
     const { count, excluded } = await countSourceFiles(cwd)
-    // a project's .forge.json may name adopt.graphThreshold; a missing or unusable one means the default
-    const config = await resolveConfig(io.home, cwd).catch(() => undefined)
-    const threshold = graphThreshold(config)
+    // adopt.graphThreshold from the nearest .forge.json; a file that does not parse warns and gives the default
+    const { settings, warning } = await adoptSettings(cwd)
+    if (warning) io.err(warning)
+    const threshold = graphThreshold(settings)
     const over = count > threshold
     if (json) io.out(JSON.stringify({ count, excluded, threshold, over }, null, 2))
     else io.out(`${count} source files (${excluded} excluded); graph threshold ${threshold}: ${over ? 'over' : 'under'}`)

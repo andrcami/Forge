@@ -690,18 +690,45 @@ describe('forge adopt', () => {
     expect(j).toMatchObject({ count: 1, excluded: 0, threshold: 1500, over: false })
   })
 
-  it('count reads adopt.graphThreshold from .forge.json', async () => {
-    await writeFile(join(root, 'main.go'), 'package main')
-    await git().add('main.go')
+  async function twoGoFiles() {
+    for (const f of ['main.go', 'b.go']) { await writeFile(join(root, f), 'package x'); await git().add(f) }
+  }
+
+  it('count reads adopt.graphThreshold from an adopt-only .forge.json', async () => {
+    await twoGoFiles()
+    await writeFile(join(root, '.forge.json'), JSON.stringify({ adopt: { graphThreshold: 1 } }))
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ count: 2, threshold: 1, over: true })
+    expect(err).toEqual([])
+    out.length = 0
+    expect(await run('adopt', 'count')).toBe(0)
+    expect(text()).toMatch(/2 source files .*threshold 1: over/)
+  })
+
+  it('count reads adopt.graphThreshold beside a store', async () => {
+    await twoGoFiles()
     await writeFile(join(root, '.forge.json'), JSON.stringify({ store: { backend: 'local', path: join(root, 'lessons') }, adopt: { graphThreshold: 1 } }))
     expect(await run('adopt', 'count', '--json')).toBe(0)
-    expect(JSON.parse(text())).toMatchObject({ threshold: 1, over: false })
+    expect(JSON.parse(text())).toMatchObject({ threshold: 1, over: true })
+  })
+
+  it('count warns on stderr about a .forge.json that does not parse, and uses the default', async () => {
+    await twoGoFiles()
+    await writeFile(join(root, '.forge.json'), '{ nope')
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ threshold: 1500, over: false })
+    expect(err.join('\n')).toContain('.forge.json')
+  })
+
+  it('status --json names the survey, or null', async () => {
+    await run('adopt', 'status', '--json')
+    expect(JSON.parse(text()).survey).toBeNull()
     out.length = 0
-    await writeFile(join(root, '.forge.json'), JSON.stringify({ store: { backend: 'local', path: join(root, 'lessons') }, adopt: { graphThreshold: 0.5 } }))
-    await writeFile(join(root, 'b.go'), 'package b')
-    await git().add('b.go')
-    expect(await run('adopt', 'count')).toBe(0)
-    expect(text()).toMatch(/2 source files/)
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    await run('adopt', 'status', '--json')
+    expect(JSON.parse(text()).survey).toBe(join(dir, 'survey.md'))
   })
 
   it('check-command refuses a deploy and allows a test', async () => {
