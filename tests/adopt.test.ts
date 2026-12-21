@@ -1,0 +1,202 @@
+import { mkdir, mkdtemp, rm, writeFile, realpath } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { simpleGit } from 'simple-git'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  adoptDir, adoptStage, checkCommandSafety, countSourceFiles, formatProgress, graphThreshold,
+  markItem, parseProgress, ProgressError, readProgress, writePlan,
+} from '../src/adopt.js'
+
+let dir: string
+const dirs: string[] = []
+
+async function repo(): Promise<string> {
+  const d = await realpath(await mkdtemp(join(tmpdir(), 'forge-adopt-')))
+  dirs.push(d)
+  const g = simpleGit(d)
+  await g.init()
+  await g.addConfig('user.email', 't@example.com')
+  await g.addConfig('user.name', 't')
+  await g.addConfig('commit.gpgsign', 'false')
+  await writeFile(join(d, 'a.txt'), 'a')
+  await g.add('.')
+  await g.commit('first')
+  return d
+}
+
+async function file(d: string, rel: string, body = 'x') {
+  await mkdir(dirname(join(d, rel)), { recursive: true })
+  await writeFile(join(d, rel), body)
+}
+
+const items = [
+  { id: 'a', title: 'First' },
+  { id: 'b', title: 'Second' },
+  { id: 'c', title: 'Third' },
+]
+
+beforeEach(async () => { dir = await repo() })
+afterEach(async () => { for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true }) })
+
+describe('progress format', () => {
+  it('round-trips', () => {
+    const list = [
+      { id: 'claude-md', title: "Add Forge's sections to CLAUDE.md", status: 'pending' as const },
+      { id: 'docs', title: 'Commit docs — all of them', status: 'done' as const },
+      { id: 'x', title: 'Skip me', status: 'skipped' as const },
+    ]
+    const text = formatProgress(list)
+    expect(text).toContain("- [pending] claude-md — Add Forge's sections to CLAUDE.md")
+    expect(parseProgress(text)).toEqual(list)
+  })
+
+  it('throws with the 1-based line of a bad line', () => {
+    expect(() => parseProgress('- [maybe] x — y')).toThrow(ProgressError)
+    try { parseProgress('# Adopt\n- [pending] a — ok\n- [maybe] x — y'); expect.unreachable() } catch (e) {
+      expect((e as ProgressError).line).toBe(3)
+    }
+    try { parseProgress('- [maybe] x — y'); expect.unreachable() } catch (e) {
+      expect((e as ProgressError).line).toBe(1)
+    }
+  })
+})
+
+describe('plan and marks', () => {
+  it('writes every item pending and refuses a second plan without replace', async () => {
+    await writePlan(dir, items)
+    expect((await readProgress(dir))!.map(i => i.status)).toEqual(['pending', 'pending', 'pending'])
+    await expect(writePlan(dir, items)).rejects.toThrow()
+    await writePlan(dir, items.slice(0, 1), true)
+    expect(await readProgress(dir)).toHaveLength(1)
+  })
+
+  it('readProgress is null when absent', async () => {
+    expect(await readProgress(dir)).toBeNull()
+  })
+
+  it('building while some are done, done when all are', async () => {
+    await writePlan(dir, items)
+    expect((await adoptStage(dir)).stage).toBe('planned')
+    await markItem(dir, 'b', 'done')
+    const s = await adoptStage(dir)
+    expect(s.stage).toBe('building')
+    expect(s.next?.id).toBe('a')
+    await markItem(dir, 'a', 'done')
+    await markItem(dir, 'c', 'skipped')
+    const end = await adoptStage(dir)
+    expect(end.stage).toBe('done')
+    expect(end.next).toBeNull()
+  })
+
+  it('markItem rejects an unknown id', async () => {
+    await writePlan(dir, items)
+    await expect(markItem(dir, 'zzz', 'done')).rejects.toThrow()
+  })
+})
+
+describe('adoptStage', () => {
+  it('none on a clean repo', async () => {
+    expect(await adoptStage(dir)).toMatchObject({ stage: 'none', next: null })
+  })
+
+  it('problem for a dirty tree before any adopt file exists', async () => {
+    await file(dir, 'new.txt')
+    const s = await adoptStage(dir)
+    expect(s.problem).toMatch(/dirty/)
+  })
+
+  it('problem for a detached HEAD', async () => {
+    await simpleGit(dir).checkout(['--detach'])
+    expect((await adoptStage(dir)).problem).toMatch(/detached/i)
+  })
+
+  it('surveyed once survey.md exists, even with a dirty tree', async () => {
+    await file(await adoptDir(dir), 'survey.md', '# survey')
+    expect((await adoptStage(dir)).stage).toBe('surveyed')
+  })
+
+  it('documented with an adopted state and both approvals', async () => {
+    await file(await adoptDir(dir), 'survey.md')
+    await file(dir, 'docs/forge/state.json', JSON.stringify({
+      phase: 'architecture', sizeClass: 'product', hasUI: false, origin: 'adopted', escalation: null,
+      approvals: { scope: '2026-12-21', architecture: '2026-12-21' },
+    }))
+    expect((await adoptStage(dir)).stage).toBe('documented')
+  })
+
+  it('documented for a throwaway with only the scope approval (build gate passes)', async () => {
+    await file(await adoptDir(dir), 'survey.md')
+    await file(dir, 'docs/forge/state.json', JSON.stringify({
+      phase: 'scope', sizeClass: 'throwaway', hasUI: false, origin: 'adopted', escalation: null,
+      approvals: { scope: '2026-12-21' },
+    }))
+    expect((await adoptStage(dir)).stage).toBe('documented')
+  })
+
+  it('stays surveyed while the build gate would still fail', async () => {
+    await file(await adoptDir(dir), 'survey.md')
+    await file(dir, 'docs/forge/state.json', JSON.stringify({
+      phase: 'scope', sizeClass: 'product', hasUI: true, origin: 'adopted', escalation: null,
+      approvals: { scope: '2026-12-21', architecture: '2026-12-21' },
+    }))
+    expect((await adoptStage(dir)).stage).toBe('surveyed')
+  })
+
+  it('problem for a progress file with a bad line', async () => {
+    await file(await adoptDir(dir), 'progress.md', '- [pending] a — ok\n- [oops] b — no\n')
+    expect((await adoptStage(dir)).problem).toMatch(/line 2/)
+  })
+
+  it('problem "already uses Forge" for a state without origin', async () => {
+    await file(dir, 'docs/forge/state.json', JSON.stringify({ phase: 'scope', sizeClass: null, approvals: {}, escalation: null }))
+    expect((await adoptStage(dir)).problem).toMatch(/already uses Forge/)
+  })
+})
+
+describe('adoptDir', () => {
+  it('is the same from a worktree checkout', async () => {
+    const wt = join(dir, '..', `wt-${Date.now()}`)
+    await simpleGit(dir).raw(['worktree', 'add', '-b', 'other', wt])
+    dirs.push(await realpath(wt))
+    expect(await adoptDir(wt)).toBe(await adoptDir(dir))
+    expect(await adoptDir(dir)).toBe(join(dir, '.git', 'forge', 'adopt'))
+  })
+})
+
+describe('countSourceFiles', () => {
+  it('counts source files and the excluded ones', async () => {
+    for (const f of ['a.go', 'b.ts', 'vendor/x.go', 'web/dist/app.js', 'app.min.js', 'go.sum', 'logo.png']) await file(dir, f)
+    await simpleGit(dir).add('.')
+    expect(await countSourceFiles(dir)).toEqual({ count: 2, excluded: 3 })
+  })
+})
+
+describe('graphThreshold', () => {
+  it('defaults to 1500 and takes a positive override', () => {
+    expect(graphThreshold({})).toBe(1500)
+    expect(graphThreshold(null)).toBe(1500)
+    expect(graphThreshold({ adopt: { graphThreshold: 400 } })).toBe(400)
+    expect(graphThreshold({ adopt: { graphThreshold: -1 } })).toBe(1500)
+  })
+})
+
+describe('checkCommandSafety', () => {
+  it.each(['go test ./...', 'npm test', 'npx tsc --noEmit', 'make lint'])('%s is safe', cmd => {
+    expect(checkCommandSafety(cmd).safe).toBe(true)
+  })
+  it.each([
+    ['npm run release', 'release'],
+    ['make deploy', 'deploy'],
+    ['npx prisma migrate deploy', 'migrate'],
+    ['alembic upgrade head', 'upgrade head'],
+    ['go test ./... && git push', 'push'],
+    ['terraform apply', 'terraform apply'],
+    ['rm -rf build', 'rm -rf'],
+    ['npm publish', 'publish'],
+  ])('%s is unsafe', (cmd, word) => {
+    const r = checkCommandSafety(cmd)
+    expect(r.safe).toBe(false)
+    expect(r.reason).toContain(word)
+  })
+})
