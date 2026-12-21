@@ -129,6 +129,17 @@ describe('lesson checkpoint — commits and pull requests', () => {
       expect(gitAction('Bash', { command })).toBeNull()
     expect(gitAction('Edit', { command: 'git commit' })).toBeNull()
   })
+
+  it('matches a pull request only where a command starts', () => {
+    for (const command of ['gh pr create --fill', 'cd x && gh pr create --fill', 'a; gh pr create', 'a | gh pr create',
+      'a || gh pr create', 'echo hi\ngh pr create', 'x=$(gh pr create)', 'GH_TOKEN=abc gh pr create', '  gh pr create'])
+      expect(gitAction('Bash', { command }), command).toBe('pr')
+    for (const command of ['grep -n "gh pr create" file', "echo 'gh pr create'", 'echo "a && gh pr create"',
+      "cat <<'EOF'\nrun gh pr create\nEOF", 'cat <<EOF\n$(true)\ngh pr create\nEOF', 'cat <<-EOF\n\tgh pr create\n\tEOF'])
+      expect(gitAction('Bash', { command }), command).toBeNull()
+    // a command after the heredoc is live again
+    expect(gitAction('Bash', { command: "cat <<'EOF'\ntext\nEOF\ngh pr create" })).toBe('pr')
+  })
 })
 
 describe('lesson checkpoint — compaction', () => {

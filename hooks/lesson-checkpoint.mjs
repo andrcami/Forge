@@ -64,12 +64,54 @@ export const messages = {
     'qualifies, carry on without mentioning this checkpoint.',
 }
 
+/** The command with quoted text and heredoc bodies blanked, so a match can only be live shell. */
+function blankQuoted(cmd) {
+  let out = ''
+  let quote = null
+  const heredocs = []
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]
+    if (quote) {
+      if (c === '\\' && quote === '"') { out += 'xx'; i++; continue }
+      if (c === quote) { quote = null; out += c } else out += 'x'
+      continue
+    }
+    if (c === '\\') { out += 'xx'; i++; continue }
+    if (c === '"' || c === "'") { quote = c; out += c; continue }
+    const doc = c === '<' && /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|([\w.-]+))/.exec(cmd.slice(i))
+    if (doc && cmd[i - 1] !== '<') {
+      heredocs.push({ word: doc[2] ?? doc[3] ?? doc[4], strip: doc[1] === '-' })
+      out += doc[0]
+      i += doc[0].length - 1
+      continue
+    }
+    out += c
+    if (c === '\n') {
+      while (heredocs.length) {
+        const { word, strip } = heredocs.shift()
+        for (;;) {
+          if (i + 1 >= cmd.length) break
+          const end = cmd.indexOf('\n', i + 1)
+          const line = cmd.slice(i + 1, end < 0 ? cmd.length : end)
+          i = end < 0 ? cmd.length : end
+          if ((strip ? line.trim() : line) === word) { out += '\n'; break }
+          out += 'x'.repeat(line.length) + '\n'
+          if (end < 0) break
+        }
+      }
+    }
+  }
+  return out
+}
+
+const PR_START = /(?:^|&&|\|\||;|\||\n|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*gh\s+pr\s+create\b/
+
 /** What a PreToolUse call is: 'commit', 'pr', or null. */
 export function gitAction(toolName, toolInput) {
   if (/^mcp__.+__create_pull_request$/.test(toolName ?? '')) return 'pr'
   if (toolName !== 'Bash') return null
   const cmd = String(toolInput?.command ?? '')
-  if (/\bgh\s+pr\s+create\b/.test(cmd)) return 'pr'
+  if (PR_START.test(blankQuoted(cmd))) return 'pr'
   // `git commit`, also with options before the subcommand (`git -C dir commit`)
   if (/\bgit(\s+-[\w-]+(\s+(?!commit\b)[^\s-]\S*)?)*\s+commit(?![-\w])/.test(cmd)) return 'commit'
   return null
