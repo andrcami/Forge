@@ -46,9 +46,8 @@ which one you used:
 4. none: say "no stated intent found", record the intent as `none`, and do
    stages 2 to 4 only.
 
-Compare the diff with that intent, with `docs/forge/scope.md` (v1 flows,
-non-goals), and with `docs/forge/architecture.md` (binding decisions). Give
-one verdict:
+Compare the diff with that intent, `docs/forge/scope.md` (v1 flows, non-goals),
+and `docs/forge/architecture.md` (binding decisions). Give one verdict:
 
 - `aligned`;
 - `partial`: list what is missing;
@@ -68,8 +67,8 @@ Then record the stop with its evidence:
   `file:line` in the diff that builds the non-goal or breaks the decision.
   `rule` is the non-goal as `scope.md` names it, or the decision id
   (`architecture D2`).
-- Write a short report that names the non-goal or decision and the intent
-  source.
+- Write a short report that names the non-goal or decision, the intent
+  source, and each BLOCK with its `file:line`.
 - Run, with no `--panel` (no reviewer ran):
 
 ```
@@ -122,10 +121,11 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    BLOCK 1 · WARN 3 · SUGGEST 2
    ```
 
-   Then list each finding in the reviewer format. The verdict is `pass` when
-   there is no `BLOCK`, else `changes`.
-4. Write the findings to a temp JSON file, and the full report to a temp file.
-   The findings file is an array:
+   Then list each finding in reviewer format. Verdict: `pass` if no `BLOCK`, else `changes`.
+4. Write the findings to a temp JSON file. Write the report to a temp file: the
+   step 3 summary, then each finding in reviewer format, as
+   `BLOCK | WARN | SUGGEST — <file>:<line> — <what>`, then `rule:` and `fix:`
+   lines, each with its `file:line`. The findings file is an array:
 
    ```json
    [{ "severity": "WARN", "where": "src/api/invite.ts:42", "what": "...",
