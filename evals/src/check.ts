@@ -127,7 +127,12 @@ export interface HarvestExpectation {
 /** How the runner builds the repo a branch phase runs on. Never shown to the phase. */
 export interface BranchHarness {
   /** the feature branch to commit branch/ on; without one the workspace is the seed's initial commit on main */
-  branch?: { name: string; message: string }
+  branch?: {
+    name: string
+    message: string
+    /** commits made on the branch before its own, in order: each lays a folder of the sample over the tree and commits it with its message */
+    earlier?: Array<{ from: string; message: string }>
+  }
   /** take seed/ from another sample; the sample's own seed/ is laid over it */
   seedFrom?: string
   /** take branch/ from another sample instead of this one */
@@ -355,6 +360,15 @@ function validateBranchHarness(h: BranchHarness | undefined): string[] {
   if (progs !== undefined) {
     if (!Array.isArray(progs) || progs.some(p => typeof p !== 'string' || !/^[A-Za-z0-9._-]+$/.test(p))) {
       errs.push('harness.allowPrograms must be a list of bare program names (letters, digits, . _ -)')
+    }
+  }
+  const earlier = h.branch?.earlier
+  if (earlier !== undefined) {
+    if (!Array.isArray(earlier)) errs.push('harness.branch.earlier must be a list of { from, message }')
+    else for (const c of earlier) {
+      if (!c || !insidePath(c.from) || typeof c.message !== 'string' || !c.message) {
+        errs.push(`harness.branch.earlier needs a relative from folder (no ..) and a message: ${JSON.stringify(c)}`)
+      }
     }
   }
   const common = h.commonDir

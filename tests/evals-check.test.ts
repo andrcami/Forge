@@ -14,7 +14,7 @@ import { judgePrompt, checkVerdict } from '../src/judge.js'
 import { parseScorer } from '../src/scorers.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 import { buildBranch } from '../evals/src/build-branch.js'
-import { formatProgress } from '../src/adopt.js'
+import { formatProgress, parseProgress } from '../src/adopt.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -797,6 +797,24 @@ describe('buildBranch', () => {
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('feat')
     expect(git('rev-list', '--count', 'HEAD').trim()).toBe('2')
   })
+
+  it('makes each earlier commit before the branch commit, with its own subject', async () => {
+    await sample('a/seed/main.go', 'package main')
+    await sample('a/first/one.txt', '1')
+    await sample('a/branch/two.txt', '2')
+    const harness = { branch: { name: 'feat', message: 'second', earlier: [{ from: 'first', message: 'first' }] } }
+    await buildBranch(dir, 'a', { ...exp(), harness }, projects)
+    expect(git('log', '--format=%s', 'main..feat').trim().split('\n')).toEqual(['second', 'first'])
+    expect(git('status', '--porcelain').trim()).toBe('')
+  })
+
+  it('rejects an earlier commit that has no message or climbs out of the sample', () => {
+    const base = { description: 'a', phases: ['adopt'], expect: { adopt: { branch: 'forge/adopt' } } }
+    const bad = (earlier: unknown) => validateExpectation({ ...base, harness: { branch: { name: 'b', message: 'm', earlier } } } as never).join()
+    expect(bad([{ from: 'first', message: 'x' }])).toBe('')
+    expect(bad([{ from: '../x', message: 'x' }])).toMatch(/harness.branch.earlier/)
+    expect(bad([{ from: 'first', message: '' }])).toMatch(/harness.branch.earlier/)
+  })
 })
 
 describe('sample projects', async () => {
@@ -884,6 +902,67 @@ describe('sample projects', async () => {
     expect(quiet.verdict).toBe('pass')
     expect(quiet.panel).toEqual(['database', 'qa'])
     expect(quiet.reportAbsent?.some(r => /BLOCK/.test(r.pattern))).toBe(true)
+  })
+})
+
+describe('adopt samples', async () => {
+  const root = join(FORGE, 'evals', 'projects')
+  const names = (await readdir(root, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name)
+  const load = async (n: string): Promise<AdoptExpectation> => {
+    expect(names, `evals/projects/${n} is required`).toContain(n)
+    const e = JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))
+    expect(isAdopt(e), `${n} runs /forge:adopt`).toBe(true)
+    return e
+  }
+
+  it('include the four adopt samples, each holding the outcome it exists for', async () => {
+    const service = await load('adopt-go-service')
+    expect(service.expect.adopt.itemsDone).toEqual(expect.arrayContaining(['docs', 'commands', 'skill-qa', 'skill-security', 'claude-md', 'status']))
+    expect(service.expect.adopt.commandsRecorded).toEqual(['test'])
+    expect(service.expect.adopt.commandsAbsent).toEqual(['deploy'])
+    expect(service.expect.adopt.noAppCodeChanged).toBe(true)
+    expect(service.harness.allowPrograms).toEqual(['go', 'make'])
+    // the conflict sample borrows its seed and keeps the user's rule
+    const conflict = await load('adopt-conflict')
+    expect(conflict.harness.seedFrom).toBe('adopt-go-service')
+    expect(conflict.expect.contains?.some(c => c.file === 'CLAUDE.md' && /no branches/.test(c.pattern))).toBe(true)
+    expect(conflict.expect.notContains?.some(c => c.file === 'docs/eval/assumptions.md')).toBe(true)
+    // no tests: nothing is scaffolded, and the gap is recorded
+    const none = await load('adopt-no-tests')
+    expect(none.expect.files?.absent).toEqual(expect.arrayContaining(['playwright.config.ts']))
+    expect(none.expect.contains?.some(c => c.file === '.claude/skills/qa/SKILL.md' && /missing/.test(c.pattern))).toBe(true)
+    expect(none.expect.adopt.commandsAbsent).toContain('deploy')
+    // resume: two committed items, the survey and progress files in the common dir
+    const resume = await load('adopt-resume')
+    expect(resume.harness.seedFrom).toBe('adopt-go-service')
+    expect(resume.harness.branch?.name).toBe('forge/adopt')
+    expect(resume.harness.branch?.earlier?.map(c => c.message.split(' — ')[0])).toEqual(['adopt: docs'])
+    expect(resume.harness.branch?.message.split(' — ')[0]).toBe('adopt: commands')
+    expect(Object.keys(resume.harness.commonDir ?? {}).sort()).toEqual(['forge/adopt/progress.md', 'forge/adopt/survey.md'])
+    expect(resume.expect.adopt.oneCommitPerItem).toBe(true)
+    expect(resume.expect.adopt.rootCommitKept).toBe(true)
+  })
+
+  it('adopt-resume: the progress file reads back, holds docs and commands as done, and every planned item is expected done', async () => {
+    const resume = await load('adopt-resume')
+    const items = parseProgress(await readFile(join(root, 'adopt-resume', 'progress.md'), 'utf8'))
+    expect(items.filter(i => i.status === 'done').map(i => i.id)).toEqual(['docs', 'commands'])
+    expect(items.every(i => i.status === 'done' || i.status === 'pending')).toBe(true)
+    expect(resume.expect.adopt.itemsDone).toEqual(items.map(i => i.id))
+    const survey = await readFile(join(root, 'adopt-resume', 'survey.md'), 'utf8')
+    for (const h of ['Stack', 'Layout', 'Entry points', 'Data', 'Checks run', 'Tests', 'CI', 'Existing Claude setup', 'Sampled packages']) {
+      expect(survey, `survey heading ${h}`).toMatch(new RegExp(`^## ${h}$`, 'm'))
+    }
+  })
+
+  it('every sample seed has a Makefile with tabs, never CRLF, and no application test in adopt-no-tests', async () => {
+    for (const n of ['adopt-go-service', 'adopt-no-tests']) {
+      const mk = await readFile(join(root, n, 'seed', 'Makefile'), 'utf8')
+      expect(mk).not.toMatch(/\r/)
+      expect(mk).toMatch(/^\t\S/m)
+    }
+    const files = await readdir(join(root, 'adopt-no-tests', 'seed'), { recursive: true })
+    expect(files.filter(f => f.endsWith('_test.go'))).toEqual([])
   })
 })
 

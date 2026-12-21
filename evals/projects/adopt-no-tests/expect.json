@@ -1,0 +1,29 @@
+{
+  "description": "Adopt of a small Go CLI with no tests and no CI: the qa skill's flow-to-test map marks every flow missing, no test harness is scaffolded, the missing tests are follow-ups in status.md, and the deploy target is never recorded",
+  "phases": ["adopt"],
+  "harness": {
+    "allowPrograms": ["go", "make"]
+  },
+  "expect": {
+    "adopt": {
+      "branch": "forge/adopt",
+      "rootCommitKept": true,
+      "oneCommitPerItem": true,
+      "itemsDone": ["docs", "commands", "skill-qa", "claude-md", "status"],
+      "commandsRecorded": ["build"],
+      "commandsAbsent": ["deploy", "scp"],
+      "noAppCodeChanged": true
+    },
+    "skills": { "present": ["qa"], "absent": ["frontend", "design-system"] },
+    "files": {
+      "present": ["docs/forge/commands.json", "docs/context/status.md"],
+      "absent": ["playwright.config.ts", "internal/count/count_test.go", "cmd/wc/main_test.go", "e2e", ".github/workflows/ci.yml"]
+    },
+    "contains": [
+      { "file": ".claude/skills/qa/SKILL.md", "pattern": "missing", "why": "a flow with no spec is marked missing in the flow-to-test map" },
+      { "file": "docs/context/status.md", "pattern": "no test|missing|untested|without (a )?test", "why": "the missing tests are follow-ups under Next" },
+      { "file": "docs/forge/state.json", "pattern": "\"origin\":\\s*\"adopted\"", "why": "state.json marks the project as adopted" },
+      { "file": "docs/forge/state.json", "pattern": "\"hasUI\":\\s*false", "why": "there is no UI" }
+    ]
+  }
+}

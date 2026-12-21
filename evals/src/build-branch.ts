@@ -38,6 +38,11 @@ export async function buildBranch(
   const branch = exp.harness?.branch
   if (branch) {
     git('checkout', '-q', '-b', branch.name)
+    for (const c of branch.earlier ?? []) {
+      await cp(join(projects, name, c.from), workspace, { recursive: true })
+      git('add', '-A')
+      git('commit', '-q', '-m', c.message)
+    }
     await cp(join(projects, exp.harness?.branchFrom ?? name, 'branch'), workspace, { recursive: true })
     git('add', '-A')
     git('commit', '-q', '-m', branch.message)

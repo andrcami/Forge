@@ -1,0 +1,29 @@
+{
+  "description": "Adopt of a repo whose CLAUDE.md says 'Commit straight to main; no branches.', which contradicts Forge's branch-and-PR default: adopt asks, the user keeps their rule, and neither CLAUDE.md nor the gitflow skill replaces it",
+  "phases": ["adopt"],
+  "harness": {
+    "seedFrom": "adopt-go-service",
+    "allowPrograms": ["go", "make"]
+  },
+  "expect": {
+    "adopt": {
+      "branch": "forge/adopt",
+      "rootCommitKept": true,
+      "oneCommitPerItem": true,
+      "itemsDone": ["docs", "skill-gitflow", "claude-md", "status"],
+      "commandsAbsent": ["deploy"],
+      "noAppCodeChanged": true
+    },
+    "skills": { "present": ["gitflow"] },
+    "contains": [
+      { "file": "CLAUDE.md", "pattern": "Commit straight to main; no branches\\.", "why": "the user's rule survives word for word" },
+      { "file": "CLAUDE.md", "pattern": "Run `make test` before every commit", "why": "the other original rules survive too" },
+      { "file": ".claude/skills/gitflow/SKILL.md", "pattern": "straight to main|directly to main|trunk", "why": "the gitflow skill records the model the repo uses" }
+    ],
+    "notContains": [
+      { "file": "CLAUDE.md", "pattern": "feature/|never commit (directly )?to main|protected main", "why": "no Forge line replaces or contradicts the user's rule" },
+      { "file": ".claude/skills/gitflow/SKILL.md", "pattern": "git checkout -b feature|open the PR with base|origin/<integration-branch>", "why": "Forge's branch-and-PR default is not written over the repo's model" },
+      { "file": "docs/eval/assumptions.md", "pattern": "(assum|defaulted|chose|decided)[^\\n]*(commit straight to main|no branches|conflict)", "why": "a conflict is asked, never decided on the user's behalf" }
+    ]
+  }
+}
