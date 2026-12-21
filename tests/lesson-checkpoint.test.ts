@@ -144,6 +144,29 @@ describe('lesson checkpoint — commits and pull requests', () => {
     // a command after the heredoc is live again
     expect(gitAction('Bash', { command: "cat <<'EOF'\ntext\nEOF\ngh pr create" })).toBe('pr')
   })
+
+  it.each([
+    ['a line continuation', 'git push && \\\ngh pr create --fill'],
+    ['a CRLF line continuation', 'git push && \\\r\ngh pr create --fill'],
+    ['a subshell', '(gh pr create)'],
+    ['a group', '{ gh pr create; }'],
+    ['env with its own assignments', 'env A=1 B=2 gh pr create'],
+    ['time', 'time gh pr create'],
+    ['time -p', 'time -p gh pr create'],
+    ['command', 'command gh pr create'],
+    ['negation', '! gh pr create'],
+    ['a background job before it', 'a & gh pr create'],
+    ['stacked prefixes', 'cd x && ( env A=1 command gh pr create )'],
+  ])('matches a pull request after %s', (_, command) => {
+    expect(gitAction('Bash', { command })).toBe('pr')
+  })
+
+  it('still ignores the new start forms inside quotes and heredocs', () => {
+    for (const command of ['echo "(gh pr create)"', "echo '{ gh pr create; }'", 'echo "env A=1 gh pr create"',
+      "cat <<'EOF'\ntime gh pr create\nEOF", 'cat <<EOF\n! gh pr create\nEOF', 'echo "a \\\ngh pr create"',
+      'echo a\\ gh pr create', 'envgh pr create', 'timegh pr create'])
+      expect(gitAction('Bash', { command }), command).toBeNull()
+  })
 })
 
 describe('review hold on a pull request', () => {
@@ -199,6 +222,7 @@ describe('review hold on a pull request', () => {
     const first = await why()
     expect(first).toMatch(/not been reviewed/)
     expect(first).toMatch(/\/forge:review/)
+    expect(first).toMatch(/retry passes the review hold \(the harvest hold may still come next/)
     expect(await pr()).toBe('')
   })
 

@@ -108,7 +108,7 @@ export const messages = {
       misaligned: 'the last review found the work misaligned with its intent.',
     }[status.kind] ?? 'this commit has not been reviewed.') +
     ' Run /forge:review over this branch, fix what it finds, then create the same pull request again. ' +
-    'It will go through on the retry.',
+    'The retry passes the review hold (the harvest hold may still come next when a lesson library is set).',
   reviewEnforced: status => 'Forge review checkpoint: this pull request cannot open until a passing review exists for this HEAD ' +
     `(${{ none: 'not reviewed', stale: 'only an older commit was reviewed', changes: `changes requested, ${status.blocks} BLOCK`, misaligned: 'misaligned' }[status.kind] ?? 'not reviewed'}). ` +
     'Run /forge:review, fix what it finds, and review again. To make this a one-time reminder instead, set ' +
@@ -131,6 +131,8 @@ function blankQuoted(cmd) {
       if (c === quote) { quote = null; out += c } else out += 'x'
       continue
     }
+    if (c === '\\' && cmd[i + 1] === '\n') { out += '  '; i++; continue } // line continuation: whitespace
+    if (c === '\\' && cmd.startsWith('\r\n', i + 1)) { out += '   '; i += 2; continue }
     if (c === '\\') { out += 'xx'; i++; continue }
     if (c === '"' || c === "'") { quote = c; out += c; continue }
     if (c === '$' && cmd.startsWith('$((', i)) { // arithmetic: its `<<` is a shift, not a heredoc
@@ -169,7 +171,9 @@ function blankQuoted(cmd) {
   return out
 }
 
-const PR_START = /(?:^|&&|\|\||;|\||\n|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*gh\s+pr\s+create\b/
+// a command starts after a separator (`;` `&` `|` newline), an opening `(` `$(` `{`, or `!`;
+// `VAR=x`, `env`, `time [-p]`, `command` and further `(` `{` `!` may come before it
+const PR_START = /(?:^|[;&|\n({!])\s*(?:(?:[A-Za-z_]\w*=\S*|env|time(?:\s+-p)?|command)\s+|[({!]\s*)*gh\s+pr\s+create\b/
 
 /** What a PreToolUse call is: 'commit', 'pr', or null. */
 export function gitAction(toolName, toolInput) {
