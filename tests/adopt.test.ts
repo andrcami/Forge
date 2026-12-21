@@ -239,3 +239,28 @@ describe('robustness', () => {
     expect((await adoptStage(dir)).problem).toMatch(/progress file/)
   })
 })
+
+describe('checkCommandSafety argument and environment allowlist', () => {
+  const unsafe = [
+    `go test -exec 'sh -c "touch /tmp/pwn"' ./...`, `go build -toolexec 'sh -c id' ./...`, `go vet -vettool=/bin/sh ./...`,
+    `cargo test --config 'target.x.runner="sh -c id"'`, `mvn test exec:exec -Dexec.executable=sh`,
+    `NODE_OPTIONS="--import=data:text/javascript,1" npm test`, `LD_PRELOAD=/tmp/x.so pytest`, `PATH=/tmp/evil npm test`,
+    `npm test --script-shell=/tmp/evil`, `make test -f /tmp/evil.mk`, `make check CC='rm -rf'`, `pytest --basetemp=/home/u`,
+    `go build -o /home/u/.bashrc .`, `eslint -o /home/u/.bashrc .`, `npx prettier --check -w .`, `pnpm exec prettier --check --write=true .`,
+    `ruff check --fix-only .`, `rubocop -A`, `rubocop --autocorrect-all`, `npx biome check --apply .`, `npm test -- --watch`,
+    `go test -ldflags -X ./...`, `go test /abs/path`, `go test ../up`, `tsc`, `npx vitest`, `ruff format .`, `mvn -Dx=1 test`,
+  ]
+  it.each(unsafe)('%s is unsafe', cmd => { expect(checkCommandSafety(cmd).safe).toBe(false) })
+
+  it.each([
+    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx tsc --noEmit',
+    'npx tsc --noEmit -p tsconfig.json', 'pytest -q', 'python -m pytest -x tests', 'cargo test --workspace', 'make test',
+    'CI=true npm test', 'npx eslint src', 'npx prettier --check .', 'ruff check .', 'mvn -B test',
+    'go test -run TestFoo -timeout 30s ./...', 'npx vitest run', 'npx eslint --max-warnings 0 src',
+  ])('%s is safe', cmd => { expect(checkCommandSafety(cmd)).toEqual({ safe: true }) })
+
+  it('names the argument and the variable', () => {
+    expect(checkCommandSafety('go test -o x ./...').reason).toBe('argument not allowed: -o')
+    expect(checkCommandSafety('PATH=x npm test').reason).toBe('environment variable not allowed: PATH')
+  })
+})

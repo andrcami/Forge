@@ -137,7 +137,7 @@ export async function countSourceFiles(cwd: string): Promise<{ count: number; ex
   const listed = await simpleGit(cwd).raw(['ls-files', '-z'])
   let count = 0
   let excluded = 0
-  for (const path of listed.split('\0').map(p => p.trim()).filter(Boolean)) {
+  for (const path of listed.split('\0').filter(Boolean)) {
     const segs = path.split('/')
     const name = segs[segs.length - 1]
     const dot = name.lastIndexOf('.')
@@ -164,7 +164,9 @@ const UNSAFE: string[][] = [
 const DENIED_STEMS = ['deploy', 'release', 'publish', 'migrat', 'push']
 const DENIED_WORDS = ['dd', 'mkfs', 'curl', 'wget']
 const CHECK = /^(test|tests|lint|typecheck|type-check|check|build|vet|fmt-check|format-check|ci-test)(:[a-z0-9-]+)?$/
-const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=\S*$/
+const ENV_ALLOWED = new Set(['CI', 'NODE_ENV', 'TZ', 'LANG', 'FORCE_COLOR', 'NO_COLOR'])
+const ENV_ASSIGN = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/
+const ENV_VALUE = /^[A-Za-z0-9_.-]*$/
 
 /** The first reason a part must never run, or null. `words` are whitespace words, as typed. */
 function denied(words: string[]): string | null {
@@ -185,43 +187,126 @@ function denied(words: string[]): string | null {
   return null
 }
 
-/** Whether `words` is one of the read-only check commands. */
-function allowed(words: string[]): boolean {
-  const [prog, a, b] = words
-  const rest = words.slice(1)
-  if (rest.some(w => w === '--fix' || w === '--write')) return false
-  const tool = (w: string[]): boolean => {
-    const [t, first] = w
-    switch (t) {
-      case 'tsc': case 'eslint': case 'vitest': case 'jest': return true
-      case 'prettier': return w.includes('--check')
-      case 'biome': return first === 'check'
-      case 'playwright': return first === 'test'
-      default: return false
+const WORD = /^[A-Za-z0-9_]+$/
+const INT = /^\d+$/
+const DURATION = /^\d+(ms|s|m|h)?$/
+
+/** A relative path or package pattern: no absolute, home, drive, or parent segment, and no leading dash. */
+function isPath(a: string): boolean {
+  return /^[A-Za-z0-9_.@*+][A-Za-z0-9_./@*+:-]*$/.test(a) && !a.split('/').includes('..') && !/^[A-Za-z]:/.test(a)
+}
+
+interface ArgSpec {
+  bool?: string[]
+  val?: Record<string, RegExp>
+  words?: string[]            // literal positional words (goals, `run`)
+  paths?: boolean
+  need?: string[]             // at least one of these flags or words must be present
+}
+
+/** null when every argument is allowed, else the first offending argument (or what is missing). */
+function badArg(args: string[], spec: ArgSpec): { arg: string } | { missing: string } | null {
+  const seen = new Set<string>()
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (spec.bool?.includes(a)) { seen.add(a); continue }
+    if (a.startsWith('-')) {
+      const eq = a.indexOf('=')
+      const name = eq < 0 ? a : a.slice(0, eq)
+      const re = spec.val?.[name]
+      if (!re) return { arg: a }
+      const v = eq < 0 ? args[++i] : a.slice(eq + 1)
+      if (v === undefined || !re.test(v)) return { arg: a }
+      seen.add(name)
+      continue
     }
+    if (spec.words?.includes(a)) { seen.add(a); continue }
+    if (spec.paths && isPath(a)) continue
+    return { arg: a }
   }
-  switch (prog) {
-    case 'go': return ['test', 'vet', 'build'].includes(a)
-    case 'golangci-lint': return a === 'run'
-    case 'npm': return a === 'test' || (a === 'run' && CHECK.test(b ?? ''))
-    case 'pnpm': return a === 'test' || (a === 'run' && CHECK.test(b ?? '')) || (a === 'exec' && tool(words.slice(2)))
-    case 'yarn': return a === 'test' || CHECK.test(a ?? '') || tool(rest)
-    case 'bun': return a === 'test' || (a === 'run' && CHECK.test(b ?? ''))
-    case 'npx': return tool(rest)
-    case 'tsc': case 'eslint': return true
-    case 'pytest': case 'mypy': case 'flake8': case 'rspec': case 'rubocop': return true
-    case 'python': case 'python3': return a === '-m' && ['pytest', 'mypy', 'ruff', 'unittest'].includes(b)
-    case 'ruff': return a === 'check' || (a === 'format' && words.includes('--check'))
-    case 'black': return words.includes('--check')
-    case 'cargo': return ['test', 'check', 'clippy', 'build'].includes(a) || (a === 'fmt' && words.includes('--check'))
-    case 'mvn': case './mvnw': return ['test', 'verify', 'compile'].includes(a)
-    case 'gradle': case './gradlew': return ['test', 'check', 'build'].includes(a)
-    case 'dotnet': return a === 'test' || a === 'build'
-    case 'bundle': return a === 'exec' && (b === 'rspec' || b === 'rubocop')
-    case 'make': case 'just': return CHECK.test(a ?? '')
-    default: return false
+  if (spec.need && !spec.need.some(n => seen.has(n))) return { missing: spec.need.join(' or ') }
+  return null
+}
+
+const GO: ArgSpec = {
+  bool: ['-v', '-race', '-short', '-cover'], paths: true,
+  val: { '-count': INT, '-timeout': DURATION, '-run': /^[A-Za-z0-9_|^$.*()-]+$/, '-tags': /^[a-z0-9_,]+$/ },
+}
+const PATHS: ArgSpec = { paths: true }
+
+/** The spec for a JS tool run through npx, pnpm exec, or yarn; null when the tool is not a check. */
+function toolSpec(tool: string, args: string[]): ArgSpec | null {
+  switch (tool) {
+    case 'tsc': return { bool: ['--noEmit', '--pretty'], val: { '-p': /^\S+$/, '--project': /^\S+$/ }, paths: true, need: ['--noEmit'] }
+    case 'eslint': return { val: { '--max-warnings': INT, '--ext': /^[A-Za-z0-9_.,-]+$/ }, paths: true }
+    case 'prettier': return { bool: ['--check', '-c'], paths: true, need: ['--check', '-c'] }
+    case 'biome': return args[0] === 'check' ? { words: ['check'], paths: true } : null
+    case 'vitest': return args[0] === 'run' ? { words: ['run'], paths: true } : null
+    case 'jest': return PATHS
+    case 'playwright': return args[0] === 'test' ? { words: ['test'], paths: true } : null
+    default: return null
   }
 }
+
+/** Why `words` may not run, or null when it is one of the read-only check commands with allowed arguments. */
+function allowed(words: string[]): { arg?: string; missing?: string } | 'program' | null {
+  const [prog, a, b] = words
+  const rest = words.slice(1)
+  const run = (args: string[], spec: ArgSpec | null) => {
+    if (!spec) return 'program' as const
+    const bad = badArg(args, spec)
+    return bad ? ('arg' in bad ? { arg: bad.arg } : { missing: bad.missing }) : null
+  }
+  const tool = (w: string[]) => run(w.slice(1), toolSpec(w[0], w.slice(1)))
+  const exact = (args: string[]) => run(args, { words: args.length ? [args[0]] : [] })
+  const none = (args: string[]) => (args.length ? { arg: args[0] } : null)
+  switch (prog) {
+    case 'go': return ['test', 'vet', 'build'].includes(a) ? run(words.slice(2), GO) : 'program'
+    case 'golangci-lint': return a === 'run' ? run(words.slice(2), { val: { '--timeout': DURATION }, paths: true }) : 'program'
+    case 'npm': case 'bun':
+      if (a === 'test') return none(words.slice(2))
+      return a === 'run' && CHECK.test(b ?? '') ? none(words.slice(3)) : 'program'
+    case 'pnpm':
+      if (a === 'test') return none(words.slice(2))
+      if (a === 'run' && CHECK.test(b ?? '')) return none(words.slice(3))
+      return a === 'exec' && words.length > 2 ? tool(words.slice(2)) : 'program'
+    case 'yarn':
+      if (a === 'test' || CHECK.test(a ?? '')) return none(words.slice(2))
+      return a ? tool(rest) : 'program'
+    case 'npx': return a ? tool(rest) : 'program'
+    case 'tsc': case 'eslint': return tool(words)
+    case 'pytest': return run(rest, PYTEST)
+    case 'python': case 'python3':
+      if (a !== '-m') return 'program'
+      if (b === 'pytest') return run(words.slice(3), PYTEST)
+      if (b === 'mypy') return run(words.slice(3), MYPY)
+      if (b === 'ruff') return allowed(['ruff', ...words.slice(3)])
+      return b === 'unittest' ? run(words.slice(3), PATHS) : 'program'
+    case 'ruff':
+      if (a === 'check') return run(words.slice(2), { bool: ['--quiet'], paths: true })
+      return a === 'format' ? run(words.slice(2), { bool: ['--check', '--quiet'], paths: true, need: ['--check'] }) : 'program'
+    case 'mypy': return run(rest, MYPY)
+    case 'flake8': case 'rspec': case 'rubocop': return run(rest, PATHS)
+    case 'black': return run(rest, { bool: ['--check'], paths: true, need: ['--check'] })
+    case 'cargo':
+      if (a === 'fmt') return run(words.slice(2), { bool: ['--check'], need: ['--check'] })
+      return ['test', 'check', 'clippy', 'build'].includes(a)
+        ? run(words.slice(2), { bool: ['--all', '--workspace', '--all-targets', '--all-features', '-q', '--locked'] }) : 'program'
+    case 'mvn': case './mvnw':
+      return run(rest, { bool: ['-q', '-B', '-o', '--batch-mode', '--offline'], words: ['test', 'verify', 'compile', 'validate'],
+        need: ['test', 'verify', 'compile', 'validate'] })
+    case 'gradle': case './gradlew':
+      return run(rest, { bool: ['--offline', '-q', '--no-daemon'], words: ['test', 'check', 'build'], need: ['test', 'check', 'build'] })
+    case 'dotnet':
+      return a === 'test' || a === 'build'
+        ? run(words.slice(2), { bool: ['--nologo', '--no-restore'], val: { '-v': /^(q|m|minimal|quiet)$/, '--verbosity': /^(q|m|minimal|quiet)$/ } }) : 'program'
+    case 'bundle': return a === 'exec' && (b === 'rspec' || b === 'rubocop') ? run(words.slice(3), PATHS) : 'program'
+    case 'make': case 'just': return CHECK.test(a ?? '') ? none(words.slice(2)) : 'program'
+    default: return 'program'
+  }
+}
+const PYTEST: ArgSpec = { bool: ['-q', '-v', '-x', '--no-header'], val: { '--maxfail': INT, '-k': WORD, '-m': WORD }, paths: true }
+const MYPY: ArgSpec = { bool: ['--strict'], paths: true }
 
 /**
  * Default-deny: a check command is safe only when it has no shell metacharacter that changes
@@ -235,10 +320,19 @@ export function checkCommandSafety(cmd: string): { safe: boolean; reason?: strin
   if (meta) return { safe: false, reason: `shell metacharacter: ${meta}` }
   for (const part of cmd.split(/&&|\|\||;|\|/)) {
     const words = part.trim().split(/\s+/).filter(Boolean)
-    while (words.length && ENV_ASSIGN.test(words[0])) words.shift()
-    const bad = denied(words)
+    const env: string[] = []
+    while (words.length && ENV_ASSIGN.test(words[0])) env.push(words.shift()!)
+    const bad = denied([...env, ...words])
     if (bad) return { safe: false, reason: `"${part.trim()}" contains "${bad}"` }
-    if (!words.length || !allowed(words)) return { safe: false, reason: `not an allowed check command: ${part.trim()}` }
+    for (const e of env) {
+      const m = ENV_ASSIGN.exec(e)!
+      if (!ENV_ALLOWED.has(m[1]) || !ENV_VALUE.test(m[2])) return { safe: false, reason: `environment variable not allowed: ${m[1]}` }
+    }
+    const stray = words.find(w => /['"$]/.test(w) || /=([/~\\]|[A-Za-z]:)/.test(w))
+    if (stray) return { safe: false, reason: `argument not allowed: ${stray}` }
+    const r = words.length ? allowed(words) : 'program'
+    if (r === 'program' || (r && 'missing' in r && r.missing)) return { safe: false, reason: `not an allowed check command: ${part.trim()}` }
+    if (r && 'arg' in r) return { safe: false, reason: `argument not allowed: ${r.arg}` }
   }
   return { safe: true }
 }
