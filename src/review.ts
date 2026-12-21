@@ -131,7 +131,7 @@ async function carriedMarker(cwd: string, sha: string, all: ReviewMarker[]): Pro
     let ancestor = false
     try { ancestor = (await git.raw(['merge-base', m.sha, sha])).trim().toLowerCase() === m.sha.toLowerCase() } catch { continue }
     if (!ancestor) continue
-    const changed = (await git.raw(['-c', 'core.quotepath=false', 'diff', '--name-only', m.sha, sha])).split(/\r?\n/).filter(Boolean)
+    const changed = (await git.raw(['-c', 'core.quotepath=false', 'diff', '--no-renames', '--no-ext-diff', '--name-only', m.sha, sha])).split(/\r?\n/).filter(Boolean)
     return changed.every(p => CARRY_PATH.test(p)) ? m : null
   }
   return null

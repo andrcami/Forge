@@ -83,7 +83,7 @@ function carriedMarker(dir, names, sha, git) {
       .sort((a, b) => String(b.reviewedAt ?? '').localeCompare(String(a.reviewedAt ?? '')))
     for (const m of markers) {
       try { git('merge-base', '--is-ancestor', m.sha, sha) } catch { continue } // exit 1: not an ancestor
-      const changed = git('-c', 'core.quotepath=false', 'diff', '--name-only', m.sha, sha).split(/\r?\n/).filter(Boolean)
+      const changed = git('-c', 'core.quotepath=false', 'diff', '--no-renames', '--no-ext-diff', '--name-only', m.sha, sha).split(/\r?\n/).filter(Boolean)
       return changed.every(p => CARRY_PATH.test(p)) ? m : null
     }
   } catch {}

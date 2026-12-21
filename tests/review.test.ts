@@ -157,6 +157,17 @@ describe('review marker', () => {
       }
     })
 
+    it('does not carry over when a code file is renamed into docs/context/', async () => {
+      await mkdir(join(dir, 'internal'), { recursive: true })
+      await writeFile(join(dir, 'internal/x.go'), 'package x\n'.repeat(20))
+      await simpleGit(dir).add('.'); await simpleGit(dir).commit('code')
+      await writeMarker(dir, base())
+      await mkdir(join(dir, 'docs/context'), { recursive: true })
+      await simpleGit(dir).raw(['mv', 'internal/x.go', 'docs/context/x.go'])
+      await simpleGit(dir).commit('move')
+      expect(await reviewStatus(dir)).toMatchObject({ carried: false, marker: null })
+    })
+
     it('does not carry over from a marker whose sha is not an ancestor of HEAD', async () => {
       const g = simpleGit(dir)
       const start = await headSha(dir)

@@ -273,6 +273,19 @@ describe('review hold on a pull request', () => {
     expect(await why()).toMatch(/older commit/)
   })
 
+  it('does not carry a review over when a code file is renamed into docs/context/', async () => {
+    await state()
+    mkdirSync(join(repo, 'internal'), { recursive: true })
+    writeFileSync(join(repo, 'internal/x.go'), 'package x\n'.repeat(20))
+    git('add', '--', 'internal/x.go')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'code')
+    await mark(head(), 'pass')
+    mkdirSync(join(repo, 'docs/context'), { recursive: true })
+    git('mv', 'internal/x.go', 'docs/context/x.go')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'move')
+    expect(await why()).toMatch(/older commit/)
+  })
+
   it('does not carry a review over from a sha that is not an ancestor of HEAD', async () => {
     await state()
     const start = head()
