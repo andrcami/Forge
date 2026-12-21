@@ -26,6 +26,7 @@ import {
 import { resolveClaudeBin, systemDeps } from '../../src/claude-bin.js'
 import { record, type SampleResult } from './receipt.js'
 import { refusedCommands, resumePrompt } from './refusals.js'
+import { commandPrograms } from './commands.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
@@ -87,22 +88,9 @@ const PHASE_PROMPT: Record<string, string> = {
 /** Phases that run the project's own commands (docs/forge/commands.json): their programs are allowed too. */
 const RUNS_PROJECT_COMMANDS = new Set(['review'])
 
-/**
- * The programs a project's commands start, each part of a chain included:
- * `go mod download && go test ./...` gives `go`. A VAR=value prefix is skipped.
- */
-async function commandPrograms(cwd: string): Promise<string[]> {
-  let commands: Record<string, unknown>
-  try { commands = JSON.parse(await readFile(join(cwd, 'docs', 'forge', 'commands.json'), 'utf8')) } catch { return [] }
-  const out = new Set<string>()
-  for (const v of Object.values(commands)) {
-    if (typeof v !== 'string') continue
-    for (const part of v.split(/&&|\|\||;|\|/)) {
-      const prog = part.trim().split(/\s+/).find(w => !/^\w+=/.test(w))
-      if (prog && /^[\w./-]+$/.test(prog)) out.add(prog)
-    }
-  }
-  return [...out]
+/** The programs the workspace's docs/forge/commands.json starts; none when it is missing or invalid. */
+async function projectPrograms(cwd: string): Promise<string[]> {
+  try { return commandPrograms(JSON.parse(await readFile(join(cwd, 'docs', 'forge', 'commands.json'), 'utf8'))) } catch { return [] }
 }
 
 /** A `stage:<name>` phase runs a stage the sample's own blueprint adds. */
@@ -177,7 +165,7 @@ type PhaseOpts = {
 const RESUMED_PHASES = new Set(['build'])
 
 async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<number> {
-  if (RUNS_PROJECT_COMMANDS.has(phase)) opts = { ...opts, tools: await commandPrograms(cwd) }
+  if (RUNS_PROJECT_COMMANDS.has(phase)) opts = { ...opts, tools: await projectPrograms(cwd) }
   const first = await runClaude(cwd, phase, ['-p', phasePrompt(phase)], opts)
   if (opts.yolo || !RESUMED_PHASES.has(phase)) return first.code
   const { sessionId, refused } = refusedCommands(first.stdout)

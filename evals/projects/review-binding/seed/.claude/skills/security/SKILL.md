@@ -12,7 +12,7 @@ re-litigate these in code.
 
 | Boundary | Input from | Reaches | Rule |
 |---|---|---|---|
-| Inbound webhook (`internal/receive`) | providers, over the internet | the event log, then consumers | verify the HMAC signature before anything else; reject with 401 and keep nothing |
+| Inbound webhook (`internal/receive`) | providers, over the internet | the event log, then consumers | verify the HMAC signature before storing; reject with 401 and keep nothing |
 | Outbound delivery (`internal/deliver`) | relay | internal consumers | send only to configured consumer URLs; never follow redirects to other hosts |
 
 ## Binding rules
