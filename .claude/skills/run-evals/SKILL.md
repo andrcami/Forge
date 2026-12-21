@@ -80,3 +80,7 @@ the files being merged.
   run. Check that no other PR that changes digested files will merge first.
   A merge after the run changes the digested files, and the full set must run
   again. (PR #28)
+- In a new worktree, make an empty `node_modules` folder before you run the
+  evals in Docker. The compose file mounts the repo read-only, so Docker
+  cannot make the mount point itself. Then the container does not start and
+  no sample runs. Do not make it a junction to another checkout. (PR #37)
