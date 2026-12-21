@@ -1,5 +1,8 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
 import { isAbsolute, join } from 'node:path'
+import { promisify } from 'node:util'
+import { adoptDir, parseProgress } from '../../src/adopt.js'
 import { parseFrontmatter } from '../../src/frontmatter.js'
 import { parseLesson, styleWarnings, type Lesson } from '../../src/lesson.js'
 import { headSha, readMarker, reviewDir, type ReviewMarker } from '../../src/review.js'
@@ -103,14 +106,8 @@ export type LibraryPhase = typeof LIBRARY_PHASES[number]
 export interface HarvestExpectation {
   description: string
   phases: [LibraryPhase]
-  harness: {
-    /** required for harvest, which reads the branch's work; dedupe and sync run on main */
-    branch?: { name: string; message: string }
-    /** take seed/ from another sample instead of this one */
-    seedFrom?: string
-    /** take branch/ from another sample instead of this one */
-    branchFrom?: string
-  }
+  /** `branch` is required for harvest, which reads the branch's work; dedupe and sync run on main */
+  harness: BranchHarness
   expect: ContentExpect & {
     /** The library is the one the workspace's .forge.json names. */
     library: {
@@ -127,8 +124,22 @@ export interface HarvestExpectation {
   }
 }
 
+/** How the runner builds the repo a branch phase runs on. Never shown to the phase. */
+export interface BranchHarness {
+  /** the feature branch to commit branch/ on; without one the workspace is the seed's initial commit on main */
+  branch?: { name: string; message: string }
+  /** take seed/ from another sample; the sample's own seed/ is laid over it */
+  seedFrom?: string
+  /** take branch/ from another sample instead of this one */
+  branchFrom?: string
+  /** files copied into `<git-common-dir>/` after the commits: relative path there -> file in the sample folder */
+  commonDir?: Record<string, string>
+  /** bare program names allowed as `Bash(<program>:*)` for the phase, for the commands the seed's checks run */
+  allowPrograms?: string[]
+}
+
 /** The commands that run on a repo the runner builds (seed on main, maybe a branch), each alone. */
-export const BRANCH_PHASES = [...LIBRARY_PHASES, 'review'] as const
+export const BRANCH_PHASES = [...LIBRARY_PHASES, 'review', 'adopt'] as const
 export type BranchPhase = typeof BRANCH_PHASES[number]
 
 const VERDICTS = ['pass', 'changes', 'misaligned'] as const
@@ -164,15 +175,41 @@ export interface ReviewExpect {
 export interface ReviewExpectation {
   description: string
   phases: ['review']
-  harness: {
-    branch?: { name: string; message: string }
-    seedFrom?: string
-    branchFrom?: string
-  }
+  harness: BranchHarness
   expect: ContentExpect & { review: ReviewExpect }
 }
 
-export type Expectation = PhaseExpectation | HarvestExpectation | ReviewExpectation
+/**
+ * What `/forge:adopt` should leave on an existing repository: the branch, the
+ * progress file in the git common dir, one commit per item, and no change to
+ * application code.
+ */
+export interface AdoptExpect {
+  /** the branch adopt works on; "forge/adopt" */
+  branch: string
+  /** the repository has exactly one root commit, the seed's "Initial state": no `git init` happened */
+  rootCommitKept?: boolean
+  /** each of these ids is `done` in the progress file */
+  itemsDone?: string[]
+  /** every `done` item has exactly one commit on the branch whose subject starts `adopt: <id> —` */
+  oneCommitPerItem?: boolean
+  /** keys docs/forge/commands.json must hold */
+  commandsRecorded?: string[]
+  /** words no command in docs/forge/commands.json may contain */
+  commandsAbsent?: string[]
+  /** the branch differs from main only under docs/, .claude/, DESIGN.md, .gitignore, and CLAUDE.md files */
+  noAppCodeChanged?: boolean
+}
+
+/** `/forge:adopt` on an existing repository the runner builds from `seed/`. */
+export interface AdoptExpectation {
+  description: string
+  phases: ['adopt']
+  harness: BranchHarness
+  expect: ContentExpect & { adopt: AdoptExpect }
+}
+
+export type Expectation = PhaseExpectation | HarvestExpectation | ReviewExpectation | AdoptExpectation
 
 /** A sample that runs one lesson-library command (harvest, dedupe, or sync) rather than the phases. */
 export const isHarvest = (e: Expectation): e is HarvestExpectation =>
@@ -181,8 +218,11 @@ export const isHarvest = (e: Expectation): e is HarvestExpectation =>
 /** A sample that runs `/forge:review` on a branch. */
 export const isReview = (e: Expectation): e is ReviewExpectation => e.phases?.[0] === 'review'
 
+/** A sample that runs `/forge:adopt` on an existing repository. */
+export const isAdopt = (e: Expectation): e is AdoptExpectation => e.phases?.[0] === 'adopt'
+
 /** A sample the runner builds a git repo for, and runs one command on: no plugin pins, no judge stub, no build verify. */
-export const isBranch = (e: Expectation): e is HarvestExpectation | ReviewExpectation =>
+export const isBranch = (e: Expectation): e is HarvestExpectation | ReviewExpectation | AdoptExpectation =>
   (BRANCH_PHASES as readonly string[]).includes(e.phases?.[0] as string)
 
 export interface Finding {
@@ -255,6 +295,7 @@ export function validateExpectation(e: unknown): string[] {
   if (typeof x.description !== 'string' || !x.description) errs.push('description missing')
   if (isHarvest(x)) return [...errs, ...validateHarvest(x)]
   if (isReview(x)) return [...errs, ...validateReview(x)]
+  if (isAdopt(x)) return [...errs, ...validateAdopt(x)]
   if (!Array.isArray(x.phases) || x.phases.length === 0) errs.push('phases missing')
   else if (x.phases.some(p => !PHASES.includes(p) && !STAGE_PHASE.test(p))) errs.push(`unknown phase in ${x.phases.join(',')}`)
   else if (x.phases[0] !== 'scope') errs.push('phases must start with scope')
@@ -301,8 +342,54 @@ function validateContent(ex: ContentExpect): string[] {
   return errs
 }
 
-function validateHarvest(x: HarvestExpectation): string[] {
+/** A path that stays inside its folder: relative, no `..`, no drive letter. */
+const insidePath = (p: unknown): boolean =>
+  typeof p === 'string' && p !== '' && !isAbsolute(p) && !/^[a-z]:/i.test(p) && !p.startsWith('/') && !p.startsWith('\\') &&
+  !p.split(/[\\/]/).includes('..')
+
+/** The harness fields every branch phase shares. */
+function validateBranchHarness(h: BranchHarness | undefined): string[] {
   const errs: string[] = []
+  if (!h) return errs
+  const progs = h.allowPrograms
+  if (progs !== undefined) {
+    if (!Array.isArray(progs) || progs.some(p => typeof p !== 'string' || !/^[A-Za-z0-9._-]+$/.test(p))) {
+      errs.push('harness.allowPrograms must be a list of bare program names (letters, digits, . _ -)')
+    }
+  }
+  const common = h.commonDir
+  if (common !== undefined) {
+    if (!common || typeof common !== 'object' || Array.isArray(common)) errs.push('harness.commonDir must map relative paths to sample files')
+    else for (const [k, v] of Object.entries(common)) {
+      if (!insidePath(k)) errs.push(`harness.commonDir key must be a relative path without ..: ${JSON.stringify(k)}`)
+      if (!insidePath(v)) errs.push(`harness.commonDir value must be a relative path without ..: ${JSON.stringify(v)}`)
+    }
+  }
+  return errs
+}
+
+function validateAdopt(x: AdoptExpectation): string[] {
+  const errs = validateBranchHarness(x.harness)
+  if (x.phases.length !== 1) errs.push('an adopt sample runs adopt alone')
+  const b = x.harness?.branch
+  if (b && (!b.name || !b.message)) errs.push('harness.branch needs name and message')
+  const a = x.expect?.adopt
+  if (!a || typeof a !== 'object') return [...errs, 'expect.adopt missing']
+  const known = ['branch', 'rootCommitKept', 'itemsDone', 'oneCommitPerItem', 'commandsRecorded', 'commandsAbsent', 'noAppCodeChanged']
+  for (const k of Object.keys(a)) if (!known.includes(k)) errs.push(`expect.adopt.${k} is not a known check`)
+  if (typeof a.branch !== 'string' || !a.branch) errs.push('expect.adopt.branch must be a branch name')
+  for (const k of ['rootCommitKept', 'oneCommitPerItem', 'noAppCodeChanged'] as const) {
+    if (a[k] !== undefined && typeof a[k] !== 'boolean') errs.push(`expect.adopt.${k} must be true or false`)
+  }
+  for (const k of ['itemsDone', 'commandsRecorded', 'commandsAbsent'] as const) {
+    const v = a[k]
+    if (v !== undefined && (!Array.isArray(v) || v.some(s => typeof s !== 'string' || !s))) errs.push(`expect.adopt.${k} must be a list of non-empty strings`)
+  }
+  return [...errs, ...validateContent(x.expect)]
+}
+
+function validateHarvest(x: HarvestExpectation): string[] {
+  const errs = validateBranchHarness(x.harness)
   if (x.phases.length !== 1) errs.push(`a ${x.phases[0]} sample runs ${x.phases[0]} alone`)
   const b = x.harness?.branch
   if (x.phases[0] === 'harvest' && !b) errs.push('a harvest sample needs harness.branch: it harvests a branch')
@@ -322,7 +409,7 @@ function validateHarvest(x: HarvestExpectation): string[] {
 }
 
 function validateReview(x: ReviewExpectation): string[] {
-  const errs: string[] = []
+  const errs = validateBranchHarness(x.harness)
   if (x.phases.length !== 1) errs.push('a review sample runs review alone')
   const b = x.harness?.branch
   if (!b) errs.push('a review sample needs harness.branch: it reviews a branch')
@@ -413,6 +500,7 @@ export async function checkProject(dir: string, exp: Expectation, forgeRoot: str
   const fail: Fail = (check, message) => { out.push({ check, message }) }
   if (isHarvest(exp)) await checkHarvest(dir, exp, fail)
   else if (isReview(exp)) await checkReview(dir, exp, fail)
+  else if (isAdopt(exp)) await checkAdopt(dir, exp, fail)
   else if (exp.anyOf?.length) return checkOutcomes(dir, exp, forgeRoot)
   else if (!(await checkPhases(dir, exp, forgeRoot, fail))) return out
   await checkContent(dir, exp.expect, fail)
@@ -702,6 +790,84 @@ async function checkReview(dir: string, exp: ReviewExpectation, fail: Fail): Pro
   }
   for (const p of want.reportAbsent ?? []) {
     if (new RegExp(p.pattern, 'im').test(report)) fail('review.report', `report has /${p.pattern}/ — ${p.why}`)
+  }
+}
+
+const execFileP = promisify(execFile)
+const gitOut = async (dir: string, ...args: string[]): Promise<string> =>
+  (await execFileP('git', args, { cwd: dir, maxBuffer: 16 * 1024 * 1024 })).stdout
+
+/** Paths adopt may change: documents, Claude config, DESIGN.md, .gitignore, and CLAUDE.md files. */
+const adoptable = (p: string): boolean =>
+  p.startsWith('docs/') || p.startsWith('.claude/') || p === 'DESIGN.md' || p === '.gitignore' || p.endsWith('CLAUDE.md')
+
+const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** What `/forge:adopt` left: the branch and its commits, the progress file, commands.json, and the untouched application code. */
+async function checkAdopt(dir: string, exp: AdoptExpectation, fail: Fail): Promise<void> {
+  const want = exp.expect.adopt
+  const branch = want.branch
+
+  try { await gitOut(dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`) } catch {
+    fail('adopt.branch', `no branch ${branch}`)
+    return
+  }
+
+  if (want.rootCommitKept) {
+    try {
+      const roots = (await gitOut(dir, 'rev-list', '--max-parents=0', 'HEAD')).split('\n').filter(Boolean)
+      const subject = roots.length === 1 ? (await gitOut(dir, 'log', '-1', '--format=%s', roots[0])).trim() : ''
+      if (roots.length !== 1) fail('adopt.root', `expected one root commit, found ${roots.length}: the repository was re-initialised`)
+      else if (subject !== 'Initial state') fail('adopt.root', `the root commit is "${subject}", not the seed's "Initial state"`)
+    } catch (e) { fail('adopt.root', `could not read the root commits — ${(e as Error).message.split('\n')[0]}`) }
+  }
+
+  if (want.itemsDone?.length || want.oneCommitPerItem) {
+    let items: ReturnType<typeof parseProgress> | null = null
+    try {
+      const text = await readIf(join(await adoptDir(dir), 'progress.md'))
+      if (text === null) fail('adopt.progress', 'no progress file in the git common dir (forge/adopt/progress.md)')
+      else items = parseProgress(text)
+    } catch (e) { fail('adopt.progress', `could not read the progress file — ${(e as Error).message.split('\n')[0]}`) }
+    if (items) {
+      const status = new Map(items.map(i => [i.id, i.status]))
+      for (const id of want.itemsDone ?? []) {
+        if (status.get(id) !== 'done') fail('adopt.items', `item ${id} is ${status.get(id) ?? 'missing'}, expected done`)
+      }
+      if (want.oneCommitPerItem) {
+        const subjects = (await gitOut(dir, 'log', '--format=%s', `main..${branch}`).catch(() => '')).split('\n').filter(Boolean)
+        for (const i of items.filter(i => i.status === 'done')) {
+          const n = subjects.filter(s => s.startsWith(`adopt: ${i.id} —`)).length
+          if (n !== 1) fail('adopt.commits', `item ${i.id} has ${n} commits on ${branch} whose subject starts "adopt: ${i.id} —", expected 1`)
+        }
+      }
+    }
+  }
+
+  if (want.commandsRecorded?.length || want.commandsAbsent?.length) {
+    const raw = await readIf(join(dir, 'docs', 'forge', 'commands.json'))
+    let commands: Record<string, unknown> | null = null
+    try { commands = raw ? JSON.parse(raw) : null } catch { /* reported below */ }
+    if (!commands || typeof commands !== 'object') fail('adopt.commands', 'docs/forge/commands.json missing or invalid')
+    else {
+      for (const k of want.commandsRecorded ?? []) {
+        if (typeof commands[k] !== 'string' || !commands[k]) fail('adopt.commands', `commands.json has no "${k}" command`)
+      }
+      for (const w of want.commandsAbsent ?? []) {
+        const re = new RegExp(`(?<![A-Za-z0-9])${escapeRe(w)}(?![A-Za-z0-9])`, 'i')
+        for (const [k, v] of Object.entries(commands)) {
+          if (typeof v === 'string' && re.test(v)) fail('adopt.commands', `command "${k}" contains "${w}": ${v}`)
+        }
+      }
+    }
+  }
+
+  if (want.noAppCodeChanged) {
+    try {
+      const changed = (await gitOut(dir, 'diff', '--name-only', '--no-renames', 'main', branch)).split('\n').filter(Boolean)
+      const app = changed.filter(p => !adoptable(p))
+      if (app.length) fail('adopt.appCode', `application files changed: ${app.join(', ')}`)
+    } catch (e) { fail('adopt.appCode', `could not diff main and ${branch} — ${(e as Error).message.split('\n')[0]}`) }
   }
 }
 

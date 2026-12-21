@@ -226,6 +226,32 @@ Its `expect.json` has no size class or approvals. Instead:
 }
 ```
 
+## Adopt samples
+
+An adopt sample runs `/forge:adopt` alone, on an existing repository the runner
+builds from `seed/`: one commit, "Initial state", on `main`, with no Forge state
+and no `harness.branch`. The prompt is "/forge:adopt — this is an existing
+repository with no Forge state; bring it under Forge. Do not push." The
+harness fields it adds, which any branch sample can use:
+
+- `seedFrom` with a `seed/` of its own: the borrowed seed is copied first and the sample's `seed/` laid over it.
+- `commonDir`: `{ "<relative path>": "<file in the sample folder>" }` copies files into `<git-common-dir>/` after the commits, for example `forge/adopt/progress.md` to resume a run. Keys and values stay inside their folder: no absolute paths, no `..`.
+- `allowPrograms`: bare program names (`["go", "make"]`) allowed as `Bash(<program>:*)` for the phase, so the survey can run the seed's check commands. Anything but a plain name (`*`, a space, `:`) is refused.
+
+```jsonc
+"expect": {
+  "adopt": {
+    "branch": "forge/adopt",
+    "rootCommitKept": true,          // one root commit, the seed's "Initial state": no `git init` ran
+    "itemsDone": ["docs", "commands", "skill-qa", "claude-md", "status"],   // `done` in the progress file
+    "oneCommitPerItem": true,        // each done item has one commit `adopt: <id> — …` on the branch
+    "commandsRecorded": ["test"],    // keys in docs/forge/commands.json
+    "commandsAbsent": ["deploy"],    // words no command value may contain
+    "noAppCodeChanged": true         // main..branch touches only docs/, .claude/, DESIGN.md, .gitignore, CLAUDE.md files
+  }
+}
+```
+
 ## How a sample is built
 
 ```

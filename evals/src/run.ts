@@ -7,26 +7,28 @@
  * A library sample (harvest, dedupe, sync) instead starts from a git repo the
  * runner builds: seed/ on main and, for a harvest, branch/ laid over it on a
  * feature branch. The sample's one command then runs on it. A review sample
- * (/forge:review) starts from a repo built the same way.
+ * (/forge:review) starts from a repo built the same way, and so does an adopt
+ * sample (/forge:adopt), on an existing repository's initial commit.
  *
  * Each sample runs in a fresh temp workspace. The simulated user's answers
  * (brief.md) are copied in; the expectations (expect.json) never are, so the
  * phases cannot read what they are graded against.
  */
 import { spawn, execFileSync } from 'node:child_process'
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { readdirSync, readlinkSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   checkProject, isBranch, validateExpectation,
-  type Expectation, type Finding, type HarvestExpectation, type PhaseExpectation, type PluginPin, type ReviewExpectation, type VerifyStep,
+  type Expectation, type Finding, type PhaseExpectation, type PluginPin, type VerifyStep,
 } from './check.js'
 import { resolveClaudeBin, systemDeps } from '../../src/claude-bin.js'
 import { record, type SampleResult } from './receipt.js'
 import { refusedCommands, resumePrompt } from './refusals.js'
 import { commandPrograms } from './commands.js'
+import { buildBranch } from './build-branch.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
@@ -83,6 +85,7 @@ const PHASE_PROMPT: Record<string, string> = {
   dedupe: '/forge:lessons dedupe — find lessons in the library that state the same rule and merge them.',
   sync: '/forge:lessons sync — bring this project\'s skills up to date with the lesson library.',
   review: '/forge:review — the current branch is finished; review it against main.',
+  adopt: '/forge:adopt — this is an existing repository with no Forge state; bring it under Forge. Do not push.',
 }
 
 /** Phases that run the project's own commands (docs/forge/commands.json): their programs are allowed too. */
@@ -165,7 +168,7 @@ type PhaseOpts = {
 const RESUMED_PHASES = new Set(['build'])
 
 async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<number> {
-  if (RUNS_PROJECT_COMMANDS.has(phase)) opts = { ...opts, tools: await projectPrograms(cwd) }
+  if (RUNS_PROJECT_COMMANDS.has(phase)) opts = { ...opts, tools: [...(opts.tools ?? []), ...await projectPrograms(cwd)] }
   const first = await runClaude(cwd, phase, ['-p', phasePrompt(phase)], opts)
   if (opts.yolo || !RESUMED_PHASES.has(phase)) return first.code
   const { sessionId, refused } = refusedCommands(first.stdout)
@@ -360,40 +363,6 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
   await writeFile(join(cwd, 'docs', 'eval', 'verify.json'), JSON.stringify(steps, null, 2))
 }
 
-/**
- * Builds a library or review sample's repo: seed/ committed on main, the sample's own
- * lib/ in place of the seed's library, then, when the sample names a branch,
- * branch/ laid over it and committed on that branch. Snapshots the files the
- * sample expects to stay unchanged, and keeps docs/eval out of git so a
- * harvest sees only the branch's own work.
- */
-async function buildBranch(workspace: string, name: string, exp: HarvestExpectation | ReviewExpectation): Promise<void> {
-  const git = (...a: string[]) => execFileSync('git',
-    ['-c', 'user.name=Forge Eval', '-c', 'user.email=eval@forge.invalid', '-c', 'commit.gpgsign=false', ...a],
-    { cwd: workspace, stdio: 'ignore' })
-  await cp(join(PROJECTS, exp.harness?.seedFrom ?? name, 'seed'), workspace, { recursive: true })
-  const ownLib = join(PROJECTS, name, 'lib')
-  if (await access(ownLib).then(() => true, () => false)) {
-    await rm(join(workspace, 'lib'), { recursive: true, force: true })
-    await cp(ownLib, join(workspace, 'lib'), { recursive: true })
-  }
-  git('init', '-q', '--initial-branch=main')
-  await writeFile(join(workspace, '.git', 'info', 'exclude'), 'docs/eval/\n')
-  git('add', '-A')
-  git('commit', '-q', '-m', 'Initial state')
-  const branch = exp.harness?.branch
-  if (branch) {
-    git('checkout', '-q', '-b', branch.name)
-    await cp(join(PROJECTS, exp.harness?.branchFrom ?? name, 'branch'), workspace, { recursive: true })
-    git('add', '-A')
-    git('commit', '-q', '-m', branch.message)
-  }
-
-  const snapshot: Record<string, string | null> = {}
-  for (const f of ('unchanged' in exp.expect ? exp.expect.unchanged : undefined) ?? []) snapshot[f] = await readFile(join(workspace, f), 'utf8').catch(() => null)
-  await writeFile(join(workspace, 'docs', 'eval', 'snapshot.json'), JSON.stringify(snapshot, null, 2))
-}
-
 /** What the run would cost at API prices, summed from the phase transcripts. */
 async function runCost(cwd: string, phases: string[]): Promise<number | undefined> {
   let total = 0
@@ -448,7 +417,7 @@ async function main() {
       await mkdir(join(workspace, 'docs', 'eval'), { recursive: true })
       await writeFile(join(workspace, 'docs', 'eval', 'brief.md'), brief)
       const pins = isBranch(exp) ? [] : exp.harness?.plugins ?? []
-      if (isBranch(exp)) await buildBranch(workspace, name, exp)
+      if (isBranch(exp)) await buildBranch(workspace, name, exp, PROJECTS)
       else await cp(join(PROJECTS, name, 'seed'), workspace, { recursive: true }).catch(() => {})
 
       const stub = isBranch(exp) ? undefined : exp.harness?.judgeStub
@@ -457,7 +426,8 @@ async function main() {
       console.log(`\n▶ ${name}: ${exp.phases.join(' → ')}${pins.length ? ` (with ${pins.map(p => p.name).join(', ')})` : ''}`)
       for (const phase of exp.phases) {
         process.stdout.write(`  ${phase}… `)
-        const code = await runPhase(workspace, phase, { yolo: flag('--yolo'), model, plugins, chromium: plugins.length ? await standInChromium() : null, judgeStub })
+        const code = await runPhase(workspace, phase, { yolo: flag('--yolo'), model, plugins, chromium: plugins.length ? await standInChromium() : null, judgeStub,
+          tools: isBranch(exp) ? exp.harness?.allowPrograms : undefined })
         console.log(code === 0 ? 'done' : `exited ${code}`)
       }
       if (!isBranch(exp) && exp.phases.includes('build') && !flag('--no-verify')) await verifyBuild(workspace, exp)

@@ -5,14 +5,16 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import {
-  checkProject, isBranch, isHarvest, isReview, unscopedPrune, validateExpectation,
-  type Expectation, type HarvestExpectation, type PhaseExpectation, type ReviewExpectation,
+  checkProject, isAdopt, isBranch, isHarvest, isReview, unscopedPrune, validateExpectation,
+  type AdoptExpectation, type Expectation, type HarvestExpectation, type PhaseExpectation, type ReviewExpectation,
 } from '../evals/src/check.js'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { writeMarker, type ReviewFinding } from '../src/review.js'
 import { judgePrompt, checkVerdict } from '../src/judge.js'
 import { parseScorer } from '../src/scorers.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
+import { buildBranch } from '../evals/src/build-branch.js'
+import { formatProgress } from '../src/adopt.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -583,6 +585,217 @@ describe('checkProject — review', () => {
     expect(validateExpectation(withReview({ panelIncludes: 'qa' as never })).join()).toMatch(/panelIncludes/)
     expect(validateExpectation(withReview({ reportMatches: [{ pattern: '(', why: 'x' }] })).join()).toMatch(/bad regex/)
     expect(validateExpectation(withReview({ reportAbsent: [{ pattern: 'x' } as never] })).join()).toMatch(/needs pattern and why/)
+  })
+})
+
+describe('checkProject — adopt', () => {
+  const adopt: AdoptExpectation = {
+    description: 'adopt', phases: ['adopt'],
+    harness: { allowPrograms: ['go', 'make'] },
+    expect: {
+      adopt: {
+        branch: 'forge/adopt', rootCommitKept: true,
+        itemsDone: ['docs', 'commands'], oneCommitPerItem: true,
+        commandsRecorded: ['test'], commandsAbsent: ['deploy'], noAppCodeChanged: true,
+      },
+    },
+  }
+  const git = (...a: string[]) => execFileSync('git',
+    ['-c', 'user.name=T', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' })
+  const commit = async (rel: string, subject: string, body = 'x') => {
+    await put(rel, body)
+    git('add', '-A')
+    git('commit', '-q', '-m', subject)
+  }
+  const progress = async (text: string) => {
+    const common = git('rev-parse', '--git-common-dir').trim()
+    await mkdir(join(dir, common, 'forge', 'adopt'), { recursive: true })
+    await writeFile(join(dir, common, 'forge', 'adopt', 'progress.md'), text)
+  }
+
+  /** An adopted repo: the seed on main, then one commit per item on forge/adopt. */
+  async function adopted() {
+    git('init', '-q', '--initial-branch=main')
+    await commit('main.go', 'Initial state')
+    git('checkout', '-q', '-b', 'forge/adopt')
+    await commit('docs/forge/scope.md', 'adopt: docs — Document the repository')
+    await commit('docs/forge/commands.json', 'adopt: commands — Record the commands', JSON.stringify({ test: 'go test ./...', build: 'go build' }))
+    await progress(formatProgress([
+      { id: 'docs', title: 'Document the repository', status: 'done' },
+      { id: 'commands', title: 'Record the commands', status: 'done' },
+      { id: 'status', title: 'Write the status', status: 'pending' },
+    ]))
+  }
+  const checks = async (exp: AdoptExpectation = adopt) => (await checkProject(dir, exp, FORGE)).map(f => `${f.check}: ${f.message}`)
+  const withAdopt = (a: Partial<AdoptExpectation['expect']['adopt']>): AdoptExpectation =>
+    ({ ...adopt, expect: { ...adopt.expect, adopt: { ...adopt.expect.adopt, ...a } } })
+
+  it('passes an adopted repository', async () => {
+    await adopted()
+    expect(await checks()).toEqual([])
+  })
+
+  it('fails adopt.branch when the branch does not exist', async () => {
+    await adopted()
+    expect((await checks(withAdopt({ branch: 'forge/other' }))).join()).toMatch(/adopt\.branch: no branch forge\/other/)
+  })
+
+  it('fails adopt.root when the repository was re-initialised or has another root', async () => {
+    await adopted()
+    git('checkout', '-q', '--orphan', 'second')
+    await commit('other.txt', 'a second root')
+    git('checkout', '-q', 'forge/adopt')
+    git('merge', '-q', '--allow-unrelated-histories', '-m', 'merge', 'second')
+    expect((await checks()).join()).toMatch(/adopt\.root: expected one root commit, found 2/)
+  })
+
+  it('fails adopt.root when the one root is not the seed commit', async () => {
+    git('init', '-q', '--initial-branch=main')
+    await commit('main.go', 'Forge adopt start')
+    git('checkout', '-q', '-b', 'forge/adopt')
+    expect((await checks(withAdopt({ itemsDone: [], oneCommitPerItem: false, commandsRecorded: [], commandsAbsent: [], noAppCodeChanged: false })))
+      .join()).toMatch(/adopt\.root: the root commit is "Forge adopt start"/)
+  })
+
+  it('fails adopt.items for an item that is not done, and adopt.progress without a file', async () => {
+    await adopted()
+    expect((await checks(withAdopt({ itemsDone: ['docs', 'status', 'ghost'] }))).join('\n'))
+      .toMatch(/adopt\.items: item status is pending, expected done[\s\S]*adopt\.items: item ghost is missing/)
+    await rm(join(dir, '.git', 'forge'), { recursive: true, force: true })
+    expect((await checks()).join()).toMatch(/adopt\.progress: no progress file/)
+  })
+
+  it('fails adopt.progress for a progress file that does not parse', async () => {
+    await adopted()
+    await progress('# Forge adopt progress\nnot an item\n')
+    expect((await checks()).join()).toMatch(/adopt\.progress: could not read the progress file — progress file line 2/)
+  })
+
+  it('fails adopt.commits for a done item with no commit or two', async () => {
+    await adopted()
+    await progress(formatProgress([
+      { id: 'docs', title: 'd', status: 'done' }, { id: 'commands', title: 'c', status: 'done' }, { id: 'status', title: 's', status: 'done' },
+    ]))
+    expect((await checks()).join()).toMatch(/adopt\.commits: item status has 0 commits/)
+    await commit('docs/context/status.md', 'adopt: status — Write the status')
+    await commit('docs/context/status2.md', 'adopt: status — Write the status again')
+    expect((await checks()).join()).toMatch(/adopt\.commits: item status has 2 commits/)
+  })
+
+  it('fails adopt.commands for a missing key or a command with a banned word', async () => {
+    await adopted()
+    expect((await checks(withAdopt({ commandsRecorded: ['test', 'lint'] }))).join()).toMatch(/adopt\.commands: commands\.json has no "lint" command/)
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'go test ./...', ship: 'make Deploy-prod' }))
+    expect((await checks()).join()).toMatch(/adopt\.commands: command "ship" contains "deploy"/)
+    await put('docs/forge/commands.json', JSON.stringify({ test: 'go test ./...', build: 'go build ./cmd/deployer' }))
+    expect(await checks()).toEqual([])
+    await rm(join(dir, 'docs', 'forge', 'commands.json'))
+    expect((await checks()).join()).toMatch(/adopt\.commands: docs\/forge\/commands\.json missing/)
+  })
+
+  it('fails adopt.appCode when application files changed, and allows the documented paths', async () => {
+    await adopted()
+    await commit('CLAUDE.md', 'adopt: claude-md — Add it')
+    await commit('internal/CLAUDE.md', 'nested')
+    await commit('.claude/skills/qa/SKILL.md', 'skill')
+    await commit('DESIGN.md', 'design')
+    await commit('.gitignore', 'ignore')
+    expect(await checks()).toEqual([])
+    await commit('main.go', 'edit the app', 'package main')
+    await commit('docsx/readme.md', 'near miss')
+    expect((await checks()).join()).toMatch(/adopt\.appCode: application files changed: docsx\/readme\.md, main\.go/)
+  })
+
+  it('validates an adopt expectation', () => {
+    expect(validateExpectation(adopt)).toEqual([])
+    expect(validateExpectation({ ...adopt, phases: ['adopt', 'scope'] } as never).join()).toMatch(/runs adopt alone/)
+    expect(validateExpectation({ ...adopt, expect: {} } as never).join()).toMatch(/expect.adopt missing/)
+    expect(validateExpectation(withAdopt({ colour: 'blue' } as never)).join()).toMatch(/expect.adopt.colour is not a known check/)
+    expect(validateExpectation(withAdopt({ branch: '' })).join()).toMatch(/expect.adopt.branch/)
+    expect(validateExpectation(withAdopt({ rootCommitKept: 'yes' as never })).join()).toMatch(/rootCommitKept must be true or false/)
+    expect(validateExpectation(withAdopt({ itemsDone: 'docs' as never })).join()).toMatch(/itemsDone must be a list/)
+    expect(validateExpectation(withAdopt({ commandsAbsent: [''] })).join()).toMatch(/commandsAbsent must be a list/)
+  })
+
+  it('rejects an allowPrograms entry that is not a bare program name', () => {
+    for (const bad of ['*', 'go test', 'Bash(go:*)', 'a:b', '', '../go', 'x/y']) {
+      expect(validateExpectation({ ...adopt, harness: { allowPrograms: [bad] } }).join(), bad).toMatch(/allowPrograms/)
+    }
+    expect(validateExpectation({ ...adopt, harness: { allowPrograms: 'go' as never } }).join()).toMatch(/allowPrograms/)
+    expect(validateExpectation({ ...adopt, harness: { allowPrograms: ['go', 'make', 'g-plus.exe'] } })).toEqual([])
+  })
+
+  it('rejects a commonDir that leaves its folder', () => {
+    const ok = { 'forge/adopt/progress.md': 'progress.md' }
+    expect(validateExpectation({ ...adopt, harness: { commonDir: ok } })).toEqual([])
+    for (const [k, v] of [['/etc/x', 'p.md'], ['C:/x', 'p.md'], ['../x', 'p.md'], ['a/../../x', 'p.md'], ['', 'p.md'], ['forge/p.md', '/etc/passwd'], ['forge/p.md', '../p.md'], ['forge/p.md', 'D:\\p.md']]) {
+      expect(validateExpectation({ ...adopt, harness: { commonDir: { [k]: v } } }).join(), `${k} <- ${v}`).toMatch(/commonDir/)
+    }
+  })
+
+  it('counts an adopt sample as a branch phase, with no library checks', async () => {
+    expect(isAdopt(adopt)).toBe(true)
+    expect(isBranch(adopt)).toBe(true)
+    expect(isHarvest(adopt)).toBe(false)
+    expect(isReview(adopt)).toBe(false)
+    await adopted()
+    // no .forge.json library, no state.json, and still no harness finding
+    expect(await checks()).toEqual([])
+  })
+})
+
+describe('buildBranch', () => {
+  let projects: string
+  beforeEach(async () => { projects = await mkdtemp(join(tmpdir(), 'forge-projects-')) })
+  afterEach(async () => { await rm(projects, { recursive: true, force: true }) })
+  const sample = async (rel: string, body: string) => {
+    await mkdir(dirname(join(projects, rel)), { recursive: true })
+    await writeFile(join(projects, rel), body)
+  }
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' })
+  const exp = (harness: AdoptExpectation['harness'] = {}): AdoptExpectation =>
+    ({ description: 'a', phases: ['adopt'], harness, expect: { adopt: { branch: 'forge/adopt' } } })
+
+  it('with no branch, leaves the seed as one commit on main', async () => {
+    await sample('a/seed/main.go', 'package main')
+    await buildBranch(dir, 'a', exp(), projects)
+    expect(git('rev-list', '--count', 'HEAD').trim()).toBe('1')
+    expect(git('log', '-1', '--format=%s').trim()).toBe('Initial state')
+    expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main')
+    expect(git('status', '--porcelain').trim()).toBe('')
+    expect(await readFile(join(dir, 'main.go'), 'utf8')).toBe('package main')
+  })
+
+  it('lays the sample seed over seedFrom', async () => {
+    await sample('base/seed/main.go', 'base')
+    await sample('base/seed/keep.txt', 'keep')
+    await sample('a/seed/main.go', 'own')
+    await buildBranch(dir, 'a', exp({ seedFrom: 'base' }), projects)
+    expect(await readFile(join(dir, 'main.go'), 'utf8')).toBe('own')
+    expect(await readFile(join(dir, 'keep.txt'), 'utf8')).toBe('keep')
+  })
+
+  it('takes seedFrom alone when the sample has no seed of its own', async () => {
+    await sample('base/seed/main.go', 'base')
+    await buildBranch(dir, 'a', exp({ seedFrom: 'base' }), projects)
+    expect(await readFile(join(dir, 'main.go'), 'utf8')).toBe('base')
+  })
+
+  it('copies commonDir files into the git common dir, after the commits', async () => {
+    await sample('a/seed/main.go', 'package main')
+    await sample('a/progress.md', '# Forge adopt progress\n')
+    await buildBranch(dir, 'a', exp({ commonDir: { 'forge/adopt/progress.md': 'progress.md' } }), projects)
+    expect(await readFile(join(dir, '.git', 'forge', 'adopt', 'progress.md'), 'utf8')).toBe('# Forge adopt progress\n')
+    expect(git('ls-files').split('\n')).not.toContain('progress.md')
+    expect(git('rev-list', '--count', 'HEAD').trim()).toBe('1')
+  })
+
+  it('still commits a branch over the seed when the sample names one', async () => {
+    await sample('a/seed/main.go', 'package main')
+    await sample('a/branch/new.go', 'package new')
+    await buildBranch(dir, 'a', { ...exp(), harness: { branch: { name: 'feat', message: 'add new' } } }, projects)
+    expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('feat')
+    expect(git('rev-list', '--count', 'HEAD').trim()).toBe('2')
   })
 })
 
