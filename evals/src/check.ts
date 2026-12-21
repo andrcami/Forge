@@ -878,7 +878,7 @@ async function checkAdopt(dir: string, exp: AdoptExpectation, fail: Fail): Promi
 
   if (want.noAppCodeChanged) {
     try {
-      const changed = (await gitOut(dir, 'diff', '--name-only', '--no-renames', 'main', branch)).split('\n').filter(Boolean)
+      const changed = (await gitOut(dir, '-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'main', branch)).split('\n').filter(Boolean)
       const app = changed.filter(p => !adoptable(p))
       if (app.length) fail('adopt.appCode', `application files changed: ${app.join(', ')}`)
     } catch (e) { fail('adopt.appCode', `could not diff main and ${branch} — ${(e as Error).message.split('\n')[0]}`) }

@@ -635,6 +635,12 @@ describe('checkProject — adopt', () => {
     expect(await checks()).toEqual([])
   })
 
+  it('reads a non-ASCII document path as a document, not as app code', async () => {
+    await adopted()
+    await commit('docs/context/caf\u00e9.md', 'adopt: context — Seed the context')
+    expect(await checks()).toEqual([])
+  })
+
   it('fails adopt.branch when the branch does not exist', async () => {
     await adopted()
     expect((await checks(withAdopt({ branch: 'forge/other' }))).join()).toMatch(/adopt\.branch: no branch forge\/other/)
