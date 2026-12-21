@@ -34,5 +34,5 @@
 
 ## Session end
 
-Update `docs/context/status.md` in the same PR as the work. Run the harvest
-(`/forge:harvest`) before opening the PR.
+Update `docs/context/status.md` in the same PR as the work. Run `/forge:review`,
+then the harvest (`/forge:harvest`), before opening the PR.

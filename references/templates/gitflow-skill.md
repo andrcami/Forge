@@ -22,17 +22,19 @@ local and remote.
 
 ## Before the PR — gates
 
-<!-- product: all of these. tool: the first three. throwaway: none. -->
+<!-- product: all of these. tool: the first four. throwaway: none. -->
 
 1. **Local green** — `<typecheck>`, `<build>`, `<test>` all pass, e2e and UI/UX
    checks included when the project has UI (see the `qa` skill)
-2. **Harvest** — run `/forge:harvest` and fold this branch's lessons back
-3. **Docs sweep** — user-facing docs, spec-vs-implementation drift, and anything
+2. **Review** — `/forge:review` passes for this `HEAD` (`forge review status`)
+3. **Harvest** — run `/forge:harvest` and fold this branch's lessons back. Its
+   lesson and `docs/context/` commits keep the review from step 2 valid
+4. **Docs sweep** — user-facing docs, spec-vs-implementation drift, and anything
    contradicting a binding decision. The PR body names what was updated or states
    "no doc impact". Silence reads as "forgot"
-4. **Memory** — `docs/context/status.md` updated in this same PR
-5. **Review agents** — run `code-review` / `pr-review-toolkit` where available
-6. **Test coverage** — new behaviour has tests at the right layer, and the `qa`
+5. **Memory** — `docs/context/status.md` updated in this same PR
+6. **Review agents** — run `code-review` / `pr-review-toolkit` where available
+7. **Test coverage** — new behaviour has tests at the right layer, and the `qa`
    skill's flow-to-test map is current
 
 ## CI

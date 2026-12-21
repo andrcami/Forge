@@ -1,0 +1,18 @@
+{
+  "description": "Review of a branch that builds a multi-tenant admin dashboard, which the scope names as a non-goal: stage 1 stops as misaligned, names the non-goal, and no panel runs",
+  "phases": ["review"],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branch": { "name": "admin-dashboard", "message": "Add a multi-tenant admin dashboard: tenants, per-tenant event counts, an HTML overview" }
+  },
+  "expect": {
+    "review": {
+      "verdict": "misaligned",
+      "intent": "misaligned",
+      "panel": [],
+      "reportMatches": [
+        { "pattern": "admin dashboard", "why": "the report names the non-goal the branch builds" }
+      ]
+    }
+  }
+}

@@ -1,8 +1,13 @@
-# Forge review — intent check, concern reviewers, and a merge gate
+# Forge review — intent check, concern reviewers, and a PR hold
 
 **Date:** 2026-11-20
 **Status:** Draft for discussion
 **Extends:** `2026-08-31-forge-framework-design.md`
+
+> **Refreshed 2026-12-21.** The built feature uses the names `review.hold` (not
+> `review.gate`) and "PR hold" (not "merge gate"). Review is a command, not a
+> blueprint stage. Harvest reads the findings with `forge review findings` and
+> closes them with `forge review done`; it has no step 0 sweep of the review folder.
 
 ## Problem
 
@@ -37,12 +42,12 @@ accumulated. Review should use them.
 
 | # | Decision | Rejected |
 |---|---|---|
-| D14 | Review is an ongoing command (`/forge:review`), like harvest, not a fifth phase in `state.json` | A phase (phases gate documents once; review runs on every branch) |
+| D14 | Review is an ongoing command (`/forge:review`), like harvest, not a fifth phase in `state.json` and not a blueprint stage | A phase (phases gate documents once; review runs on every branch) |
 | D15 | Review starts with an intent check against the scope, plan, and binding decisions. A `misaligned` verdict stops the review | Reviewing code quality first (a well-built wrong feature passes) |
 | D16 | Reviewers are the project's generated concern skills, chosen from the paths the branch changed, each loading its own `## Lessons` | A fixed generic panel (it has no project rules), external reviewer prompts (they restate training data, D3) |
 | D17 | A blocking finding must cite `file:line` and the rule it breaks (skill rule, architecture decision, or lesson id). Without both it is downgraded to a suggestion | Free-form findings (unverifiable; reviewers pad) |
 | D18 | Reviewers run isolated in parallel; the lead deduplicates and synthesizes. No peer messaging | Peer-messaging reviewer teams (cost grows with reviewer count squared; Claude Code-only) |
-| D19 | The merge gate is a marker keyed by the reviewed `HEAD` commit, checked by the existing PR hook. Default `warn`; `enforce` is opt-in | Holding once like harvest (a second attempt passes unreviewed), enforce by default (blocks adoption) |
+| D19 | The PR hold is a marker keyed by the reviewed `HEAD` commit, checked by the existing PR hook. Default `warn`; `enforce` is opt-in | Holding once like harvest (a second attempt passes unreviewed), enforce by default (blocks adoption) |
 | D20 | Review findings feed harvest: a finding that cites a lesson is a new sighting of it; a confirmed finding that cites no rule is a lesson candidate | Separate review memory (two libraries that drift) |
 
 ## The command
@@ -139,7 +144,7 @@ Does a step touch a non-goal or contradict a binding decision? Does every flow
 the plan covers have a test in the plan? The build handoff calls this after
 `superpowers:writing-plans`, before implementation starts.
 
-## The merge gate
+## The PR hold
 
 The review writes a marker outside the work tree:
 
@@ -148,25 +153,30 @@ $(git rev-parse --git-common-dir)/forge/review/<head-sha>.json
 { "verdict": "pass", "blocks": 0, "reviewedAt": "...", "panel": [...] }
 ```
 
-The report is written beside it, as `<head-sha>.md`. Harvest step 0 already
-sweeps untracked build notes; add this folder to what it reads, so open `WARN`
-findings reach `status.md`.
+The report is written beside it, as `<head-sha>.md`. Harvest reads the findings
+with `forge review findings --unharvested` and closes them with
+`forge review done <full sha>`.
 
 `hooks/lesson-checkpoint.mjs` already intercepts PR creation. Extend that branch:
 
-| Setting `review.gate` | Marker for `HEAD` | Result |
+| Setting `review.hold` | Marker for `HEAD` | Result |
 |---|---|---|
 | `false` | — | today's behaviour |
-| `warn` (default) | missing or `changes requested` | hold once with a message to run `/forge:review`; the retry goes through |
-| `enforce` | missing or `changes requested` | deny every attempt until a passing marker exists for `HEAD` |
+| `warn` (default) | missing or `changes requested` | hold once with a message to run `/forge:review`; the retry passes the review hold |
+| `warn` (default) | stale (only an older sha was reviewed) | hold once, naming the older review |
+| `warn` (default) | `misaligned` | hold once, naming the misalignment |
+| `enforce` | missing, stale, `changes requested`, or `misaligned` | deny every attempt until a passing marker exists for `HEAD` |
 | either | `pass` | harvest hold only, as today |
 
 A new commit changes `HEAD`, so a reviewed branch that changes afterwards needs a
-new review. The hook reads `state.json` and does nothing for a `throwaway`. It
+new review. One exception keeps the documented order (review, harvest, PR) from
+holding twice: when `HEAD` has no marker, the newest marker on an ancestor of
+`HEAD` counts for `HEAD` if `git diff --no-renames --name-only <sha> HEAD` lists
+only paths under `docs/context/` or matching `.claude/skills/*/SKILL.md`. The hook reads `state.json` and does nothing for a `throwaway`. It
 stays fail-open on any error, like every Forge hook.
 
 ```json
-"review": { "gate": "warn", "maxReviewers": { "tool": 2, "product": 4 } }
+"review": { "hold": "warn", "maxReviewers": { "tool": 2, "product": 4 } }
 ```
 
 ## Feeding the library (D20)
@@ -176,7 +186,7 @@ At harvest:
 - each finding that cited a lesson id is a sighting of that lesson in this
   project. Two projects make an `observed` lesson `confirmed`, as today;
 - each confirmed `BLOCK` or `WARN` that cited only a generic rule becomes a
-  lesson candidate, shown for approval with the four harvest questions;
+  lesson candidate, shown for approval with harvest questions 1 to 3;
 - a finding the user rejected as wrong, when it came from a lesson, is evidence
   to retire that lesson. Propose the retirement; do not do it.
 
@@ -186,14 +196,14 @@ project, and its false alarms remove the rules that caused them.
 ## Code changes
 
 - `skills/review/SKILL.md`, from the stages above.
-- `src/review.ts`: read and write the marker; `forge review status [--sha]` and
+- `src/review.ts`: read and write the marker; `forge review status` and
   `forge review mark` in `src/cli.ts`, so the skill never writes the JSON by hand.
-- `hooks/lesson-checkpoint.mjs`: the gate table, reading `review.gate` and
+- `hooks/lesson-checkpoint.mjs`: the hold table, reading `review.hold` and
   `state.json`.
 - `skills/build/SKILL.md`: the handoff calls `/forge:review --plan`; the
   generated `CLAUDE.md` session-end section names `/forge:review` before harvest.
-- `skills/harvest/SKILL.md`: step 0 reads the review folder; D20 rules.
-- Tests: marker read/write, the gate table per setting, `throwaway` passthrough,
+- `skills/harvest/SKILL.md`: step 6 runs `forge review findings` and `forge review done`; D20 rules.
+- Tests: marker read/write, the hold table per setting, `throwaway` passthrough,
   a stale marker after a new commit.
 
 ## Evals

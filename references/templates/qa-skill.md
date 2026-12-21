@@ -68,11 +68,12 @@ outside it never runs and stays green.
 
 ## Before the PR
 
-1. `<all-tests command>` green locally
-2. New or changed flows have their e2e spec; the map above is current
-3. Visual baseline changes are intended, and the PR shows them
-4. <Wired review skills, each with its fallback — see Build's optional skills>
-5. <When a `security` skill exists: a PR that touches a trust boundary gets its
+1. `/forge:review` passes for this `HEAD` (`forge review status`).
+2. `<all-tests command>` green locally
+3. New or changed flows have their e2e spec; the map above is current
+4. Visual baseline changes are intended, and the PR shows them
+5. <Wired review skills, each with its fallback — see Build's optional skills>
+6. <When a `security` skill exists: a PR that touches a trust boundary gets its
    focused security review — see that skill>
 
 ## Reference

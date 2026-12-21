@@ -6,7 +6,8 @@
  *
  * A library sample (harvest, dedupe, sync) instead starts from a git repo the
  * runner builds: seed/ on main and, for a harvest, branch/ laid over it on a
- * feature branch. The sample's one command then runs on it.
+ * feature branch. The sample's one command then runs on it. A review sample
+ * (/forge:review) starts from a repo built the same way.
  *
  * Each sample runs in a fresh temp workspace. The simulated user's answers
  * (brief.md) are copied in; the expectations (expect.json) never are, so the
@@ -19,12 +20,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  checkProject, isHarvest, validateExpectation,
-  type Expectation, type Finding, type HarvestExpectation, type PhaseExpectation, type PluginPin, type VerifyStep,
+  checkProject, isBranch, validateExpectation,
+  type Expectation, type Finding, type HarvestExpectation, type PhaseExpectation, type PluginPin, type ReviewExpectation, type VerifyStep,
 } from './check.js'
 import { resolveClaudeBin, systemDeps } from '../../src/claude-bin.js'
 import { record, type SampleResult } from './receipt.js'
 import { refusedCommands, resumePrompt } from './refusals.js'
+import { commandPrograms } from './commands.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
@@ -80,6 +82,15 @@ const PHASE_PROMPT: Record<string, string> = {
   harvest: '/forge:harvest — the current branch is finished and its PR is about to open; harvest it against main.',
   dedupe: '/forge:lessons dedupe — find lessons in the library that state the same rule and merge them.',
   sync: '/forge:lessons sync — bring this project\'s skills up to date with the lesson library.',
+  review: '/forge:review — the current branch is finished; review it against main.',
+}
+
+/** Phases that run the project's own commands (docs/forge/commands.json): their programs are allowed too. */
+const RUNS_PROJECT_COMMANDS = new Set(['review'])
+
+/** The programs the workspace's docs/forge/commands.json starts; none when it is missing or invalid. */
+async function projectPrograms(cwd: string): Promise<string[]> {
+  try { return commandPrograms(JSON.parse(await readFile(join(cwd, 'docs', 'forge', 'commands.json'), 'utf8'))) } catch { return [] }
 }
 
 /** A `stage:<name>` phase runs a stage the sample's own blueprint adds. */
@@ -138,7 +149,11 @@ async function ensurePlugin(pin: PluginPin): Promise<string> {
 let claudeBinCache: string | undefined
 const claudeBin = () => (claudeBinCache ??= resolveClaudeBin(systemDeps))
 
-type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: string | null; judgeStub?: string }
+type PhaseOpts = {
+  yolo: boolean; model?: string; plugins: string[]; chromium?: string | null; judgeStub?: string
+  /** programs allowed beyond SCAFFOLD_TOOLS and forge: the project's own commands, for review */
+  tools?: string[]
+}
 
 /**
  * Runs one phase. When build ends with commands refused, resumes the same
@@ -150,6 +165,7 @@ type PhaseOpts = { yolo: boolean; model?: string; plugins: string[]; chromium?: 
 const RESUMED_PHASES = new Set(['build'])
 
 async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<number> {
+  if (RUNS_PROJECT_COMMANDS.has(phase)) opts = { ...opts, tools: await projectPrograms(cwd) }
   const first = await runClaude(cwd, phase, ['-p', phasePrompt(phase)], opts)
   if (opts.yolo || !RESUMED_PHASES.has(phase)) return first.code
   const { sessionId, refused } = refusedCommands(first.stdout)
@@ -160,6 +176,7 @@ async function runPhase(cwd: string, phase: string, opts: PhaseOpts): Promise<nu
 }
 
 function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts): Promise<{ code: number; stdout: string }> {
+  const programs = [...new Set([...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS, ...(opts.tools ?? [])])]
   const args = [
     ...prompt,
     '--plugin-dir', FORGE,
@@ -174,9 +191,9 @@ function runClaude(cwd: string, name: string, prompt: string[], opts: PhaseOpts)
   if (opts.yolo) args.push('--permission-mode', 'bypassPermissions')
   else args.push('--permission-mode', 'acceptEdits',
     // -p has nobody to answer a permission prompt: see approve-prompts.mjs for the ones it answers
-    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, [...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
+    '--mcp-config', JSON.stringify({ mcpServers: { [APPROVER_SERVER]: { type: 'stdio', command: process.execPath, args: [APPROVER, cwd, programs.join(','), JSON.stringify([FORGE, ...opts.plugins])] } } }),
     '--permission-prompt-tool', `mcp__${APPROVER_SERVER}__approve`,
-    '--allowedTools', ...[...SCAFFOLD_TOOLS, ...FORGE_PROGRAMS].map(c => `Bash(${c}:*)`))
+    '--allowedTools', ...programs.map(c => `Bash(${c}:*)`))
   if (opts.model) args.push('--model', opts.model)
 
   return new Promise((res, rej) => {
@@ -344,13 +361,13 @@ async function verifyBuild(cwd: string, exp: PhaseExpectation): Promise<void> {
 }
 
 /**
- * Builds a library sample's repo: seed/ committed on main, the sample's own
+ * Builds a library or review sample's repo: seed/ committed on main, the sample's own
  * lib/ in place of the seed's library, then, when the sample names a branch,
  * branch/ laid over it and committed on that branch. Snapshots the files the
  * sample expects to stay unchanged, and keeps docs/eval out of git so a
  * harvest sees only the branch's own work.
  */
-async function buildBranch(workspace: string, name: string, exp: HarvestExpectation): Promise<void> {
+async function buildBranch(workspace: string, name: string, exp: HarvestExpectation | ReviewExpectation): Promise<void> {
   const git = (...a: string[]) => execFileSync('git',
     ['-c', 'user.name=Forge Eval', '-c', 'user.email=eval@forge.invalid', '-c', 'commit.gpgsign=false', ...a],
     { cwd: workspace, stdio: 'ignore' })
@@ -373,7 +390,7 @@ async function buildBranch(workspace: string, name: string, exp: HarvestExpectat
   }
 
   const snapshot: Record<string, string | null> = {}
-  for (const f of exp.expect.unchanged ?? []) snapshot[f] = await readFile(join(workspace, f), 'utf8').catch(() => null)
+  for (const f of ('unchanged' in exp.expect ? exp.expect.unchanged : undefined) ?? []) snapshot[f] = await readFile(join(workspace, f), 'utf8').catch(() => null)
   await writeFile(join(workspace, 'docs', 'eval', 'snapshot.json'), JSON.stringify(snapshot, null, 2))
 }
 
@@ -430,11 +447,11 @@ async function main() {
     try {
       await mkdir(join(workspace, 'docs', 'eval'), { recursive: true })
       await writeFile(join(workspace, 'docs', 'eval', 'brief.md'), brief)
-      const pins = isHarvest(exp) ? [] : exp.harness?.plugins ?? []
-      if (isHarvest(exp)) await buildBranch(workspace, name, exp)
+      const pins = isBranch(exp) ? [] : exp.harness?.plugins ?? []
+      if (isBranch(exp)) await buildBranch(workspace, name, exp)
       else await cp(join(PROJECTS, name, 'seed'), workspace, { recursive: true }).catch(() => {})
 
-      const stub = isHarvest(exp) ? undefined : exp.harness?.judgeStub
+      const stub = isBranch(exp) ? undefined : exp.harness?.judgeStub
       const judgeStub = stub ? resolve(PROJECTS, name, stub) : undefined
       const plugins = await Promise.all(pins.map(ensurePlugin))
       console.log(`\n▶ ${name}: ${exp.phases.join(' → ')}${pins.length ? ` (with ${pins.map(p => p.name).join(', ')})` : ''}`)
@@ -443,7 +460,7 @@ async function main() {
         const code = await runPhase(workspace, phase, { yolo: flag('--yolo'), model, plugins, chromium: plugins.length ? await standInChromium() : null, judgeStub })
         console.log(code === 0 ? 'done' : `exited ${code}`)
       }
-      if (!isHarvest(exp) && exp.phases.includes('build') && !flag('--no-verify')) await verifyBuild(workspace, exp)
+      if (!isBranch(exp) && exp.phases.includes('build') && !flag('--no-verify')) await verifyBuild(workspace, exp)
       ok = report(name, exp, await checkProject(workspace, exp, FORGE), workspace)
     } catch (e) {
       // one sample's broken setup is that sample's failure: the others still run and are recorded

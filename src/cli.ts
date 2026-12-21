@@ -36,6 +36,10 @@
  *   forge scores [--json]                  (the latest grades)
  *   forge scores findings [--unharvested] [--json]
  *   forge scores done <stage>              (mark the stage's findings as harvested)
+ *   forge review status [--json]           (was this HEAD reviewed by /forge:review?)
+ *   forge review mark --verdict … --intent … --source … --base <sha> [--panel a,b] [--findings <file.json>] [--test n=v]... [--report <file>]
+ *   forge review findings [--unharvested] [--json]
+ *   forge review done <sha>                (mark that review's findings as harvested)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -66,6 +70,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
+import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
 const STATE_TEXT: Record<string, string> = {
   current: 'current', newer: 'newer than tested', behind: 'BEHIND', missing: 'not installed', unknown: 'installed, version unreadable',
@@ -186,6 +191,11 @@ const USAGE = `usage:
   forge scores [--json]
   forge scores findings [--unharvested] [--json]
   forge scores done <stage>
+  forge review status [--json]
+  forge review mark --verdict pass|changes|misaligned --intent aligned|partial|misaligned|none --source "<intent source>" --base <sha>
+                    [--panel a,b,c] [--findings <file.json>] [--test name=passed|failed|"not run"]... [--report <file>]
+  forge review findings [--unharvested] [--json]
+  forge review done <sha>
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -194,7 +204,8 @@ similar hides retired lessons unless --status asks for them; --min defaults to 0
 interface Args { positional: string[]; flags: Map<string, string[]>; bools: Set<string> }
 
 function parseArgs(argv: string[]): Args {
-  const valued = new Set(['--gate', '--note', '--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port'])
+  const valued = new Set(['--gate', '--note', '--tag', '--any-tag', '--stack', '--status', '--reason', '--repo', '--path', '--import', '--level', '--min', '--from', '--port',
+    '--verdict', '--intent', '--source', '--base', '--panel', '--findings', '--test', '--report'])
   const out: Args = { positional: [], flags: new Map(), bools: new Set() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -253,8 +264,102 @@ function describeStage(v: StageView, isNext: boolean): string[] {
   return lines
 }
 
+const sha7 = (s: string) => s.slice(0, 7)
+
+function describeReview(m: ReviewMarker): string[] {
+  const head = `${sha7(m.sha)}: ${m.verdict}, reviewed ${m.reviewedAt}${m.harvested ? `, harvested ${m.harvested}` : ''}`
+  return [head, ...m.findings.flatMap(f => [
+    `  ${f.severity} ${f.where} — ${f.what}`,
+    `    rule: ${f.rule}, outcome: ${f.outcome}${f.lessonId ? `\n    lesson id: ${f.lessonId}` : ''}`,
+  ])]
+}
+
+/** The findings file: a JSON array; a finding with no outcome is open. */
+async function readFindingsFile(path: string): Promise<ReviewFinding[]> {
+  let parsed: unknown
+  try { parsed = JSON.parse(await readFile(path, 'utf8')) } catch (e) {
+    throw new UsageError(`--findings ${path} is not readable JSON: ${(e as Error).message}`)
+  }
+  if (!Array.isArray(parsed)) throw new UsageError(`--findings ${path} must hold a JSON array of findings`)
+  return parsed.map((f, i) => {
+    if (!f || typeof f !== 'object' || Array.isArray(f)) throw new UsageError(`--findings entry ${i} is not an object`)
+    return { outcome: 'open', ...f } as ReviewFinding
+  })
+}
+
+/** forge review status|mark|findings|done: the marker /forge:review leaves for the reviewed HEAD. */
+async function reviewCommand(rest: string[], io: CliIO, now: string): Promise<number> {
+  const args = parseArgs(rest)
+  const json = args.bools.has('--json')
+  const [sub, sha] = args.positional
+  const cwd = io.cwd
+  const one = (flag: string) => args.flags.get(flag)?.at(-1)
+
+  if (sub === 'status') {
+    const st = await reviewStatus(cwd)
+    if (json) { io.out(JSON.stringify(st, null, 2)); return 0 }
+    const m = st.marker
+    const at = sha7(m?.sha ?? st.sha)
+    const since = st.carried ? ' (only lessons and context changed since)' : ''
+    io.out(m ? (m.verdict === 'pass' ? `reviewed: pass at ${at}${since}`
+        : m.verdict === 'misaligned' ? `reviewed: misaligned at ${at}${since}`
+        : `reviewed: changes requested at ${at} (${m.blocks} blocking)${since}`)
+      : st.latest ? `stale: last review at ${sha7(st.latest.sha)}, HEAD is ${sha7(st.sha)}`
+      : 'not reviewed')
+    return 0
+  }
+
+  if (sub === 'mark') {
+    const verdict = one('--verdict'), intent = one('--intent'), source = one('--source'), base = one('--base')
+    if (verdict !== 'pass' && verdict !== 'changes' && verdict !== 'misaligned') throw new UsageError('--verdict is pass, changes or misaligned')
+    if (intent !== 'aligned' && intent !== 'partial' && intent !== 'misaligned' && intent !== 'none') throw new UsageError('--intent is aligned, partial, misaligned or none')
+    if (!source) throw new UsageError('--source needs the intent source, e.g. "issue #12"')
+    if (!base) throw new UsageError('--base needs the merge-base sha')
+    const tests: ReviewMarker['tests'] = {}
+    for (const t of args.flags.get('--test') ?? []) {
+      const eq = t.indexOf('=')
+      const name = t.slice(0, eq), value = t.slice(eq + 1)
+      if (eq < 1 || (value !== 'passed' && value !== 'failed' && value !== 'not run')) throw new UsageError(`--test is name=passed, name=failed or name="not run", not ${t}`)
+      tests[name] = value
+    }
+    const findingsPath = one('--findings')
+    const findings = findingsPath ? await readFindingsFile(findingsPath) : []
+    const reportPath = one('--report')
+    let report: string | undefined
+    if (reportPath) {
+      try { report = await readFile(reportPath, 'utf8') } catch (e) { throw new UsageError(`--report ${reportPath} is not readable: ${(e as Error).message}`) }
+    }
+    const panel = (one('--panel') ?? '').split(',').map(p => p.trim()).filter(Boolean)
+    const count = (sev: ReviewFinding['severity']) => findings.filter(f => f.severity === sev).length
+    try {
+      io.out(await writeMarker(cwd, { base, verdict, intent, intentSource: source, blocks: count('BLOCK'), warns: count('WARN'), panel, tests, findings }, report))
+    } catch (e) {
+      throw new UsageError((e as Error).message)
+    }
+    return 0
+  }
+
+  if (sub === 'findings') {
+    const all = args.bools.has('--unharvested') ? await unharvested(cwd) : await allMarkers(cwd)
+    if (json) io.out(JSON.stringify(all, null, 2))
+    else if (!all.length) io.out('no findings')
+    else io.out(all.flatMap(describeReview).join('\n'))
+    return 0
+  }
+
+  if (sub === 'done') {
+    if (!sha) throw new UsageError('review done needs the reviewed sha')
+    if (!/^[0-9a-f]{40,64}$/i.test(sha)) throw new UsageError('review done needs the full reviewed sha (40 hex characters), not a short one')
+    const count = await markReviewHarvested(cwd, sha, now)
+    io.out(`${count} review${count === 1 ? '' : 's'} of ${sha7(sha)} marked harvested`)
+    return 0
+  }
+  throw new UsageError(`unknown review command: ${sub ?? ''}`.trim())
+}
+
 /** forge flow / forge gate / forge approve: the blueprint, against this project's state. Needs no lesson library. */
 async function flowCommand(argv: string[], io: CliIO): Promise<number> {
+  if (argv[0] === 'review') return reviewCommand(argv.slice(1), io, io.now?.() ?? new Date().toISOString())
   const root = await projectRoot(io.cwd)
   const bp: Blueprint = await loadBlueprint(root)
   const state = await readState(root)
@@ -373,7 +478,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       return 0
     }
 
-    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores') return await flowCommand(argv, io)
+    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores' || argv[0] === 'review') return await flowCommand(argv, io)
 
     if (argv[0] === 'dashboard' && argv[1] === 'shortcut') {
       const args = parseArgs(argv.slice(2))

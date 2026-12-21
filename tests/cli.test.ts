@@ -419,3 +419,151 @@ describe('forge projects', () => {
     expect(saved.dashboard.projectRoots).toEqual([dir])
   })
 })
+
+describe('forge review', () => {
+  const git = () => simpleGit(root)
+  const sha7 = async () => (await git().revparse(['HEAD'])).trim().slice(0, 7)
+  async function initRepo() {
+    await git().init()
+    await git().addConfig('user.email', 't@example.com')
+    await git().addConfig('user.name', 't')
+    await git().addConfig('commit.gpgsign', 'false')
+    await writeFile(join(root, 'a.txt'), 'a')
+    await git().add('a.txt')
+    await git().commit('first')
+  }
+  const finding = (over: object = {}) => ({ severity: 'WARN', where: 'a.txt:1', what: 'x', rule: 'r', ...over })
+  async function findingsFile(list: unknown = [finding()]) {
+    await writeFile(join(root, 'f.json'), JSON.stringify(list))
+    return join(root, 'f.json')
+  }
+  const markArgs = (file: string, over: Record<string, string> = {}) => {
+    const f: Record<string, string> = { '--verdict': 'changes', '--intent': 'aligned', '--source': 'issue #1', '--base': 'abc', '--panel': 'backend,qa', '--findings': file, ...over }
+    return ['review', 'mark', ...Object.entries(f).flatMap(([k, v]) => v === '' ? [] : [k, v])]
+  }
+  beforeEach(initRepo)
+
+  it('status says not reviewed, with exit 0', async () => {
+    expect(await run('review', 'status')).toBe(0)
+    expect(out.join('\n')).toBe('not reviewed')
+  })
+
+  it('status says pass, changes requested, and misaligned at the reviewed HEAD', async () => {
+    expect(await run(...markArgs(await findingsFile([]), { '--verdict': 'pass' }))).toBe(0)
+    out.length = 0
+    expect(await run('review', 'status')).toBe(0)
+    expect(out.join('\n')).toBe(`reviewed: pass at ${await sha7()}`)
+
+    await writeFile(join(root, 'b.txt'), 'b'); await git().add('b.txt'); await git().commit('second')
+    expect(await run(...markArgs(await findingsFile([finding({ severity: 'BLOCK' })])))).toBe(0)
+    out.length = 0
+    await run('review', 'status')
+    expect(out.join('\n')).toBe(`reviewed: changes requested at ${await sha7()} (1 blocking)`)
+
+    await writeFile(join(root, 'c.txt'), 'c'); await git().add('c.txt'); await git().commit('third')
+    expect(await run('review', 'mark', '--verdict', 'misaligned', '--intent', 'misaligned', '--source', 'none', '--base', 'abc')).toBe(0)
+    out.length = 0
+    await run('review', 'status')
+    expect(out.join('\n')).toBe(`reviewed: misaligned at ${await sha7()}`)
+  })
+
+  it('status says stale when HEAD moved past the review, and --json prints the status', async () => {
+    await run(...markArgs(await findingsFile()))
+    const reviewed = await sha7()
+    await writeFile(join(root, 'b.txt'), 'b'); await git().add('b.txt'); await git().commit('second')
+    out.length = 0
+    expect(await run('review', 'status')).toBe(0)
+    expect(out.join('\n')).toBe(`stale: last review at ${reviewed}, HEAD is ${await sha7()}`)
+    out.length = 0
+    await run('review', 'status', '--json')
+    const j = JSON.parse(out.join('\n'))
+    expect(j.marker).toBeNull()
+    expect(j.latest.verdict).toBe('changes')
+    expect(j.carried).toBe(false)
+  })
+
+  it('status carries a review over when only lessons and context changed since', async () => {
+    expect(await run(...markArgs(await findingsFile([]), { '--verdict': 'pass' }))).toBe(0)
+    const reviewed = await sha7()
+    await mkdir(join(root, 'docs/context'), { recursive: true })
+    await mkdir(join(root, '.claude/skills/backend'), { recursive: true })
+    await writeFile(join(root, 'docs/context/status.md'), 's')
+    await writeFile(join(root, '.claude/skills/backend/SKILL.md'), 'k')
+    await git().add(['docs/context/status.md', '.claude/skills/backend/SKILL.md']); await git().commit('harvest')
+    out.length = 0
+    expect(await run('review', 'status')).toBe(0)
+    expect(out.join('\n')).toBe(`reviewed: pass at ${reviewed} (only lessons and context changed since)`)
+    out.length = 0
+    await run('review', 'status', '--json')
+    expect(JSON.parse(out.join('\n'))).toMatchObject({ carried: true, marker: { verdict: 'pass' } })
+
+    await writeFile(join(root, 'b.txt'), 'b'); await git().add('b.txt'); await git().commit('code')
+    out.length = 0
+    await run('review', 'status')
+    expect(out.join('\n')).toBe(`stale: last review at ${reviewed}, HEAD is ${await sha7()}`)
+  })
+
+  it('mark counts blocks and warns, defaults outcome to open, takes repeated --test and a --report, and prints the path', async () => {
+    await writeFile(join(root, 'rep.md'), '# report')
+    const file = await findingsFile([finding({ severity: 'BLOCK' }), finding()])
+    expect(await run(...markArgs(file), '--test', 'unit=passed', '--test', 'e2e=not run', '--report', join(root, 'rep.md'))).toBe(0)
+    const path = out.join('\n').trim()
+    expect(path.endsWith('.json')).toBe(true)
+    const m = JSON.parse(await readFile(path, 'utf8'))
+    expect(m).toMatchObject({ blocks: 1, warns: 1, panel: ['backend', 'qa'], tests: { unit: 'passed', e2e: 'not run' }, intentSource: 'issue #1', base: 'abc' })
+    expect(m.findings.every((f: { outcome: string }) => f.outcome === 'open')).toBe(true)
+    expect(await readFile(path.replace(/\.json$/, '.md'), 'utf8')).toBe('# report')
+  })
+
+  it('mark names the bad or missing flag in a usage error', async () => {
+    const file = await findingsFile()
+    for (const [over, flag] of [
+      [{ '--verdict': '' }, '--verdict'], [{ '--verdict': 'maybe' }, '--verdict'],
+      [{ '--intent': '' }, '--intent'], [{ '--intent': 'meh' }, '--intent'],
+      [{ '--source': '' }, '--source'], [{ '--base': '' }, '--base'],
+    ] as [Record<string, string>, string][]) {
+      err.length = 0
+      expect(await run(...markArgs(file, over))).toBe(2)
+      expect(err.join('\n')).toContain(flag)
+    }
+    err.length = 0
+    expect(await run(...markArgs(file), '--test', 'unit=flaky')).toBe(2)
+    expect(err.join('\n')).toContain('--test')
+    await writeFile(join(root, 'obj.json'), '{"a":1}')
+    err.length = 0
+    expect(await run(...markArgs(join(root, 'obj.json')))).toBe(2)
+    expect(err.join('\n')).toContain('--findings')
+  })
+
+  it('findings lists each marker, and --unharvested drops it after done', async () => {
+    await run(...markArgs(await findingsFile([finding({ lessonId: 'les-1' })])))
+    const s = await sha7()
+    out.length = 0
+    expect(await run('review', 'findings', '--unharvested')).toBe(0)
+    const text = out.join('\n')
+    expect(text).toContain(s)
+    expect(text).toContain('WARN')
+    expect(text).toContain('a.txt:1')
+    expect(text).toContain('open')
+    expect(text).toContain('lesson id: les-1')
+
+    const full = (await git().revparse(['HEAD'])).trim()
+    out.length = 0
+    expect(await run('review', 'done', full)).toBe(0)
+    expect(out.join('\n')).toBe(`1 review of ${s} marked harvested`)
+    out.length = 0
+    await run('review', 'findings', '--unharvested')
+    expect(out.join('\n')).toBe('no findings')
+    out.length = 0
+    await run('review', 'findings', '--json')
+    expect(JSON.parse(out.join('\n'))[0].harvested).not.toBeNull()
+  })
+
+  it('done needs a sha, and an unknown review command is a usage error', async () => {
+    expect(await run('review', 'done')).toBe(2)
+    err.length = 0
+    expect(await run('review', 'done', await sha7())).toBe(2)
+    expect(err.join('\n')).toContain('done')
+    expect(await run('review', 'bogus')).toBe(2)
+  })
+})

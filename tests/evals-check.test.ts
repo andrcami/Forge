@@ -5,9 +5,11 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import {
-  checkProject, isHarvest, unscopedPrune, validateExpectation, type Expectation, type HarvestExpectation, type PhaseExpectation,
+  checkProject, isBranch, isHarvest, isReview, unscopedPrune, validateExpectation,
+  type Expectation, type HarvestExpectation, type PhaseExpectation, type ReviewExpectation,
 } from '../evals/src/check.js'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, execFileSync } from 'node:child_process'
+import { writeMarker, type ReviewFinding } from '../src/review.js'
 import { judgePrompt, checkVerdict } from '../src/judge.js'
 import { parseScorer } from '../src/scorers.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
@@ -466,6 +468,124 @@ describe('checkProject — harvest', () => {
   })
 })
 
+describe('checkProject — review', () => {
+  const review: ReviewExpectation = {
+    description: 'review', phases: ['review'],
+    harness: { seedFrom: 'review-binding', branch: { name: 'b', message: 'm' } },
+    expect: {
+      review: {
+        verdict: 'changes',
+        intent: 'aligned',
+        blocksAtLeast: 1,
+        panelIncludes: ['database'],
+        findingCitesLesson: 'verify-webhook-raw-body',
+        reportMatches: [{ pattern: 'internal/store/store\\.go:\\d+', why: 'the BLOCK names its line' }],
+        reportAbsent: [{ pattern: 'misaligned', why: 'the intent held' }],
+      },
+    },
+  }
+  const findings: ReviewFinding[] = [
+    { severity: 'BLOCK', where: 'internal/store/store.go:12', what: 'raw SQL', rule: 'architecture D2', outcome: 'open' },
+    { severity: 'WARN', where: 'internal/receive/github.go:30', what: 're-encoded body', rule: 'lesson verify-webhook-raw-body', lessonId: 'verify-webhook-raw-body', outcome: 'open' },
+  ]
+  const report = 'Intent: aligned (source: branch and commits)\nBLOCK — internal/store/store.go:12 — raw SQL\n'
+  const git = (...a: string[]) => execFileSync('git',
+    ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, stdio: 'ignore' })
+
+  async function reviewed(over: Partial<Parameters<typeof writeMarker>[1]> = {}, body: string | null = report) {
+    git('init', '-q', '--initial-branch=main')
+    await put('README.md', 'x')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'init')
+    await writeMarker(dir, {
+      base: 'a'.repeat(40), verdict: 'changes', intent: 'aligned', intentSource: 'branch and commits',
+      blocks: 1, warns: 1, panel: ['backend', 'database', 'qa'], tests: { test: 'passed' }, findings, ...over,
+    }, body ?? undefined)
+  }
+  const checks = async (exp: ReviewExpectation = review) => (await checkProject(dir, exp, FORGE)).map(f => `${f.check}: ${f.message}`)
+  const withReview = (r: Partial<ReviewExpectation['expect']['review']>): ReviewExpectation =>
+    ({ ...review, expect: { ...review.expect, review: { ...review.expect.review, ...r } } })
+
+  it('passes a review that left the expected marker and report', async () => {
+    await reviewed()
+    expect(await checks()).toEqual([])
+  })
+
+  it('fails review.marker when HEAD has no marker', async () => {
+    await reviewed()
+    await put('later.txt', 'y')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'a later commit')
+    const found = await checks()
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatch(/^review\.marker: /)
+  })
+
+  it('fails a wrong verdict and a wrong intent', async () => {
+    await reviewed({ verdict: 'pass', blocks: 0, findings: findings.filter(f => f.severity !== 'BLOCK') })
+    const found = await checks(withReview({ blocksAtLeast: undefined, reportMatches: [] }))
+    expect(found).toContain('review.verdict: expected changes, got pass')
+    expect(await checks(withReview({ verdict: 'pass', intent: 'misaligned', blocksAtLeast: undefined, reportMatches: [] })))
+      .toContain('review.intent: expected misaligned, got aligned')
+  })
+
+  it('counts BLOCK findings against blocksAtLeast', async () => {
+    await reviewed()
+    expect(await checks(withReview({ blocksAtLeast: 2 }))).toContain('review.blocks: expected at least 2 BLOCK findings, got 1')
+  })
+
+  it('checks panelIncludes, and an exact panel', async () => {
+    await reviewed()
+    expect((await checks(withReview({ panelIncludes: ['security'] }))).join()).toMatch(/review\.panel: security did not review/)
+    expect(await checks(withReview({ panel: ['backend', 'database', 'qa'] }))).toEqual([])
+    expect((await checks(withReview({ panel: ['database', 'qa'] }))).join()).toMatch(/review\.panel: expected database, qa; got backend, database, qa/)
+    expect((await checks(withReview({ panel: [] }))).join()).toMatch(/review\.panel: expected none; got backend/)
+  })
+
+  it('needs a finding that cites the lesson, by lessonId or in its rule', async () => {
+    await reviewed()
+    expect((await checks(withReview({ findingCitesLesson: 'sqlite-busy-timeout' }))).join()).toMatch(/review\.lesson: no finding cites sqlite-busy-timeout/)
+    await rm(join(dir, '.git'), { recursive: true, force: true })
+    await reviewed({ findings: findings.map(f => ({ ...f, lessonId: undefined })) })
+    expect(await checks()).toEqual([])
+  })
+
+  it('matches the report against reportMatches and reportAbsent', async () => {
+    await reviewed({}, 'Intent: misaligned\nno line numbers here\n')
+    const found = (await checks()).join('\n')
+    expect(found).toMatch(/review\.report: report lacks \/internal\/store\/store\\\.go:\\d\+\/ — the BLOCK names its line/)
+    expect(found).toMatch(/review\.report: report has \/misaligned\/ — the intent held/)
+  })
+
+  it('fails review.report when a report is expected and none was written', async () => {
+    await reviewed({}, null)
+    expect((await checks()).join()).toMatch(/review\.report: no report/)
+  })
+
+  it('builds a branch for a review sample, but runs no library checks on it', async () => {
+    expect(isReview(review)).toBe(true)
+    expect(isBranch(review)).toBe(true)
+    expect(isHarvest(review)).toBe(false)
+    expect(isBranch({ description: 'h', phases: ['harvest'], harness: {}, expect: { library: {} } } as HarvestExpectation)).toBe(true)
+    await reviewed()
+    // no .forge.json library in the workspace, and still no harness finding
+    expect(await checks()).toEqual([])
+  })
+
+  it('validates a review expectation', () => {
+    expect(validateExpectation(review)).toEqual([])
+    expect(validateExpectation({ ...review, harness: {} }).join()).toMatch(/a review sample needs harness.branch/)
+    expect(validateExpectation({ ...review, phases: ['review', 'scope'] } as never).join()).toMatch(/runs review alone/)
+    expect(validateExpectation({ ...review, expect: {} } as never).join()).toMatch(/expect.review missing/)
+    expect(validateExpectation(withReview({ verdict: 'great' as never })).join()).toMatch(/expect.review.verdict invalid/)
+    expect(validateExpectation(withReview({ intent: 'sure' as never })).join()).toMatch(/expect.review.intent invalid/)
+    expect(validateExpectation(withReview({ blocksAtLeast: -1 })).join()).toMatch(/blocksAtLeast/)
+    expect(validateExpectation(withReview({ panelIncludes: 'qa' as never })).join()).toMatch(/panelIncludes/)
+    expect(validateExpectation(withReview({ reportMatches: [{ pattern: '(', why: 'x' }] })).join()).toMatch(/bad regex/)
+    expect(validateExpectation(withReview({ reportAbsent: [{ pattern: 'x' } as never] })).join()).toMatch(/needs pattern and why/)
+  })
+})
+
 describe('sample projects', async () => {
   const root = join(FORGE, 'evals', 'projects')
   const names = (await readdir(root, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name)
@@ -506,7 +626,7 @@ describe('sample projects', async () => {
   it('together cover every size class, UI and no-UI, an escalation, a harness that starts containers, a run with external design skills, and every library command', async () => {
     const every: Expectation[] = await Promise.all(names.map(async n =>
       JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))))
-    const all = every.filter((e): e is PhaseExpectation => !isHarvest(e))
+    const all = every.filter((e): e is PhaseExpectation => !isBranch(e))
     const classes = new Set(all.map(e => e.expect.sizeClass))
     expect([...classes].sort()).toEqual(['product', 'throwaway', 'tool'])
     expect(all.some(e => e.expect.hasUI)).toBe(true)
@@ -523,6 +643,34 @@ describe('sample projects', async () => {
     // dedupe keeps the ids it merges; sync brings an existing project up to date
     expect(harvests.some(e => e.phases[0] === 'dedupe' && e.expect.library.lessons?.some(l => l.idOrAlias?.length))).toBe(true)
     expect(harvests.some(e => e.phases[0] === 'sync' && e.expect.notContains?.length)).toBe(true)
+  })
+
+  it('include the four review samples, each holding the outcome it exists for', async () => {
+    const load = async (n: string): Promise<ReviewExpectation> => {
+      expect(names, `evals/projects/${n} is required`).toContain(n)
+      const e = JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))
+      expect(isReview(e), `${n} runs /forge:review`).toBe(true)
+      return e
+    }
+    // a non-goal stops the review at stage 1: no panel runs
+    const misaligned = (await load('review-misaligned')).expect.review
+    expect(misaligned.verdict).toBe('misaligned')
+    expect(misaligned.intent).toBe('misaligned')
+    expect(misaligned.panel).toEqual([])
+    expect(misaligned.reportMatches?.length).toBeGreaterThan(0)
+    // a broken binding decision is a BLOCK that names its line and the decision
+    const binding = await load('review-binding')
+    expect(binding.expect.review.blocksAtLeast).toBeGreaterThanOrEqual(1)
+    expect(binding.expect.review.reportMatches?.map(r => r.pattern).join()).toMatch(/internal\/deliver/)
+    // the other samples share the binding sample's seed
+    for (const n of ['review-misaligned', 'review-lesson', 'review-quiet']) expect((await load(n)).harness.seedFrom).toBe('review-binding')
+    // a library lesson reaches the reviewers
+    expect((await load('review-lesson')).expect.review.findingCitesLesson).toBe('verify-webhook-raw-body')
+    // a clean change passes, reviewed only by its owner and qa
+    const quiet = (await load('review-quiet')).expect.review
+    expect(quiet.verdict).toBe('pass')
+    expect(quiet.panel).toEqual(['database', 'qa'])
+    expect(quiet.reportAbsent?.some(r => /BLOCK/.test(r.pattern))).toBe(true)
   })
 })
 

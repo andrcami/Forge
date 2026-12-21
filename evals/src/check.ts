@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { parseFrontmatter } from '../../src/frontmatter.js'
 import { parseLesson, styleWarnings, type Lesson } from '../../src/lesson.js'
+import { headSha, readMarker, reviewDir, type ReviewMarker } from '../../src/review.js'
 
 /** An external plugin a sample runs with, pinned so a run is reproducible. */
 export interface PluginPin {
@@ -126,11 +127,63 @@ export interface HarvestExpectation {
   }
 }
 
-export type Expectation = PhaseExpectation | HarvestExpectation
+/** The commands that run on a repo the runner builds (seed on main, maybe a branch), each alone. */
+export const BRANCH_PHASES = [...LIBRARY_PHASES, 'review'] as const
+export type BranchPhase = typeof BRANCH_PHASES[number]
+
+const VERDICTS = ['pass', 'changes', 'misaligned'] as const
+const INTENTS = ['aligned', 'partial', 'misaligned', 'none'] as const
+
+/** A pattern the review report must (or must not) match, case-insensitive and multiline. */
+interface ReportPattern { pattern: string; why: string }
+
+/**
+ * What `/forge:review` should leave for the branch HEAD: the marker in
+ * `<git-common-dir>/forge/review/<sha>.json` and its `<sha>.md` report.
+ */
+export interface ReviewExpect {
+  verdict?: typeof VERDICTS[number]
+  intent?: typeof INTENTS[number]
+  /** at least this many BLOCK findings */
+  blocksAtLeast?: number
+  /** the panel is exactly these skills, in any order; [] means no reviewer ran */
+  panel?: string[]
+  /** each of these skills reviewed */
+  panelIncludes?: string[]
+  /** a finding names this lesson, as its lessonId or in its rule */
+  findingCitesLesson?: string
+  reportMatches?: ReportPattern[]
+  reportAbsent?: ReportPattern[]
+}
+
+/**
+ * `/forge:review` on a feature branch. The runner builds the repo as for a
+ * harvest: `seed/` committed on main, `branch/` laid over it on
+ * `harness.branch.name`.
+ */
+export interface ReviewExpectation {
+  description: string
+  phases: ['review']
+  harness: {
+    branch?: { name: string; message: string }
+    seedFrom?: string
+    branchFrom?: string
+  }
+  expect: ContentExpect & { review: ReviewExpect }
+}
+
+export type Expectation = PhaseExpectation | HarvestExpectation | ReviewExpectation
 
 /** A sample that runs one lesson-library command (harvest, dedupe, or sync) rather than the phases. */
 export const isHarvest = (e: Expectation): e is HarvestExpectation =>
   (LIBRARY_PHASES as readonly string[]).includes(e.phases?.[0] as string)
+
+/** A sample that runs `/forge:review` on a branch. */
+export const isReview = (e: Expectation): e is ReviewExpectation => e.phases?.[0] === 'review'
+
+/** A sample the runner builds a git repo for, and runs one command on: no plugin pins, no judge stub, no build verify. */
+export const isBranch = (e: Expectation): e is HarvestExpectation | ReviewExpectation =>
+  (BRANCH_PHASES as readonly string[]).includes(e.phases?.[0] as string)
 
 export interface Finding {
   check: string
@@ -201,6 +254,7 @@ export function validateExpectation(e: unknown): string[] {
   if (!x || typeof x !== 'object') return ['not an object']
   if (typeof x.description !== 'string' || !x.description) errs.push('description missing')
   if (isHarvest(x)) return [...errs, ...validateHarvest(x)]
+  if (isReview(x)) return [...errs, ...validateReview(x)]
   if (!Array.isArray(x.phases) || x.phases.length === 0) errs.push('phases missing')
   else if (x.phases.some(p => !PHASES.includes(p) && !STAGE_PHASE.test(p))) errs.push(`unknown phase in ${x.phases.join(',')}`)
   else if (x.phases[0] !== 'scope') errs.push('phases must start with scope')
@@ -267,6 +321,35 @@ function validateHarvest(x: HarvestExpectation): string[] {
   return [...errs, ...validateContent(x.expect)]
 }
 
+function validateReview(x: ReviewExpectation): string[] {
+  const errs: string[] = []
+  if (x.phases.length !== 1) errs.push('a review sample runs review alone')
+  const b = x.harness?.branch
+  if (!b) errs.push('a review sample needs harness.branch: it reviews a branch')
+  else if (!b.name || !b.message) errs.push('harness.branch needs name and message')
+  const r = x.expect?.review
+  if (!r || typeof r !== 'object') return [...errs, 'expect.review missing']
+  if (r.verdict !== undefined && !VERDICTS.includes(r.verdict)) errs.push('expect.review.verdict invalid')
+  if (r.intent !== undefined && !INTENTS.includes(r.intent)) errs.push('expect.review.intent invalid')
+  if (r.blocksAtLeast !== undefined && (!Number.isInteger(r.blocksAtLeast) || r.blocksAtLeast < 0)) {
+    errs.push('expect.review.blocksAtLeast must be an integer of at least 0')
+  }
+  for (const k of ['panel', 'panelIncludes'] as const) {
+    const v = r[k]
+    if (v !== undefined && (!Array.isArray(v) || v.some(s => typeof s !== 'string' || !s))) errs.push(`expect.review.${k} must be a list of skill names`)
+  }
+  if (r.findingCitesLesson !== undefined && (typeof r.findingCitesLesson !== 'string' || !r.findingCitesLesson)) {
+    errs.push('expect.review.findingCitesLesson must be a lesson id')
+  }
+  for (const k of ['reportMatches', 'reportAbsent'] as const) {
+    for (const p of r[k] ?? []) {
+      if (!p?.pattern || !p.why) errs.push(`expect.review.${k} needs pattern and why: ${JSON.stringify(p)}`)
+      else try { new RegExp(p.pattern, 'im') } catch { errs.push(`bad regex: ${p.pattern}`) }
+    }
+  }
+  return [...errs, ...validateContent(x.expect)]
+}
+
 async function exists(p: string): Promise<boolean> {
   try { await stat(p); return true } catch { return false }
 }
@@ -329,6 +412,7 @@ export async function checkProject(dir: string, exp: Expectation, forgeRoot: str
   const out: Finding[] = []
   const fail: Fail = (check, message) => { out.push({ check, message }) }
   if (isHarvest(exp)) await checkHarvest(dir, exp, fail)
+  else if (isReview(exp)) await checkReview(dir, exp, fail)
   else if (exp.anyOf?.length) return checkOutcomes(dir, exp, forgeRoot)
   else if (!(await checkPhases(dir, exp, forgeRoot, fail))) return out
   await checkContent(dir, exp.expect, fail)
@@ -569,6 +653,55 @@ async function checkHarvest(dir: string, exp: HarvestExpectation, fail: Fail): P
   for (const f of exp.expect.unchanged ?? []) {
     if (!(f in before)) { fail('harness', `no snapshot of ${f}`); continue }
     if ((await readIf(join(dir, f))) !== before[f]) fail('unchanged', `${f} was changed`)
+  }
+}
+
+/** What `/forge:review` recorded for the branch HEAD: the marker, and the report beside it. */
+async function checkReview(dir: string, exp: ReviewExpectation, fail: Fail): Promise<void> {
+  const want = exp.expect.review
+  let marker: ReviewMarker | null
+  let sha: string
+  let folder: string
+  try {
+    sha = await headSha(dir)
+    folder = await reviewDir(dir)
+    marker = await readMarker(dir, sha)
+  } catch (e) {
+    fail('review.marker', `could not read the review marker — ${(e as Error).message.split('\n')[0]}`)
+    return
+  }
+  if (!marker) { fail('review.marker', `no review marker for HEAD ${sha.slice(0, 7)}: forge review mark did not run`); return }
+
+  if (want.verdict && marker.verdict !== want.verdict) fail('review.verdict', `expected ${want.verdict}, got ${marker.verdict}`)
+  if (want.intent && marker.intent !== want.intent) fail('review.intent', `expected ${want.intent}, got ${marker.intent}`)
+  const findings = Array.isArray(marker.findings) ? marker.findings : []
+  const blocks = findings.filter(f => f.severity === 'BLOCK').length
+  if (want.blocksAtLeast !== undefined && blocks < want.blocksAtLeast) {
+    fail('review.blocks', `expected at least ${want.blocksAtLeast} BLOCK findings, got ${blocks}`)
+  }
+  const panel = Array.isArray(marker.panel) ? [...marker.panel].sort() : []
+  if (want.panel) {
+    const expected = [...want.panel].sort()
+    if (expected.join() !== panel.join()) {
+      fail('review.panel', `expected ${expected.join(', ') || 'none'}; got ${panel.join(', ') || 'none'}`)
+    }
+  }
+  for (const s of want.panelIncludes ?? []) {
+    if (!panel.includes(s)) fail('review.panel', `${s} did not review (panel: ${panel.join(', ') || 'none'})`)
+  }
+  const lesson = want.findingCitesLesson
+  if (lesson && !findings.some(f => f.lessonId === lesson || (typeof f.rule === 'string' && f.rule.includes(lesson)))) {
+    fail('review.lesson', `no finding cites ${lesson} (findings: ${findings.map(f => `${f.severity} ${f.where} [${f.rule}]`).join('; ') || 'none'})`)
+  }
+
+  if (!want.reportMatches?.length && !want.reportAbsent?.length) return
+  const report = await readIf(join(folder, `${sha.toLowerCase()}.md`))
+  if (report === null) { fail('review.report', `no report for HEAD ${sha.slice(0, 7)} beside the marker`); return }
+  for (const p of want.reportMatches ?? []) {
+    if (!new RegExp(p.pattern, 'im').test(report)) fail('review.report', `report lacks /${p.pattern}/ — ${p.why}`)
+  }
+  for (const p of want.reportAbsent ?? []) {
+    if (new RegExp(p.pattern, 'im').test(report)) fail('review.report', `report has /${p.pattern}/ — ${p.why}`)
   }
 }
 

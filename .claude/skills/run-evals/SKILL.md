@@ -84,3 +84,7 @@ the files being merged.
   evals in Docker. The compose file mounts the repo read-only, so Docker
   cannot make the mount point itself. Then the container does not start and
   no sample runs. Do not make it a junction to another checkout. (PR #37)
+- To check that a sample's seed code compiles before a paid run, start the
+  eval box with `--entrypoint sh` and run the build there. Do not add
+  `--no-deps`: the eval service shares the network of the `dind` service and
+  does not start without it. (branch: forge-review)

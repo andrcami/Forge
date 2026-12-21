@@ -43,6 +43,7 @@ What it gives you:
 | `/forge:design` | 3 — Design (UI only) | `DESIGN.md`, visual + motion direction, lead design skills |
 | `/forge:build` | 4 — Build | generated skills (incl. design-system, qa, security), test harness incl. Playwright, `docs/context/`, `CLAUDE.md`; asks whether the plan runs with parallel agents or one at a time |
 | `/forge:stage <name>` | project stage | a stage the project's own blueprint adds, run from its prompt |
+| `/forge:review` | ongoing | a review of the branch: intent check, concern reviewers, tests at the boundary; writes a marker for `HEAD` |
 | `/forge:harvest` | ongoing | lessons folded back into skills and the library |
 | `/forge:lessons` | ongoing | import, list, retire, purge |
 
@@ -149,6 +150,53 @@ and why, is in `references/design/skills.md`.
 Phases gate forward and escalate backward. A discovered contradiction sends work
 back to the phase that owns it rather than being worked around.
 
+### Review
+
+`/forge:review` reviews the branch before a pull request. It is not a phase and not
+a blueprint stage: it runs on every branch, like harvest. It has four stages:
+
+1. **Intent**: find what the branch is meant to do (issue, plan, or commits). A
+   `misaligned` verdict stops the review.
+2. **Panel**: reviewers chosen from the paths the branch changed, each one a concern
+   skill of the project, run in parallel and isolated.
+3. **Tests at the boundary**: each core flow the diff touches must have a spec.
+4. **Synthesis**: findings are deduplicated and checked. A `BLOCK` must cite a
+   `file:line` and the rule it breaks, or it becomes a suggestion.
+
+The result is a marker for the reviewed `HEAD`, kept outside the work tree. A new
+commit changes `HEAD`, so the branch needs a new review. Harvest folds the findings
+into lessons (`forge review findings --unharvested`, then `forge review done <sha>`).
+
+Harvest runs after the review and commits lesson edits, which moves `HEAD`. So when
+`HEAD` has no marker of its own, the newest marker on an ancestor of `HEAD` still
+counts, with its verdict, if the only paths changed since are under `docs/context/`
+or match `.claude/skills/*/SKILL.md`. Any other changed path makes it stale (a
+rename counts both its old and new path).
+`forge review status` then says `reviewed: pass at <sha> (only lessons and context
+changed since)`.
+
+The PR hold reads the marker when Claude opens a pull request. It does nothing for
+a `throwaway` or a repo without `docs/forge/state.json`. With no `review` key in
+`.forge.json`, `hold` is `warn`: a project that upgrades Forge is held once on each
+pull request until that branch is reviewed.
+
+| `review.hold` | Marker for `HEAD` | Result |
+|---|---|---|
+| off (`false`, or `"review": false`) | any | harvest hold only |
+| `warn` | `pass` | harvest hold only |
+| `warn` | missing, stale, `changes requested`, or `misaligned` | held once for review, then the harvest hold, then through |
+| `enforce` | `pass` | harvest hold only |
+| `enforce` | not `pass` | denied every time until the marker passes |
+
+Set it in `.forge.json`:
+
+```json
+"review": { "hold": "warn", "maxReviewers": { "tool": 2, "product": 4 } }
+```
+
+`maxReviewers` caps the panel for each size class. Inspect the marker with
+`forge review status [--json]`.
+
 ## The lesson library
 
 Lessons carry two independent classifications:
@@ -202,7 +250,7 @@ surprising tool behaviour, rules you stated — at four moments:
 |---|---|
 | every 5 turns | Claude reviews the turns since the last checkpoint before it stops |
 | before a `git commit` | the commit is held once; Claude reviews that work, then commits |
-| before a pull request | PR creation (`gh pr create` or the GitHub tool) is held once for a harvest of the branch |
+| before a pull request | PR creation (`gh pr create` or the GitHub tool) is held first for review when the hold is on, then for harvest |
 | after compaction | Claude reads the summary for anything not yet captured |
 
 Every checkpoint only proposes: nothing is written without your approval, and
@@ -290,7 +338,7 @@ CI keeps it true: a pull request whose skills score differently fails until the
 table matches.
 
 <!-- skill-checks:start -->
-**9 of 9 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
+**10 of 10 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
 licence, Unicode smuggling, code risk, link integrity and quality, with a quality score of 70 or more.
 
 | Skill | Verdict | Quality / 100 | Findings (critical / high / medium / low) |
@@ -300,6 +348,7 @@ licence, Unicode smuggling, code risk, link integrity and quality, with a qualit
 | `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
+| `review` | ✅ pass | 89.0 (B) | 0 / 0 / 7 / 8 |
 | `scope` | ✅ pass | 89.0 (B) | 0 / 0 / 4 / 8 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
 | `stage` | ✅ pass | 87.2 (B) | 0 / 0 / 5 / 9 |
