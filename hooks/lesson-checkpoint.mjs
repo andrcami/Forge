@@ -7,8 +7,9 @@
 // writes a lesson: the user still approves each one. Silent when no library is
 // configured, when a checkpoint is turned off, or on any error.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const DEFAULTS = { every: 5, commit: true, pr: true, compact: true }
@@ -40,6 +41,45 @@ export function settings(config) {
   return s
 }
 
+export const REVIEW_DEFAULTS = { hold: 'warn' }
+
+/** 'warn' | 'enforce' | null. Independent of the lesson library. */
+export function reviewHold(config, state) {
+  if (!state || state.sizeClass === 'throwaway') return null
+  const r = config?.review
+  if (r === false || r?.hold === false) return null
+  return (r && typeof r === 'object' ? r.hold : undefined) === 'enforce' ? 'enforce' : REVIEW_DEFAULTS.hold
+}
+
+/**
+ * Where this HEAD stands: { kind: 'pass' | 'none' | 'stale' | 'changes' | 'misaligned', blocks }.
+ * Reads the marker file directly (<common-dir>/forge/review/<sha>.json). Returns null when
+ * the repo has no Forge state, or on any error: the hook stays fail-open.
+ */
+function reviewState(cwd) {
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd, timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const [top, common, sha] = git('rev-parse', '--show-toplevel', '--git-common-dir', 'HEAD').split(/\r?\n/)
+    const state = readJson(join(top, 'docs', 'forge', 'state.json'))
+    if (!state || !/^[0-9a-f]{40,64}$/i.test(sha)) return null
+    return { state, top, common: resolve(cwd, common), sha: sha.toLowerCase() }
+  } catch { return null }
+}
+
+function reviewStatus({ common, sha }) {
+  const dir = join(common, 'forge', 'review')
+  const marker = readJson(join(dir, `${sha}.json`))
+  if (marker) {
+    if (marker.verdict === 'pass') return { kind: 'pass' }
+    if (marker.verdict === 'changes') return { kind: 'changes', blocks: Number.isInteger(marker.blocks) ? marker.blocks : 0 }
+    if (marker.verdict === 'misaligned') return { kind: 'misaligned' }
+    return { kind: 'pass' } // a marker this hook does not understand never blocks
+  }
+  let older = false
+  try { older = readdirSync(dir).some(n => n.endsWith('.json') && n !== `${sha}.json`) } catch {}
+  return { kind: older ? 'stale' : 'none' }
+}
+
 const REVIEW = 'Look for lessons worth keeping: corrections the user made, mistakes you made and then fixed, ' +
   'tool or provider behaviour that surprised you, and rules the user stated. Apply the harvest test to each: ' +
   'durable and general? which skill owns it? portable or project? If something qualifies, propose it — lesson ' +
@@ -58,6 +98,19 @@ export const messages = {
     'follow the harvest skill over this branch (the four questions, pruning stale lines, portable candidates ' +
     'shown for approval). Commit any project-lesson edits to the branch. Then create the same pull request ' +
     'again; it will go through. If nothing qualifies, just create it again without mentioning this checkpoint.',
+  review: status => 'Forge review checkpoint: this pull request was held once, on purpose, because ' +
+    ({
+      none: 'this commit has not been reviewed.',
+      stale: 'the review on record is for an older commit, so this one has not been reviewed.',
+      changes: `the last review asked for changes (${status.blocks} BLOCK ${status.blocks === 1 ? 'finding' : 'findings'}).`,
+      misaligned: 'the last review found the work misaligned with its intent.',
+    }[status.kind] ?? 'this commit has not been reviewed.') +
+    ' Run /forge:review over this branch, fix what it finds, then create the same pull request again. ' +
+    'It will go through on the retry.',
+  reviewEnforced: status => 'Forge review checkpoint: this pull request cannot open until a passing review exists for this HEAD ' +
+    `(${{ none: 'not reviewed', stale: 'only an older commit was reviewed', changes: `changes requested, ${status.blocks} BLOCK`, misaligned: 'misaligned' }[status.kind] ?? 'not reviewed'}). ` +
+    'Run /forge:review, fix what it finds, and review again. To make this a one-time reminder instead, set ' +
+    '"review": { "hold": "warn" } in .forge.json.',
   compact: () => 'Forge lesson checkpoint: the conversation was just compacted, so the detail of the earlier ' +
     'part is gone and only the summary above remains. Read that summary for anything not yet captured. ' +
     `${REVIEW} Do this at your next natural stopping point, not in the middle of a step. If nothing ` +
@@ -126,8 +179,11 @@ export function checkpoint(input, { home = homedir(), now = Date.now() } = {}) {
   if (!input.session_id) return ''
   // runs before every shell command: leave the rest untouched, and fast
   if (input.hook_event_name === 'PreToolUse' && !gitAction(input.tool_name, input.tool_input)) return ''
-  const s = settings(findConfig(home, input.cwd || process.cwd()))
-  if (!s) return ''
+  const cwd = input.cwd || process.cwd()
+  const config = findConfig(home, cwd)
+  const s = settings(config)
+  // the review hold has its own settings: it works with no library configured
+  if (!s && !(input.hook_event_name === 'PreToolUse' && gitAction(input.tool_name, input.tool_input) === 'pr')) return ''
 
   const dir = join(home, '.claude', 'forge', 'sessions')
   mkdirSync(dir, { recursive: true })
@@ -152,10 +208,31 @@ export function checkpoint(input, { home = homedir(), now = Date.now() } = {}) {
     }
     case 'PreToolUse': {
       const action = gitAction(input.tool_name, input.tool_input)
-      if (!action || !s[action]) return ''
+      if (!action) return ''
+      let reviewRetried = false
+      if (action === 'pr') {
+        const r = reviewState(cwd)
+        const hold = r && reviewHold(config, r.state)
+        const status = hold && reviewStatus(r)
+        if (status && status.kind !== 'pass') {
+          if (hold === 'enforce') return deny(messages.reviewEnforced(status))
+          const asked = state.held.review
+          if (!asked || now - asked >= RETRY_MS) {
+            state.held.review = now
+            save()
+            return deny(messages.review(status))
+          }
+          reviewRetried = true
+        }
+      }
+      if (!s || !s[action]) {
+        if (reviewRetried) { delete state.held.review; save() }
+        return ''
+      }
       const held = state.held[action]
       if (held && now - held < RETRY_MS) {
         delete state.held[action]
+        delete state.held.review
         save()
         return ''
       }

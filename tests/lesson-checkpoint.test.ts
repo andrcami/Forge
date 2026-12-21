@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // @ts-expect-error — a plain .mjs hook, no type declarations
-import { gitAction } from '../hooks/lesson-checkpoint.mjs'
+import { gitAction, reviewHold, REVIEW_DEFAULTS } from '../hooks/lesson-checkpoint.mjs'
 
 const hook = join(__dirname, '..', 'hooks', 'lesson-checkpoint.mjs')
 let root: string, home: string
@@ -139,6 +139,126 @@ describe('lesson checkpoint — commits and pull requests', () => {
       expect(gitAction('Bash', { command }), command).toBeNull()
     // a command after the heredoc is live again
     expect(gitAction('Bash', { command: "cat <<'EOF'\ntext\nEOF\ngh pr create" })).toBe('pr')
+  })
+})
+
+describe('review hold on a pull request', () => {
+  let repo: string
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
+  const head = () => git('rev-parse', 'HEAD')
+  const pr = (command = 'gh pr create --fill', env: Record<string, string> = {}) => new Promise<string>((res, rej) => {
+    const child = execFile(process.execPath, [hook], { env: { ...process.env, HOME: home, ...env } },
+      (e, stdout) => e ? rej(e) : res(stdout))
+    child.stdin!.end(JSON.stringify({ session_id: 's1', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }))
+  })
+  const why = async (command?: string) => reason(await pr(command)).permissionDecisionReason as string
+  const state = (extra: object = {}) => mkdir(join(repo, 'docs/forge'), { recursive: true })
+    .then(() => writeFile(join(repo, 'docs/forge/state.json'), JSON.stringify({ sizeClass: 'standard', ...extra })))
+  const mark = async (sha: string, verdict: string, blocks = 0) => {
+    const dir = join(repo, '.git/forge/review')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${sha}.json`), JSON.stringify({ sha, verdict, blocks }))
+  }
+  const project = (cfg: unknown) => writeFile(join(repo, '.forge.json'), JSON.stringify(cfg))
+  const commit = () => git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'next')
+
+  beforeEach(async () => {
+    repo = join(root, 'repo')
+    await mkdir(repo, { recursive: true })
+    git('init', '-q')
+    commit()
+  })
+
+  it('computes the hold from config and state', () => {
+    expect(REVIEW_DEFAULTS).toEqual({ hold: 'warn' })
+    expect(reviewHold(null, { sizeClass: 'standard' })).toBe('warn')
+    expect(reviewHold({}, null)).toBeNull()
+    expect(reviewHold({}, { sizeClass: 'throwaway' })).toBeNull()
+    expect(reviewHold({ review: false }, {})).toBeNull()
+    expect(reviewHold({ review: { hold: false } }, {})).toBeNull()
+    expect(reviewHold({ review: { hold: 'enforce' } }, {})).toBe('enforce')
+    expect(reviewHold({ review: { hold: 'bogus' } }, {})).toBe('warn')
+  })
+
+  it('does not hold a repo with no state.json', async () => {
+    await configure()
+    expect(await why()).toMatch(/follow the harvest skill/)
+  })
+
+  it('does not hold a throwaway', async () => {
+    await configure(); await state({ sizeClass: 'throwaway' })
+    expect(await why()).toMatch(/follow the harvest skill/)
+  })
+
+  it('with no library, warn holds once for review, then lets the PR through', async () => {
+    await state()
+    const first = await why()
+    expect(first).toMatch(/not been reviewed/)
+    expect(first).toMatch(/\/forge:review/)
+    expect(await pr()).toBe('')
+  })
+
+  it('warn, no marker: review hold, then the harvest hold, then through', async () => {
+    await configure(); await state()
+    expect(await why()).toMatch(/not been reviewed/)
+    expect(await why()).toMatch(/follow the harvest skill/)
+    expect(await pr()).toBe('')
+  })
+
+  it('warn, a pass marker for HEAD: harvest hold only', async () => {
+    await configure(); await state(); await mark(head(), 'pass')
+    expect(await why()).toMatch(/follow the harvest skill/)
+    expect(await pr()).toBe('')
+  })
+
+  it('warn, a pass marker for an older sha: held as stale', async () => {
+    await configure(); await state(); await mark(head(), 'pass')
+    commit()
+    expect(await why()).toMatch(/older commit/)
+  })
+
+  it('warn names changes requested with the BLOCK count, and misaligned', async () => {
+    await state(); await mark(head(), 'changes', 3)
+    expect(await why()).toMatch(/3 BLOCK findings/)
+    await rm(join(home, '.claude/forge/sessions'), { recursive: true, force: true })
+    await mark(head(), 'misaligned')
+    expect(await why()).toMatch(/misaligned/)
+  })
+
+  it('enforce, a changes marker: denied every time, even after RETRY_MS', async () => {
+    await project({ review: { hold: 'enforce' } }); await state(); await mark(head(), 'changes', 1)
+    for (let i = 0; i < 3; i++) {
+      const out = await why()
+      expect(out).toMatch(/cannot open/)
+      expect(out).toMatch(/"hold": "warn"/)
+    }
+    await mkdir(join(home, '.claude/forge/sessions'), { recursive: true })
+    await writeFile(join(home, '.claude/forge/sessions/s1.json'),
+      JSON.stringify({ turns: 0, held: { review: Date.now() - 31 * 60 * 1000 } }))
+    expect(await why()).toMatch(/cannot open/)
+  })
+
+  it('enforce, then a pass marker: harvest hold, then through', async () => {
+    await project({ store: { backend: 'local', path: '/x' }, review: { hold: 'enforce' } }); await state()
+    expect(await why()).toMatch(/cannot open/)
+    await mark(head(), 'pass')
+    expect(await why()).toMatch(/follow the harvest skill/)
+    expect(await pr()).toBe('')
+  })
+
+  it('enforce does not hold a grep for the command', async () => {
+    await project({ review: { hold: 'enforce' } }); await state()
+    expect(await pr('grep -n "gh pr create" file')).toBe('')
+  })
+
+  it('review: false keeps today behaviour', async () => {
+    await project({ store: { backend: 'local', path: '/x' }, review: false }); await state()
+    expect(await why()).toMatch(/follow the harvest skill/)
+  })
+
+  it('fails open when git is not on PATH', async () => {
+    await project({ review: { hold: 'enforce' } }); await state()
+    expect(await pr('gh pr create', { PATH: join(root, 'nowhere') })).toBe('')
   })
 })
 
