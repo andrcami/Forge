@@ -100,7 +100,11 @@ export async function adoptStage(cwd: string): Promise<{ stage: AdoptStage; next
     throw e
   }
 
-  const state = await readState(cwd)
+  let state: Awaited<ReturnType<typeof readState>>
+  try { state = await readState(cwd) } catch (e) {
+    if (e instanceof SyntaxError) return bad(`docs/forge/state.json does not parse: ${e.message}`)
+    throw e
+  }
   if (state && state.origin !== 'adopted') return bad('this project already uses Forge; run /forge:lessons sync')
 
   const status = await simpleGit(cwd).status()
@@ -130,10 +134,10 @@ const SKIP_DIRS = new Set(['vendor', 'node_modules', 'dist', 'build', 'out', 'ta
 
 /** Source files tracked by git, less vendored, built, and generated ones (counted in `excluded`). */
 export async function countSourceFiles(cwd: string): Promise<{ count: number; excluded: number }> {
-  const listed = await simpleGit(cwd).raw(['ls-files'])
+  const listed = await simpleGit(cwd).raw(['ls-files', '-z'])
   let count = 0
   let excluded = 0
-  for (const path of listed.split('\n').map(p => p.trim()).filter(Boolean)) {
+  for (const path of listed.split('\0').map(p => p.trim()).filter(Boolean)) {
     const segs = path.split('/')
     const name = segs[segs.length - 1]
     const dot = name.lastIndexOf('.')
@@ -153,23 +157,88 @@ export function graphThreshold(config: unknown): number {
 }
 
 const UNSAFE: string[][] = [
-  ['deploy'], ['release'], ['publish'], ['push'], ['migrate'], ['migration'], ['upgrade', 'head'], ['db', 'push'],
-  ['terraform', 'apply'], ['kubectl', 'apply'], ['helm', 'install'], ['helm', 'upgrade'], ['docker', 'push'],
-  ['npm', 'publish'], ['cargo', 'publish'], ['gem', 'push'], ['twine', 'upload'], ['rm', 'rf'],
+  ['upgrade', 'head'], ['db', 'push'], ['terraform', 'apply'], ['kubectl', 'apply'], ['helm', 'install'], ['helm', 'upgrade'],
+  ['docker', 'push'], ['npm', 'publish'], ['cargo', 'publish'], ['gem', 'push'], ['twine', 'upload'], ['git', 'clean'], ['git', 'reset'],
 ]
+/** Denied as word prefixes: `migrat` catches migrate, migration, migrations. */
+const DENIED_STEMS = ['deploy', 'release', 'publish', 'migrat', 'push']
+const DENIED_WORDS = ['dd', 'mkfs', 'curl', 'wget']
+const CHECK = /^(test|tests|lint|typecheck|type-check|check|build|vet|fmt-check|format-check|ci-test)(:[a-z0-9-]+)?$/
+const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=\S*$/
 
-/** Whether a check command is read-only enough to run. Judges each `&&`, `||`, `;`, `|` part on its own. */
-export function checkCommandSafety(cmd: string): { safe: boolean; reason?: string } {
-  for (const part of cmd.split(/&&|\|\||;|\|/)) {
-    const words = part.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    for (const seq of UNSAFE) {
-      for (let i = 0; i + seq.length <= words.length; i++) {
-        if (seq.every((w, j) => words[i + j] === w)) {
-          const shown = seq.join(' ').replace(/^rm rf$/, 'rm -rf')
-          return { safe: false, reason: `"${part.trim()}" contains "${shown}"` }
-        }
-      }
+/** The first reason a part must never run, or null. `words` are whitespace words, as typed. */
+function denied(words: string[]): string | null {
+  const tokens = words.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  for (const seq of UNSAFE) {
+    for (let i = 0; i + seq.length <= tokens.length; i++) {
+      if (seq.every((w, j) => tokens[i + j] === w)) return seq.join(' ')
     }
+  }
+  for (const t of tokens) {
+    const stem = DENIED_STEMS.find(st => t.startsWith(st))
+    if (stem) return stem
+    if (DENIED_WORDS.includes(t)) return t
+  }
+  const rm = words.indexOf('rm')
+  if (rm >= 0 && words.slice(rm + 1).some(w => /^-[a-zA-Z]*[rR]/.test(w) || w === '--recursive')) return 'rm -rf'
+  if (words.includes('find') && words.includes('-delete')) return 'find -delete'
+  return null
+}
+
+/** Whether `words` is one of the read-only check commands. */
+function allowed(words: string[]): boolean {
+  const [prog, a, b] = words
+  const rest = words.slice(1)
+  if (rest.some(w => w === '--fix' || w === '--write')) return false
+  const tool = (w: string[]): boolean => {
+    const [t, first] = w
+    switch (t) {
+      case 'tsc': case 'eslint': case 'vitest': case 'jest': return true
+      case 'prettier': return w.includes('--check')
+      case 'biome': return first === 'check'
+      case 'playwright': return first === 'test'
+      default: return false
+    }
+  }
+  switch (prog) {
+    case 'go': return ['test', 'vet', 'build'].includes(a)
+    case 'golangci-lint': return a === 'run'
+    case 'npm': return a === 'test' || (a === 'run' && CHECK.test(b ?? ''))
+    case 'pnpm': return a === 'test' || (a === 'run' && CHECK.test(b ?? '')) || (a === 'exec' && tool(words.slice(2)))
+    case 'yarn': return a === 'test' || CHECK.test(a ?? '') || tool(rest)
+    case 'bun': return a === 'test' || (a === 'run' && CHECK.test(b ?? ''))
+    case 'npx': return tool(rest)
+    case 'tsc': case 'eslint': return true
+    case 'pytest': case 'mypy': case 'flake8': case 'rspec': case 'rubocop': return true
+    case 'python': case 'python3': return a === '-m' && ['pytest', 'mypy', 'ruff', 'unittest'].includes(b)
+    case 'ruff': return a === 'check' || (a === 'format' && words.includes('--check'))
+    case 'black': return words.includes('--check')
+    case 'cargo': return ['test', 'check', 'clippy', 'build'].includes(a) || (a === 'fmt' && words.includes('--check'))
+    case 'mvn': case './mvnw': return ['test', 'verify', 'compile'].includes(a)
+    case 'gradle': case './gradlew': return ['test', 'check', 'build'].includes(a)
+    case 'dotnet': return a === 'test' || a === 'build'
+    case 'bundle': return a === 'exec' && (b === 'rspec' || b === 'rubocop')
+    case 'make': case 'just': return CHECK.test(a ?? '')
+    default: return false
+  }
+}
+
+/**
+ * Default-deny: a check command is safe only when it has no shell metacharacter that changes
+ * what runs, every `&&`, `||`, `;`, `|` part is on the read-only allowlist, and no part holds a
+ * denied word (deploy, release, publish, migrat*, push, recursive rm, git clean, curl, and so on).
+ */
+export function checkCommandSafety(cmd: string): { safe: boolean; reason?: string } {
+  const noAnd = cmd.replace(/&&/g, '')
+  const meta = /[\n\r]/.test(cmd) ? 'newline' : noAnd.includes('&') ? '&' : cmd.includes('$(') ? '$(' : cmd.includes('`') ? '`'
+    : cmd.includes('>') ? '>' : cmd.includes('<') ? '<' : cmd.includes('\\') ? '\\' : null
+  if (meta) return { safe: false, reason: `shell metacharacter: ${meta}` }
+  for (const part of cmd.split(/&&|\|\||;|\|/)) {
+    const words = part.trim().split(/\s+/).filter(Boolean)
+    while (words.length && ENV_ASSIGN.test(words[0])) words.shift()
+    const bad = denied(words)
+    if (bad) return { safe: false, reason: `"${part.trim()}" contains "${bad}"` }
+    if (!words.length || !allowed(words)) return { safe: false, reason: `not an allowed check command: ${part.trim()}` }
   }
   return { safe: true }
 }
