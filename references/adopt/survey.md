@@ -2,11 +2,30 @@
 
 The survey reads the repo and writes one file: `<adopt dir>/survey.md`, where
 `<adopt dir>` is `$(git rev-parse --git-common-dir)/forge/adopt`. It changes
-nothing in the work tree. The one exception is the graph output folder, when
-graphify runs (see *Large repositories*).
+nothing in the work tree, except the graph output folder when graphify runs,
+and the build output of a check command (see below). Neither is committed.
 
 Record what the code shows. Give each fact the path that shows it. When the
 code does not show something, write `not found`. Do not guess.
+
+## Large repositories: count first
+
+Run `forge adopt count --json` before you read anything else. It prints
+`count`, `excluded` (vendored, built, and generated files), `threshold`, and
+`over`. The result decides how you read the list below:
+
+- **`over` is false**: read each group in full.
+- **`over` is true, and graphify is installed** (the `graphify` skill is
+  listed): build the graph through the graphify skill (`/graphify`). Use its
+  report for the survey instead of reading folders one by one. Say so. Record
+  the output folder (`graphify-out/`), so the `gitignore` item can ignore it.
+- **`over` is true, and graphify is absent**: offer it once. Point the user to
+  the graphify skill's own install instructions; the user installs it. On a
+  no, continue without it. Do not offer it again.
+- **`over` is true, without a graph**: still read groups 1 to 6 below. For
+  groups 7 to 9, sample each top-level package instead of reading all of it:
+  its manifest, its entry points, and a few files from each of its folders.
+  Say which packages you sampled.
 
 ## What to read, in order
 
@@ -76,23 +95,9 @@ Record each result as one of:
 
 Never report a command as passed when it did not run.
 
-## Large repositories
-
-Run `forge adopt count --json`. It prints `count`, `excluded` (vendored,
-built, and generated files), `threshold`, and `over`.
-
-When `over` is true:
-
-- **graphify is installed** (the `graphify` skill is listed, or
-  `graphify --help` runs): build the graph and use its report for the survey
-  instead of reading folders one by one. Say so. Record the output folder
-  (`graphify-out/`), so the `gitignore` item can ignore it.
-- **graphify is absent**: offer it once, with its install command:
-  `pip install graphifyy && graphify install`. On a no, continue without it.
-  Do not offer it again.
-- **Without a graph**: sample each top-level package instead of reading all
-  of it. Read its manifest, its entry points, and a few files from each of
-  its folders. Say which packages you sampled.
+A check command that passes can write build output (`dist/`, `coverage/`, a
+test cache). That is expected. Never commit it, and never delete files that
+the repo tracks to clean it up.
 
 ## The survey file
 

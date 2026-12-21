@@ -32,20 +32,24 @@ Run `forge adopt status`. Do this before you read anything else in the repo.
   tree, a detached HEAD, a `state.json` that does not parse or that is not
   `"origin": "adopted"`, an unreadable progress file). Say what fixes it.
 - **`not started`**:
-  - Refuse when `docs/forge/state.json` exists: the project already uses
-    Forge. Name `/forge:lessons sync` instead, and stop.
+  - When `docs/forge/state.json` exists with `"origin": "adopted"`, an
+    earlier adopt run wrote it, but its survey file is gone. Say so. Ask
+    whether to run the survey again (keep `state.json` and the documents) or
+    stop. Do not name `/forge:lessons sync`: that is for a project that
+    Forge built.
   - Refuse when `git status --porcelain` prints anything. Say to commit or
     stash first, and stop.
-  - Create and check out the branch: `git checkout -b forge/adopt`. When
-    `forge/adopt` already exists, ask whether to use it. Never delete it.
+  - When `forge/adopt` does not exist, create it: `git checkout -b forge/adopt`.
+    When it exists, ask whether to use it, then `git checkout forge/adopt`.
+    Never delete it.
   - Go to step 1.
-- **Any other stage**: check out `forge/adopt` (`git checkout forge/adopt`).
-  Never create it again. Say the stage the CLI printed, then continue:
+- **Any other stage**: `git checkout forge/adopt` (no `-b`). Never create it
+  again. Say the stage the CLI printed, then continue:
 
 | Stage | Continue at |
 |---|---|
-| `surveyed` | Step 2. Read `<adopt dir>/survey.md`. Keep each document already in the work tree; finish the ones that are not approved |
-| `documents approved, no plan yet` | Step 3 |
+| `surveyed` | Step 2. Read `<adopt dir>/survey.md`. Check which step-2 documents are in the work tree; keep them, and write the missing ones from the survey |
+| `documents approved, no plan yet` | Step 3. First check that the uncommitted step-2 documents and `state.json` are still in the work tree. When one is missing, do step 2 again from the survey |
 | `planned` or `building` | Step 4, at the `next` item |
 | `done` | Step 5, the report and the hand-back only |
 
@@ -55,28 +59,25 @@ The survey is read-only. It writes only `<adopt dir>/survey.md`.
 
 1. Ask once for approval to read the repo. Say what you will read and that
    you will run each check command once. Do not start before a yes.
-2. Read the repo in the order in `references/adopt/survey.md`.
-3. Find the check commands (test, lint, typecheck, build) as that reference
-   says. For each command, before it runs:
-   - When it is an `npm run`, `make`, or `just` target, read the target's body
-     first. Pass each command line in the body to `forge adopt check-command`
-     too.
+2. Run `forge adopt count --json` **first**. It decides how to read: in full
+   when `over` is false; else through the graph, or by sampling each top-level
+   package (*Large repositories* in `references/adopt/survey.md`).
+3. Read the repo in the order in `references/adopt/survey.md`.
+4. Find the check commands (test, lint, typecheck, build) as that reference
+   says. Before each one runs:
+   - When it is an `npm run`, `make`, or `just` target, read the target's body.
+     Pass each command line in the body to `forge adopt check-command` too.
    - Run `forge adopt check-command "<cmd>"`. Exit 0 means safe. Exit 1 prints
-     `unsafe: <reason>`: do not run the command. Record it as
-     `not run (refused: <reason>)`. It becomes a follow-up. Continue the survey.
-   - `check-command` is default-deny. Only known read-only check commands
-     with allowlisted arguments pass. An `npm run`, `make`, or `just` target
-     passes only for a check name (`test`, `lint`, `typecheck`, `check`,
-     `build`, `vet`, `fmt-check`, and similar) with no extra arguments. Run
-     an `npx` tool as `npx --no-install <tool>`.
+     `unsafe: <reason>`: do not run it. Record `not run (refused: <reason>)`.
+     It becomes a follow-up. Continue the survey.
+   - The check is default-deny: only known read-only check commands with
+     allowlisted arguments pass. A target passes only for a check name
+     (`test`, `lint`, `typecheck`, `check`, `build`, `vet`, `fmt-check`…) with
+     no extra arguments. Run an `npx` tool as `npx --no-install <tool>`.
    - Run each safe command once. Record `passed`, `failed`, or
      `needs a service` (and which service).
    - Never run a deploy, release, publish, push, or migration command, even
      when the user asks during the survey. The CLI decides what is safe, not you.
-4. Run `forge adopt count --json`. When `over` is true, follow *Large
-   repositories* in `references/adopt/survey.md`: use `graphify` when it is
-   installed, or offer it once with its install command. Without it, sample
-   each top-level package and say which packages you sampled.
 5. Write `<adopt dir>/survey.md` with the headings in the reference. Show the
    user a short summary: the stack, the checks and their results, and the counts.
 
@@ -101,17 +102,15 @@ the `origin: adopted` header, and which sections are `[repo]` and which are `[yo
 
    Never write `approvals` yourself. Never run `forge score`: an as-built
    record is not a proposal.
-4. When `hasUI` is true, write `DESIGN.md` from `references/templates/design.md`
-   as the reference says. When there are no theme files, still ask the `[you]`
-   design items and write a minimal `DESIGN.md` that records
-   `no theme files found [repo]`. Say that `/forge:design` can run later to
-   set a full direction. The build gate requires an approved design when
-   `hasUI` is true.
+4. When `hasUI` is true and the class is not `throwaway`, write `DESIGN.md`
+   as the reference says, also when there are no theme files. A `throwaway`
+   skips the design phase: write no `DESIGN.md`.
 5. Show each document, one at a time, and ask for explicit approval. On each
    approval, in this order:
    - `forge approve scope`;
    - `forge approve architecture`, unless the class is `throwaway`;
-   - `forge approve design`, when `hasUI` is true.
+   - `forge approve design`, when `hasUI` is true and the class is not
+     `throwaway`.
 
    Relay what each command printed. Then run `forge projects add`.
 6. Do not commit. The documents and `state.json` stay uncommitted in the work
@@ -172,11 +171,10 @@ continues from the first pending item.
    - each conflict the user deferred.
 
    Adopt does not act on the follow-ups.
-2. Commit it as `adopt: status — follow-ups`, then run `forge adopt done status`.
+2. Commit it as `adopt: status — <title>`, with the title from the plan. Then
+   run `forge adopt done status`.
 3. Report the branch and its commits (`git log --oneline <base>..forge/adopt`).
-4. Offer `/forge:review` on the branch. The branch changes only docs and
-   `.claude/`, so review takes its docs-only path. Name `forge score scope`
-   as optional.
+4. Offer `/forge:review` on the branch. Name `forge score scope` as optional.
 5. Ask before you push or open a pull request. Do neither without a yes.
 
 ## --status
@@ -192,6 +190,8 @@ Run `forge adopt status` and print what it printed. Do nothing else.
   states it.
 - Approvals only through `forge approve`.
 - One commit per item. Nothing is committed before the plan is approved.
-- Never run a command that `forge adopt check-command` did not pass.
+- Never run a check command (test, lint, typecheck, build) that
+  `forge adopt check-command` did not pass. `git`, `forge`, and the graphify
+  skill are not check commands.
 - Ask on every conflict with an existing file. Keep the repo's own
   `CLAUDE.md`, skills, CI, and hooks.

@@ -98,7 +98,9 @@ write `none named [you]`.
 
 ## DESIGN.md
 
-Write it only when `hasUI` is true.
+Write it only when `hasUI` is true and the class is not `throwaway`. A
+`throwaway` skips the design phase, and `forge approve design` refuses it.
+Then run `forge approve design` after the user approves it.
 
 | Section | Tag | How |
 |---|---|---|
@@ -110,3 +112,4 @@ Write it only when `hasUI` is true.
 When there are no theme files, write a minimal `DESIGN.md`: the `[you]`
 direction and motion answers, and `no theme files found [repo]` under
 **Tokens**. Say that `/forge:design` can run later to set a full direction.
+The build gate requires an approved design whenever it applies.
