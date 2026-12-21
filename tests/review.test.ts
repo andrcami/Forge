@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile, readFile, realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { headSha, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
+import { allMarkers, headSha, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
 
 let dir: string
 const dirs: string[] = []
@@ -117,6 +117,66 @@ describe('review marker', () => {
     const st = await reviewStatus(dir)
     expect(st.marker).not.toBeNull()
     expect((await unharvested(dir)).map(m => m.sha)).toEqual([await headSha(dir)])
+  })
+
+  it('skips a file that parses but is not a marker object', async () => {
+    await writeMarker(dir, base())
+    const d = await reviewDir(dir)
+    await writeFile(join(d, `${'1'.repeat(40)}.json`), '[1, 2]')
+    await writeFile(join(d, `${'2'.repeat(40)}.json`), '{"verdict":"pass"}')
+    await writeFile(join(d, `${'3'.repeat(40)}.json`), `{"sha":"${'3'.repeat(40)}"}`)
+    await writeFile(join(d, `${'4'.repeat(40)}.json`), 'null')
+    expect((await allMarkers(dir)).map(m => m.sha)).toEqual([await headSha(dir)])
+    expect((await reviewStatus(dir)).marker).not.toBeNull()
+  })
+
+  describe('carry-over after harvest', () => {
+    const touch = async (d: string, ...paths: string[]) => {
+      for (const p of paths) { await mkdir(join(d, dirname(p)), { recursive: true }); await writeFile(join(d, p), p + Math.random()) }
+      const g = simpleGit(d)
+      await g.add('.')
+      await g.commit('next')
+    }
+
+    it('carries the marker over when only docs/context and skill lessons changed', async () => {
+      await writeMarker(dir, base({ verdict: 'pass', warns: 0, findings: [] }))
+      const reviewed = await headSha(dir)
+      await touch(dir, 'docs/context/status.md', '.claude/skills/backend/SKILL.md')
+      await touch(dir, 'docs/context/lessons/x.md')
+      const s = await reviewStatus(dir)
+      expect(s.carried).toBe(true)
+      expect(s.marker).toMatchObject({ sha: reviewed, verdict: 'pass' })
+    })
+
+    it('does not carry over when any other path changed', async () => {
+      await writeMarker(dir, base())
+      for (const p of ['src/a.ts', '.claude/skills/backend/references/r.md', 'docs/forge/state.json', 'docs/contextual.md']) {
+        await touch(dir, 'docs/context/status.md', p)
+        const s = await reviewStatus(dir)
+        expect(s, p).toMatchObject({ carried: false, marker: null })
+      }
+    })
+
+    it('does not carry over from a marker whose sha is not an ancestor of HEAD', async () => {
+      const g = simpleGit(dir)
+      const start = await headSha(dir)
+      await g.checkoutLocalBranch('side')
+      await touch(dir, 'b.txt')
+      await writeMarker(dir, base())
+      await g.raw(['checkout', '-q', '-'])
+      await g.raw(['reset', '-q', '--hard', start])
+      await touch(dir, 'docs/context/status.md')
+      expect(await reviewStatus(dir)).toMatchObject({ carried: false, marker: null })
+    })
+
+    it('uses the newest marker on an ancestor, and keeps its verdict', async () => {
+      await writeMarker(dir, base({ verdict: 'pass', warns: 0, findings: [] }))
+      await touch(dir, 'b.txt')
+      await writeMarker(dir, base({ verdict: 'changes', blocks: 1, warns: 0, findings: [finding({ severity: 'BLOCK' })] }))
+      await touch(dir, 'docs/context/status.md')
+      const s = await reviewStatus(dir)
+      expect(s).toMatchObject({ carried: true, marker: { verdict: 'changes', blocks: 1 } })
+    })
   })
 
   it('keys the file by the lower-case sha', async () => {

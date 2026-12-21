@@ -105,16 +105,49 @@ export async function allMarkers(cwd: string): Promise<ReviewMarker[]> {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw e
   }
-  // a marker file that does not parse is skipped, not fatal: one bad file must not hide the rest
+  // a marker file that does not parse, or parses to something that is not a marker, is skipped,
+  // not fatal: one bad file must not hide the rest
   const found = await Promise.all(names.map(n => readFileMarker(join(dir, n)).catch(() => null)))
-  return found.filter((m): m is ReviewMarker => m !== null).sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))
+  return found.filter(isMarker).sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))
 }
 
-/** The marker for the current HEAD, plus the newest marker on any sha. */
-export async function reviewStatus(cwd: string): Promise<{ sha: string; marker: ReviewMarker | null; latest: ReviewMarker | null }> {
+function isMarker(m: unknown): m is ReviewMarker {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return false
+  const r = m as Record<string, unknown>
+  return typeof r.sha === 'string' && typeof r.reviewedAt === 'string'
+}
+
+/** Paths harvest writes after a review. A change to only these carries the review over to the new HEAD. */
+export const CARRY_PATH = /^(?:docs\/context\/.+|\.claude\/skills\/[^/]+\/SKILL\.md)$/
+
+/**
+ * The newest marker whose sha is an ancestor of `sha`, when every path changed since it is a
+ * lesson or context path (CARRY_PATH); else null. Mirrors the hook's carry-over.
+ */
+async function carriedMarker(cwd: string, sha: string, all: ReviewMarker[]): Promise<ReviewMarker | null> {
+  const git = simpleGit(cwd)
+  for (const m of all) {
+    if (m.sha === sha || !/^[0-9a-f]{40,64}$/i.test(m.sha)) continue
+    let ancestor = false
+    try { ancestor = (await git.raw(['merge-base', m.sha, sha])).trim().toLowerCase() === m.sha.toLowerCase() } catch { continue }
+    if (!ancestor) continue
+    const changed = (await git.raw(['-c', 'core.quotepath=false', 'diff', '--name-only', m.sha, sha])).split(/\r?\n/).filter(Boolean)
+    return changed.every(p => CARRY_PATH.test(p)) ? m : null
+  }
+  return null
+}
+
+/**
+ * The marker for the current HEAD, plus the newest marker on any sha. When HEAD has no marker of
+ * its own but only lessons and context changed since a reviewed ancestor, that marker counts for
+ * HEAD and `carried` is true (harvest commits after the review must not make it stale).
+ */
+export async function reviewStatus(cwd: string): Promise<{ sha: string; marker: ReviewMarker | null; latest: ReviewMarker | null; carried: boolean }> {
   const sha = await headSha(cwd)
   const all = await allMarkers(cwd)
-  return { sha, marker: all.find(m => m.sha === sha) ?? null, latest: all[0] ?? null }
+  const own = all.find(m => m.sha === sha) ?? null
+  const carried = own ? null : await carriedMarker(cwd, sha, all)
+  return { sha, marker: own ?? carried, latest: all[0] ?? null, carried: carried !== null }
 }
 
 /** Markers harvest has not folded back yet, newest first. */

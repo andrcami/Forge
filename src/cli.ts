@@ -299,9 +299,11 @@ async function reviewCommand(rest: string[], io: CliIO, now: string): Promise<nu
     const st = await reviewStatus(cwd)
     if (json) { io.out(JSON.stringify(st, null, 2)); return 0 }
     const m = st.marker
-    io.out(m ? (m.verdict === 'pass' ? `reviewed: pass at ${sha7(st.sha)}`
-        : m.verdict === 'misaligned' ? `reviewed: misaligned at ${sha7(st.sha)}`
-        : `reviewed: changes requested at ${sha7(st.sha)} (${m.blocks} blocking)`)
+    const at = sha7(m?.sha ?? st.sha)
+    const since = st.carried ? ' (only lessons and context changed since)' : ''
+    io.out(m ? (m.verdict === 'pass' ? `reviewed: pass at ${at}${since}`
+        : m.verdict === 'misaligned' ? `reviewed: misaligned at ${at}${since}`
+        : `reviewed: changes requested at ${at} (${m.blocks} blocking)${since}`)
       : st.latest ? `stale: last review at ${sha7(st.latest.sha)}, HEAD is ${sha7(st.sha)}`
       : 'not reviewed')
     return 0

@@ -479,6 +479,28 @@ describe('forge review', () => {
     const j = JSON.parse(out.join('\n'))
     expect(j.marker).toBeNull()
     expect(j.latest.verdict).toBe('changes')
+    expect(j.carried).toBe(false)
+  })
+
+  it('status carries a review over when only lessons and context changed since', async () => {
+    expect(await run(...markArgs(await findingsFile([]), { '--verdict': 'pass' }))).toBe(0)
+    const reviewed = await sha7()
+    await mkdir(join(root, 'docs/context'), { recursive: true })
+    await mkdir(join(root, '.claude/skills/backend'), { recursive: true })
+    await writeFile(join(root, 'docs/context/status.md'), 's')
+    await writeFile(join(root, '.claude/skills/backend/SKILL.md'), 'k')
+    await git().add(['docs/context/status.md', '.claude/skills/backend/SKILL.md']); await git().commit('harvest')
+    out.length = 0
+    expect(await run('review', 'status')).toBe(0)
+    expect(out.join('\n')).toBe(`reviewed: pass at ${reviewed} (only lessons and context changed since)`)
+    out.length = 0
+    await run('review', 'status', '--json')
+    expect(JSON.parse(out.join('\n'))).toMatchObject({ carried: true, marker: { verdict: 'pass' } })
+
+    await writeFile(join(root, 'b.txt'), 'b'); await git().add('b.txt'); await git().commit('code')
+    out.length = 0
+    await run('review', 'status')
+    expect(out.join('\n')).toBe(`stale: last review at ${reviewed}, HEAD is ${await sha7()}`)
   })
 
   it('mark counts blocks and warns, defaults outcome to open, takes repeated --test and a --report, and prints the path', async () => {

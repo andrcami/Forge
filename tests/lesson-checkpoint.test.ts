@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { gitAction, reviewHold, REVIEW_DEFAULTS } from '../hooks/lesson-checkpoint.mjs'
 
@@ -181,13 +181,22 @@ describe('review hold on a pull request', () => {
   const why = async (command?: string) => reason(await pr(command)).permissionDecisionReason as string
   const state = (extra: object = {}) => mkdir(join(repo, 'docs/forge'), { recursive: true })
     .then(() => writeFile(join(repo, 'docs/forge/state.json'), JSON.stringify({ sizeClass: 'standard', ...extra })))
-  const mark = async (sha: string, verdict: string, blocks = 0) => {
+  const mark = async (sha: string, verdict: string, blocks = 0, reviewedAt = new Date().toISOString()) => {
     const dir = join(repo, '.git/forge/review')
     await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, `${sha}.json`), JSON.stringify({ sha, verdict, blocks }))
+    await writeFile(join(dir, `${sha}.json`), JSON.stringify({ sha, verdict, blocks, reviewedAt }))
   }
   const project = (cfg: unknown) => writeFile(join(repo, '.forge.json'), JSON.stringify(cfg))
-  const commit = () => git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'next')
+  let n = 0
+  /** Commits a change to each path (default: one source file). */
+  const commit = (...paths: string[]) => {
+    for (const p of paths.length ? paths : ['src.txt']) {
+      mkdirSync(dirname(join(repo, p)), { recursive: true })
+      writeFileSync(join(repo, p), String(++n))
+      git('add', '--', p)
+    }
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'next')
+  }
 
   beforeEach(async () => {
     repo = join(root, 'repo')
@@ -243,6 +252,44 @@ describe('review hold on a pull request', () => {
     await configure(); await state(); await mark(head(), 'pass')
     commit()
     expect(await why()).toMatch(/older commit/)
+  })
+
+  it('carries a review over when only lessons and context changed since (the harvest commit)', async () => {
+    await configure(); await state(); await mark(head(), 'pass')
+    commit('docs/context/status.md', '.claude/skills/backend/SKILL.md')
+    expect(await why()).toMatch(/follow the harvest skill/) // no review hold, only the harvest hold
+    expect(await pr()).toBe('')
+  })
+
+  it('carries the verdict too: a carried changes marker still holds', async () => {
+    await state(); await mark(head(), 'changes', 2)
+    commit('docs/context/status.md')
+    expect(await why()).toMatch(/2 BLOCK findings/)
+  })
+
+  it('does not carry a review over when any other path changed', async () => {
+    await state(); await mark(head(), 'pass')
+    commit('docs/context/status.md', '.claude/skills/backend/references/x.md')
+    expect(await why()).toMatch(/older commit/)
+  })
+
+  it('does not carry a review over from a sha that is not an ancestor of HEAD', async () => {
+    await state()
+    const start = head()
+    git('checkout', '-q', '-b', 'side')
+    commit('src.txt')
+    await mark(head(), 'pass')
+    git('checkout', '-q', '-')
+    git('reset', '-q', '--hard', start)
+    commit('docs/context/status.md')
+    expect(await why()).toMatch(/older commit/)
+  })
+
+  it('carries over from the newest marker on an ancestor, not an older one', async () => {
+    await state(); await mark(head(), 'pass', 0, '2026-01-01T00:00:00Z')
+    commit('src.txt'); await mark(head(), 'changes', 1, '2026-01-02T00:00:00Z')
+    commit('docs/context/status.md')
+    expect(await why()).toMatch(/1 BLOCK finding\b/)
   })
 
   it('warn names changes requested with the BLOCK count, and misaligned', async () => {

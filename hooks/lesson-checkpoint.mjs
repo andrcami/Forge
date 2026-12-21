@@ -64,22 +64,48 @@ function reviewState(cwd) {
     const [top, common, sha] = git('rev-parse', '--show-toplevel', '--git-common-dir', 'HEAD').split(/\r?\n/)
     const state = readJson(join(top, 'docs', 'forge', 'state.json'))
     if (!state || !/^[0-9a-f]{40,64}$/i.test(sha)) return null
-    return { state, top, common: resolve(cwd, common), sha: sha.toLowerCase() }
+    return { state, top, common: resolve(cwd, common), sha: sha.toLowerCase(), git }
   } catch { return null }
 }
 
-function reviewStatus({ common, sha }) {
+// paths harvest writes after a review: they carry the review over to the new HEAD
+export const CARRY_PATH = /^(?:docs\/context\/.+|\.claude\/skills\/[^/]+\/SKILL\.md)$/
+
+/**
+ * The newest marker on an ancestor of HEAD, when only lessons and context changed since it; else null.
+ * Any git error means no carry-over (the hook then holds as stale, as before).
+ */
+function carriedMarker(dir, names, sha, git) {
+  try {
+    const markers = names.map(n => readJson(join(dir, n)))
+      .filter(m => m && typeof m === 'object' && !Array.isArray(m) && typeof m.sha === 'string' &&
+        /^[0-9a-f]{40,64}$/i.test(m.sha) && m.sha.toLowerCase() !== sha)
+      .sort((a, b) => String(b.reviewedAt ?? '').localeCompare(String(a.reviewedAt ?? '')))
+    for (const m of markers) {
+      try { git('merge-base', '--is-ancestor', m.sha, sha) } catch { continue } // exit 1: not an ancestor
+      const changed = git('-c', 'core.quotepath=false', 'diff', '--name-only', m.sha, sha).split(/\r?\n/).filter(Boolean)
+      return changed.every(p => CARRY_PATH.test(p)) ? m : null
+    }
+  } catch {}
+  return null
+}
+
+function verdictStatus(marker) {
+  if (marker.verdict === 'pass') return { kind: 'pass' }
+  if (marker.verdict === 'changes') return { kind: 'changes', blocks: Number.isInteger(marker.blocks) ? marker.blocks : 0 }
+  if (marker.verdict === 'misaligned') return { kind: 'misaligned' }
+  return { kind: 'pass' } // a marker this hook does not understand never blocks
+}
+
+function reviewStatus({ common, sha, git }) {
   const dir = join(common, 'forge', 'review')
   const marker = readJson(join(dir, `${sha}.json`))
-  if (marker) {
-    if (marker.verdict === 'pass') return { kind: 'pass' }
-    if (marker.verdict === 'changes') return { kind: 'changes', blocks: Number.isInteger(marker.blocks) ? marker.blocks : 0 }
-    if (marker.verdict === 'misaligned') return { kind: 'misaligned' }
-    return { kind: 'pass' } // a marker this hook does not understand never blocks
-  }
-  let older = false
-  try { older = readdirSync(dir).some(n => n.endsWith('.json') && n !== `${sha}.json`) } catch {}
-  return { kind: older ? 'stale' : 'none' }
+  if (marker) return verdictStatus(marker)
+  let names = []
+  try { names = readdirSync(dir).filter(n => n.endsWith('.json') && n !== `${sha}.json`) } catch {}
+  const carried = names.length ? carriedMarker(dir, names, sha, git) : null
+  if (carried) return verdictStatus(carried)
+  return { kind: names.length ? 'stale' : 'none' }
 }
 
 const REVIEW = 'Look for lessons worth keeping: corrections the user made, mistakes you made and then fixed, ' +
