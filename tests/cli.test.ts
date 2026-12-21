@@ -807,4 +807,19 @@ describe('forge adopt outside a git repository', () => {
     expect(await run('adopt', 'status', '--json')).toBe(0)
     expect(JSON.parse(out.join('\n'))).toMatchObject({ stage: 'none', next: null, problem: 'not a git repository', survey: null })
   })
+
+  it('status reports any other git error by its own message, and exits 0', async () => {
+    // a folder that does not exist: simple-git refuses it with a message that is not "not a git repository"
+    const gone = join(root, 'no-such-folder')
+    const code = await main(['adopt', 'status'], { ...io(), cwd: gone })
+    expect(code).toBe(0)
+    const line = out.join('\n')
+    expect(line).toMatch(/^adopt: problem — \S/)
+    expect(line).not.toBe('adopt: problem — not a git repository')
+    out.length = 0
+    expect(await main(['adopt', 'status', '--json'], { ...io(), cwd: gone })).toBe(0)
+    const j = JSON.parse(out.join('\n'))
+    expect(j.problem).toBe(line.replace('adopt: problem — ', ''))
+    expect(j).toMatchObject({ stage: 'none', next: null, survey: null })
+  })
 })

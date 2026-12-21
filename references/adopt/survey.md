@@ -84,15 +84,23 @@ Before each command runs:
    - each target or script named inside a body (`npm run build`, `make x`,
      `just y`): check that one the same way.
 
+   Keep a list of the targets and scripts you have visited. Do not check a
+   visited one again. Refuse the target when the chain cannot be finished: a
+   cycle that does not resolve, or a chain more than 10 levels deep.
+
    A target that runs an unsafe command is unsafe. When a command cannot be
    resolved from what you read (a Make `include`, a variable that expands to
    a command, a generated target, a script file such as `./scripts/test.sh`),
    refuse the target: record `not run (refused: <reason>)`.
-3. Exit 0 for every command: run the target once. Exit 1 for any: do not run
-   it. Record `not run (refused: <reason>)`, with the reason the CLI printed.
-   It becomes a follow-up. Continue the survey.
+3. Run the target once only when every command it runs exits 0. One exit 1
+   refuses the whole target: do not run any part of it. Record
+   `not run (refused: <reason>)`, with the reason the CLI printed. It becomes
+   a follow-up. Continue the survey.
 
-Pass each command to the check only through a quoted heredoc, exactly:
+Pass each command to the check only through a quoted heredoc, exactly as
+below. The closing `FORGE_CMD` line starts at column 0, with no indent, also
+when the heredoc sits inside a list item; an indented closing line does not end
+the heredoc.
 
 ```
 forge adopt check-command --stdin <<'FORGE_CMD'
@@ -103,7 +111,8 @@ FORGE_CMD
 Never place the command in double quotes or in an unquoted heredoc: the shell
 would expand `$(…)` and backticks in it, and run them, before the check sees
 it. When the command text itself contains a line `FORGE_CMD`, treat it as
-unsafe and do not run it.
+unsafe: do not pass it to the check and do not run it. Record it as
+`not run (refused: the command holds a FORGE_CMD line)`.
 
 The check is default-deny. Only known read-only check commands with
 allowlisted arguments pass. A target passes only for a check name (`test`,

@@ -61,23 +61,23 @@ The survey is read-only. It writes only `<adopt dir>/survey.md`.
 2. Run `forge adopt count --json` **first**. It decides how to read the repo
    (*Large repositories* in `references/adopt/survey.md`).
 3. Read the repo in the order in `references/adopt/survey.md`.
-4. Find the check commands (test, lint, typecheck, build) as that reference
-   says. Check **every command a target will really run** (its body,
-   prerequisites, `pre`/`post` scripts, nested targets), as *Check commands*
-   there says. Refuse a target when one cannot be resolved. Check each
-   command this way only:
+4. Find the check commands (test, lint, typecheck, build) and check them as
+   *Check commands* in that reference says: **every command a target will
+   really run**, recursively, each only through this heredoc. The closing
+   `FORGE_CMD` line starts at column 0, with no indent:
 
-   ```
-   forge adopt check-command --stdin <<'FORGE_CMD'
-   <command text, verbatim>
-   FORGE_CMD
-   ```
+```
+forge adopt check-command --stdin <<'FORGE_CMD'
+<command text, verbatim>
+FORGE_CMD
+```
 
-   Never put the command in double quotes or in an unquoted heredoc. When the
-   command text holds a line `FORGE_CMD`, it is unsafe: do not run it.
-   - Exit 0: run it once. Record `passed`, `failed`, or `needs a service`
-     (and which). Exit 1 prints `unsafe: <reason>`: do not run it. Record
-     `not run (refused: <reason>)`; it becomes a follow-up. Continue.
+   Never put the command in double quotes or in an unquoted heredoc. When its
+   text holds a line `FORGE_CMD`, do not check it or run it; record it refused.
+   - A target runs, once, only when every command it runs exits 0. One exit 1
+     (`unsafe: <reason>`), or a command that cannot be resolved, refuses the
+     whole target: record `not run (refused: <reason>)`, as a follow-up.
+   - Record each run as `passed`, `failed`, or `needs a service` (and which).
    - Never run a deploy, release, publish, push, or migration command, even
      when the user asks during the survey. The CLI decides what is safe, not you.
 5. Write `<adopt dir>/survey.md` with the headings in the reference. Show the

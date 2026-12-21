@@ -412,9 +412,10 @@ async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
   const cwd = io.cwd
 
   if (sub === 'status') {
-    // outside a git repository there is no adopt directory: report it, still exit 0
-    try { await adoptDir(cwd) } catch {
-      const problem = 'not a git repository'
+    // with no adopt directory (outside a git repository, git missing, …): report it, still exit 0
+    try { await adoptDir(cwd) } catch (e) {
+      const msg = ((e as Error).message ?? String(e)).trim()
+      const problem = /not a git repository/i.test(msg) ? 'not a git repository' : msg.split('\n')[0] || 'git failed'
       io.out(json ? JSON.stringify({ stage: 'none', next: null, problem, survey: null, items: [], counts: adoptCounts([]) }, null, 2)
         : `adopt: problem — ${problem}`)
       return 0
