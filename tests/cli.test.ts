@@ -539,6 +539,9 @@ describe('forge review', () => {
 
   it('done needs a sha, and an unknown review command is a usage error', async () => {
     expect(await run('review', 'done')).toBe(2)
+    err.length = 0
+    expect(await run('review', 'done', await sha7())).toBe(2)
+    expect(err.join('\n')).toContain('done')
     expect(await run('review', 'bogus')).toBe(2)
   })
 })

@@ -90,6 +90,11 @@ describe('review marker', () => {
     await expect(writeMarker(dir, base({ intent: 'misaligned' }))).rejects.toThrow(/misaligned/)
   })
 
+  it('rejects a finding with an unknown severity or outcome', async () => {
+    await expect(writeMarker(dir, base({ verdict: 'pass', warns: 0, findings: [finding({ severity: 'block' as never })] }))).rejects.toThrow(/severity/)
+    await expect(writeMarker(dir, base({ findings: [finding({ outcome: 'maybe' as never })] }))).rejects.toThrow(/outcome/)
+  })
+
   it('accepts a misaligned stop with no findings and no panel', async () => {
     await writeMarker(dir, base({ verdict: 'misaligned', intent: 'misaligned', blocks: 0, warns: 0, panel: [], findings: [] }))
     expect((await readMarker(dir))!.verdict).toBe('misaligned')

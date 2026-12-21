@@ -36,6 +36,8 @@ export interface ReviewMarker {
 }
 
 const VERDICTS: ReviewVerdict[] = ['pass', 'changes', 'misaligned']
+const SEVERITIES: Severity[] = ['BLOCK', 'WARN', 'SUGGEST']
+const OUTCOMES: ReviewFinding['outcome'][] = ['open', 'confirmed', 'rejected']
 const INTENTS: ReviewMarker['intent'][] = ['aligned', 'partial', 'misaligned', 'none']
 
 /** `<git-common-dir>/forge/review`, the same folder from every worktree. */
@@ -52,6 +54,10 @@ export async function headSha(cwd: string): Promise<string> {
 function validate(m: Omit<ReviewMarker, 'sha' | 'reviewedAt' | 'harvested'>): void {
   if (!VERDICTS.includes(m.verdict)) throw new Error(`review marker: unknown verdict ${String(m.verdict)}`)
   if (!INTENTS.includes(m.intent)) throw new Error(`review marker: unknown intent ${String(m.intent)}`)
+  for (const f of m.findings) {
+    if (!SEVERITIES.includes(f.severity)) throw new Error(`review marker: unknown finding severity ${String(f.severity)}`)
+    if (!OUTCOMES.includes(f.outcome)) throw new Error(`review marker: unknown finding outcome ${String(f.outcome)}`)
+  }
   for (const k of ['blocks', 'warns'] as const) {
     if (!Number.isInteger(m[k]) || m[k] < 0) throw new Error(`review marker: ${k} must be an integer of at least 0`)
     const sev = k === 'blocks' ? 'BLOCK' : 'WARN'

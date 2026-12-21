@@ -37,7 +37,7 @@
  *   forge scores findings [--unharvested] [--json]
  *   forge scores done <stage>              (mark the stage's findings as harvested)
  *   forge review status [--json]           (was this HEAD reviewed by /forge:review?)
- *   forge review mark --verdict … --intent … --source … --base <sha> [--panel a,b] [--findings <file.json>] [--test n=v]... [--report <file>]
+ *   forge review mark --verdict â€¦ --intent â€¦ --source â€¦ --base <sha> [--panel a,b] [--findings <file.json>] [--test n=v]... [--report <file>]
  *   forge review findings [--unharvested] [--json]
  *   forge review done <sha>                (mark that review's findings as harvested)
  *
@@ -269,7 +269,7 @@ const sha7 = (s: string) => s.slice(0, 7)
 function describeReview(m: ReviewMarker): string[] {
   const head = `${sha7(m.sha)}: ${m.verdict}, reviewed ${m.reviewedAt}${m.harvested ? `, harvested ${m.harvested}` : ''}`
   return [head, ...m.findings.flatMap(f => [
-    `  ${f.severity} ${f.where} — ${f.what}`,
+    `  ${f.severity} ${f.where} â€” ${f.what}`,
     `    rule: ${f.rule}, outcome: ${f.outcome}${f.lessonId ? `\n    lesson id: ${f.lessonId}` : ''}`,
   ])]
 }
@@ -347,6 +347,7 @@ async function reviewCommand(rest: string[], io: CliIO, now: string): Promise<nu
 
   if (sub === 'done') {
     if (!sha) throw new UsageError('review done needs the reviewed sha')
+    if (!/^[0-9a-f]{40,64}$/i.test(sha)) throw new UsageError('review done needs the full reviewed sha (40 hex characters), not a short one')
     const count = await markReviewHarvested(cwd, sha, now)
     io.out(`${count} review${count === 1 ? '' : 's'} of ${sha7(sha)} marked harvested`)
     return 0
