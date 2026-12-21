@@ -8,6 +8,7 @@ import { main, filterLessons, browserCommand } from '../src/cli.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { loadCompanions } from '../hooks/companion-check.mjs'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
+import { adoptDir } from '../src/adopt.js'
 
 let root: string, home: string, out: string[], err: string[]
 let lsRemote: (repo: string, flags: string[]) => string
@@ -565,5 +566,155 @@ describe('forge review', () => {
     expect(await run('review', 'done', await sha7())).toBe(2)
     expect(err.join('\n')).toContain('done')
     expect(await run('review', 'bogus')).toBe(2)
+  })
+})
+
+describe('forge adopt', () => {
+  const git = () => simpleGit(root)
+  beforeEach(async () => {
+    await git().init()
+    await git().addConfig('user.email', 't@example.com')
+    await git().addConfig('user.name', 't')
+    await git().addConfig('commit.gpgsign', 'false')
+    await writeFile(join(root, 'a.txt'), 'a')
+    await git().add('a.txt')
+    await git().commit('first')
+  })
+  // items files live in .git so they do not dirty the work tree
+  async function items(list: unknown = [{ id: 'docs', title: 'Documents' }, { id: 'skills', title: 'Skills' }, { id: 'claude-md', title: 'CLAUDE.md' }], name = 'items.json') {
+    const p = join(root, '.git', name)
+    await writeFile(p, typeof list === 'string' ? list : JSON.stringify(list))
+    return p
+  }
+  const text = () => out.join('\n')
+
+  it('status says not started', async () => {
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: not started')
+  })
+
+  it('status says surveyed and names the survey path', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe(`adopt: surveyed (survey at ${join(dir, 'survey.md')})`)
+  })
+
+  it('status says documents approved, no plan yet', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    await mkdir(join(root, 'docs', 'forge'), { recursive: true })
+    await writeFile(join(root, 'docs', 'forge', 'state.json'), JSON.stringify({
+      phase: 'scope', sizeClass: 'throwaway', hasUI: false, origin: 'adopted', escalation: null, approvals: { scope: '2026-12-21' },
+    }))
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: documents approved, no plan yet')
+  })
+
+  it('status says planned, then building, then done', async () => {
+    expect(await run('adopt', 'plan', await items())).toBe(0)
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: planned, 3 items, next docs')
+    expect(await run('adopt', 'done', 'docs')).toBe(0)
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: building, 1 of 3 done, next skills — Skills')
+    await run('adopt', 'skip', 'skills')
+    await run('adopt', 'done', 'claude-md')
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: done, 3 items')
+  })
+
+  it('status --json carries stage, next and counts', async () => {
+    await run('adopt', 'plan', await items())
+    await run('adopt', 'done', 'docs')
+    await run('adopt', 'skip', 'skills')
+    out.length = 0
+    expect(await run('adopt', 'status', '--json')).toBe(0)
+    const j = JSON.parse(text())
+    expect(j.stage).toBe('building')
+    expect(j.next.id).toBe('claude-md')
+    expect(j.counts).toEqual({ done: 1, skipped: 1, pending: 1, total: 3 })
+  })
+
+  it('status reports a problem and still exits 0', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'progress.md'), '- [oops] a — b\n')
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toMatch(/^adopt: problem — .*line 1/)
+  })
+
+  it('plan with a bad id exits 2 and names id', async () => {
+    expect(await run('adopt', 'plan', await items([{ id: 'Bad Id', title: 'x' }]))).toBe(2)
+    expect(err.join('\n')).toContain('id')
+  })
+
+  it('plan refuses malformed items, duplicate ids and a missing file', async () => {
+    expect(await run('adopt', 'plan', await items('not json'))).toBe(2)
+    expect(await run('adopt', 'plan', await items({ id: 'a', title: 'b' }))).toBe(2)
+    expect(await run('adopt', 'plan', await items([{ id: 'a' }]))).toBe(2)
+    expect(await run('adopt', 'plan', await items([{ id: 'a', title: 'x' }, { id: 'a', title: 'y' }]))).toBe(2)
+    expect(await run('adopt', 'plan', join(root, '.git', 'nope.json'))).toBe(2)
+    expect(await run('adopt', 'plan')).toBe(2)
+  })
+
+  it('plan twice exits 2 the second time and passes with --replace', async () => {
+    const p = await items()
+    expect(await run('adopt', 'plan', p)).toBe(0)
+    expect(await run('adopt', 'plan', p)).toBe(2)
+    expect(await run('adopt', 'plan', p, '--replace')).toBe(0)
+  })
+
+  it('done and skip need a plan and a known id', async () => {
+    expect(await run('adopt', 'done', 'docs')).toBe(2)
+    expect(err.join('\n')).toContain('forge adopt plan')
+    await run('adopt', 'plan', await items())
+    err.length = 0
+    expect(await run('adopt', 'done', 'nope')).toBe(2)
+    expect(err.join('\n')).toContain('nope')
+    expect(await run('adopt', 'skip', 'nope')).toBe(2)
+    expect(await run('adopt', 'done')).toBe(2)
+  })
+
+  it('count --json has count, excluded, threshold and over', async () => {
+    await writeFile(join(root, 'main.go'), 'package main')
+    await git().add('main.go')
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    const j = JSON.parse(text())
+    expect(Object.keys(j).sort()).toEqual(['count', 'excluded', 'over', 'threshold'])
+    expect(j).toMatchObject({ count: 1, excluded: 0, threshold: 1500, over: false })
+  })
+
+  it('count reads adopt.graphThreshold from .forge.json', async () => {
+    await writeFile(join(root, 'main.go'), 'package main')
+    await git().add('main.go')
+    await writeFile(join(root, '.forge.json'), JSON.stringify({ store: { backend: 'local', path: join(root, 'lessons') }, adopt: { graphThreshold: 1 } }))
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ threshold: 1, over: false })
+    out.length = 0
+    await writeFile(join(root, '.forge.json'), JSON.stringify({ store: { backend: 'local', path: join(root, 'lessons') }, adopt: { graphThreshold: 0.5 } }))
+    await writeFile(join(root, 'b.go'), 'package b')
+    await git().add('b.go')
+    expect(await run('adopt', 'count')).toBe(0)
+    expect(text()).toMatch(/2 source files/)
+  })
+
+  it('check-command refuses a deploy and allows a test', async () => {
+    expect(await run('adopt', 'check-command', 'make deploy')).toBe(1)
+    expect(text()).toMatch(/^unsafe: .*deploy/)
+    out.length = 0
+    expect(await run('adopt', 'check-command', 'go test ./...')).toBe(0)
+    expect(text()).toBe('safe')
+    expect(await run('adopt', 'check-command')).toBe(2)
+  })
+
+  it('an unknown adopt command is a usage error', async () => {
+    expect(await run('adopt', 'bogus')).toBe(2)
+    expect(await run('adopt')).toBe(2)
   })
 })

@@ -40,6 +40,11 @@
  *   forge review mark --verdict … --intent … --source … --base <sha> [--panel a,b] [--findings <file.json>] [--test n=v]... [--report <file>]
  *   forge review findings [--unharvested] [--json]
  *   forge review done <sha>                (mark that review's findings as harvested)
+ *   forge adopt status [--json]            (where /forge:adopt stands; exit 0 always)
+ *   forge adopt plan <items.json> [--replace]   (items.json: [{ "id": "...", "title": "..." }])
+ *   forge adopt done <id> | forge adopt skip <id>
+ *   forge adopt count [--json]             (source files, and whether a code graph is worth building)
+ *   forge adopt check-command "<cmd>"      (exit 0 safe, 1 unsafe)
  *
  * Tags may end in `*` to match a namespace: `--any-tag 'stack:*'`. `--stack go`
  * keeps lessons for that stack, for `stack:any`, and those with no stack tag.
@@ -70,6 +75,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
+import { adoptDir, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
 import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
 const STATE_TEXT: Record<string, string> = {
@@ -196,6 +202,12 @@ const USAGE = `usage:
                     [--panel a,b,c] [--findings <file.json>] [--test name=passed|failed|"not run"]... [--report <file>]
   forge review findings [--unharvested] [--json]
   forge review done <sha>
+  forge adopt status [--json]
+  forge adopt plan <items.json> [--replace]
+  forge adopt done <id>
+  forge adopt skip <id>
+  forge adopt count [--json]
+  forge adopt check-command "<cmd>"
 
 --tag must all match; --any-tag needs one match; a trailing * matches a prefix.
 --stack <s> keeps lessons tagged stack:<s> or stack:any, and those with no stack tag.
@@ -357,8 +369,107 @@ async function reviewCommand(rest: string[], io: CliIO, now: string): Promise<nu
   throw new UsageError(`unknown review command: ${sub ?? ''}`.trim())
 }
 
+const ADOPT_ID = /^[a-z0-9-]+$/
+
+/** items.json for `adopt plan`: an array of { id, title } with unique, simple ids. */
+async function readAdoptItems(path: string): Promise<{ id: string; title: string }[]> {
+  let parsed: unknown
+  try { parsed = JSON.parse(await readFile(path, 'utf8')) } catch (e) {
+    throw new UsageError(`${path} is not readable JSON: ${(e as Error).message}`)
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) throw new UsageError(`${path} must hold a non-empty JSON array of { "id", "title" }`)
+  const seen = new Set<string>()
+  return parsed.map((x, i) => {
+    const o = x as { id?: unknown; title?: unknown } | null
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new UsageError(`${path} entry ${i} is not an object with id and title`)
+    if (typeof o.id !== 'string' || !ADOPT_ID.test(o.id)) throw new UsageError(`${path} entry ${i}: id must match ^[a-z0-9-]+$, not ${JSON.stringify(o.id)}`)
+    if (typeof o.title !== 'string' || !o.title.trim() || /[\r\n]/.test(o.title)) throw new UsageError(`${path} entry ${i}: title must be one non-empty line`)
+    if (seen.has(o.id)) throw new UsageError(`${path} entry ${i}: duplicate id ${o.id}`)
+    seen.add(o.id)
+    return { id: o.id, title: o.title.trim() }
+  })
+}
+
+const adoptCounts = (items: AdoptItem[]) => ({
+  done: items.filter(i => i.status === 'done').length, skipped: items.filter(i => i.status === 'skipped').length,
+  pending: items.filter(i => i.status === 'pending').length, total: items.length,
+})
+
+/** forge adopt status|plan|done|skip|count|check-command: what /forge:adopt leaves behind. Needs no library and no state.json. */
+async function adoptCommand(rest: string[], io: CliIO): Promise<number> {
+  const args = parseArgs(rest)
+  const json = args.bools.has('--json')
+  const [sub, arg] = args.positional
+  const cwd = io.cwd
+
+  if (sub === 'status') {
+    const st = await adoptStage(cwd)
+    const items = (st.problem ? null : await readProgress(cwd)) ?? []
+    const counts = adoptCounts(items)
+    if (json) {
+      io.out(JSON.stringify({ stage: st.stage, next: st.next, ...(st.problem ? { problem: st.problem } : {}), items, counts }, null, 2))
+      return 0
+    }
+    const next = st.next
+    io.out(st.problem ? `adopt: problem — ${st.problem}`
+      : st.stage === 'none' ? 'adopt: not started'
+      : st.stage === 'surveyed' ? `adopt: surveyed (survey at ${join(await adoptDir(cwd), 'survey.md')})`
+      : st.stage === 'documented' ? 'adopt: documents approved, no plan yet'
+      : st.stage === 'planned' ? `adopt: planned, ${counts.total} items, next ${next?.id}`
+      : st.stage === 'building' ? `adopt: building, ${counts.done} of ${counts.total} done, next ${next?.id} — ${next?.title}`
+      : `adopt: done, ${counts.total} items`)
+    return 0
+  }
+
+  if (sub === 'plan') {
+    if (!arg) throw new UsageError('adopt plan needs an items file: forge adopt plan <items.json> [--replace]')
+    const list = await readAdoptItems(arg)
+    try {
+      io.out(await writePlan(cwd, list, args.bools.has('--replace')))
+    } catch (e) {
+      throw new UsageError((e as Error).message)
+    }
+    return 0
+  }
+
+  if (sub === 'done' || sub === 'skip') {
+    if (!arg) throw new UsageError(`adopt ${sub} needs an item id`)
+    let items: AdoptItem[] | null
+    try { items = await readProgress(cwd) } catch (e) {
+      if (e instanceof ProgressError) throw new UsageError(`the progress file is unreadable: ${e.message}`)
+      throw e
+    }
+    if (!items) throw new UsageError('there is no adopt plan yet; run forge adopt plan <items.json> first')
+    if (!items.some(i => i.id === arg)) throw new UsageError(`no adopt item "${arg}"; items are ${items.map(i => i.id).join(', ')}`)
+    await markItem(cwd, arg, sub === 'done' ? 'done' : 'skipped')
+    io.out(`${arg}: ${sub === 'done' ? 'done' : 'skipped'}`)
+    return 0
+  }
+
+  if (sub === 'count') {
+    const { count, excluded } = await countSourceFiles(cwd)
+    // a project's .forge.json may name adopt.graphThreshold; a missing or unusable one means the default
+    const config = await resolveConfig(io.home, cwd).catch(() => undefined)
+    const threshold = graphThreshold(config)
+    const over = count > threshold
+    if (json) io.out(JSON.stringify({ count, excluded, threshold, over }, null, 2))
+    else io.out(`${count} source files (${excluded} excluded); graph threshold ${threshold}: ${over ? 'over' : 'under'}`)
+    return 0
+  }
+
+  if (sub === 'check-command') {
+    if (arg === undefined) throw new UsageError('adopt check-command needs the command as one quoted argument')
+    const r = checkCommandSafety(arg)
+    io.out(r.safe ? 'safe' : `unsafe: ${r.reason}`)
+    return r.safe ? 0 : 1
+  }
+
+  throw new UsageError(`unknown adopt command: ${sub ?? ''}`.trim())
+}
+
 /** forge flow / forge gate / forge approve: the blueprint, against this project's state. Needs no lesson library. */
 async function flowCommand(argv: string[], io: CliIO): Promise<number> {
+  if (argv[0] === 'adopt') return adoptCommand(argv.slice(1), io)
   if (argv[0] === 'review') return reviewCommand(argv.slice(1), io, io.now?.() ?? new Date().toISOString())
   const root = await projectRoot(io.cwd)
   const bp: Blueprint = await loadBlueprint(root)
@@ -478,7 +589,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       return 0
     }
 
-    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores' || argv[0] === 'review') return await flowCommand(argv, io)
+    if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores' || argv[0] === 'review' || argv[0] === 'adopt') return await flowCommand(argv, io)
 
     if (argv[0] === 'dashboard' && argv[1] === 'shortcut') {
       const args = parseArgs(argv.slice(2))
