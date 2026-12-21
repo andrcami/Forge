@@ -1,0 +1,142 @@
+# The adopt survey
+
+The survey reads the repo and writes one file: `<adopt dir>/survey.md`, where
+`<adopt dir>` is `$(git rev-parse --git-common-dir)/forge/adopt`. It changes
+nothing in the work tree. The one exception is the graph output folder, when
+graphify runs (see *Large repositories*).
+
+Record what the code shows. Give each fact the path that shows it. When the
+code does not show something, write `not found`. Do not guess.
+
+## What to read, in order
+
+1. **Manifests and lockfiles**: `package.json`, `go.mod`, `pyproject.toml`,
+   `requirements*.txt`, `Cargo.toml`, `pom.xml`, `build.gradle*`, `Gemfile`,
+   `composer.json`, `*.csproj`, and their lockfiles. Record the languages, the
+   frameworks, and the runtime versions. Read lockfiles for versions only.
+2. **CI config**: `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`,
+   `azure-pipelines.yml`, `Jenkinsfile`, `bitbucket-pipelines.yml`. Record
+   each job, its steps, and what triggers it.
+3. **Test config and test folders**: `vitest.config.*`, `jest.config.*`,
+   `playwright.config.*`, `cypress.config.*`, `pytest.ini`, `conftest.py`,
+   `tests/`, `test/`, `e2e/`, `__tests__/`, `*_test.go`, `spec/`. Record each
+   test layer that exists (unit, integration, e2e) and where it lives.
+4. **`README`, `CLAUDE.md`, `AGENTS.md`**, at the root and in each folder.
+   Record each rule that `CLAUDE.md` or `AGENTS.md` states. Adopt keeps them.
+5. **`.claude/`**: the skills, the hooks, and `settings.json`. Record each
+   skill by name and concern, and each hook by event. Adopt keeps them.
+6. **Migrations and schema files**: `migrations/`, `prisma/schema.prisma`,
+   `alembic/`, `db/schema.rb`, `*.sql`, ORM models. Record the data store and
+   the core entities. Read them only. Never run a migration.
+7. **Entry points**: `main` functions, `cmd/`, server start files, route
+   tables, CLI command tables, handlers for webhooks and queues. Record each
+   route group and command. The core flows come from these and from e2e specs.
+8. **Top-level layout**: each top-level folder and what it owns. In a
+   monorepo, each package and its own stack.
+9. **For UI only**: theme, token, and CSS-variable files
+   (`tailwind.config.*`, `theme.*`, `tokens.*`, `*.css` with `:root`
+   variables, a design-system package). Record the colours, the type scale,
+   and the spacing that they define.
+
+## Check commands
+
+Look for four kinds: **test**, **lint**, **typecheck**, and **build**. Look in
+these places, and prefer the command that CI runs:
+
+- CI steps (the commands CI already runs, in the same order);
+- `package.json` `scripts`;
+- `Makefile` targets;
+- `justfile` recipes;
+- `pyproject.toml` (`[tool.pytest]`, `[tool.ruff]`, `[tool.mypy]`, and the
+  scripts that tox, nox, or hatch define);
+- Go conventions: `go test ./...`, `go vet ./...`, `go build ./...`.
+
+Before each command runs:
+
+1. When it is an `npm run`, `make`, or `just` target, read the target's body.
+   Pass each command line in the body to `forge adopt check-command`. A target
+   that calls an unsafe command is unsafe.
+2. Pass the command itself to `forge adopt check-command "<cmd>"`.
+3. Exit 0: run it once. Exit 1: do not run it. Record
+   `not run (refused: <reason>)`, with the reason the CLI printed. It becomes
+   a follow-up. Continue the survey.
+
+The check is default-deny. Only known read-only check commands with
+allowlisted arguments pass. A target passes only for a check name (`test`,
+`lint`, `typecheck`, `check`, `build`, `vet`, `fmt-check`, and similar) and
+with no extra arguments. Run an `npx` tool as `npx --no-install <tool>`, so it
+cannot download code.
+
+Record each result as one of:
+
+- `passed`;
+- `failed`, with the first lines of the failure;
+- `needs a service`, with the service (a database, a browser, a network API);
+- `not run (refused: <reason>)`.
+
+Never report a command as passed when it did not run.
+
+## Large repositories
+
+Run `forge adopt count --json`. It prints `count`, `excluded` (vendored,
+built, and generated files), `threshold`, and `over`.
+
+When `over` is true:
+
+- **graphify is installed** (the `graphify` skill is listed, or
+  `graphify --help` runs): build the graph and use its report for the survey
+  instead of reading folders one by one. Say so. Record the output folder
+  (`graphify-out/`), so the `gitignore` item can ignore it.
+- **graphify is absent**: offer it once, with its install command:
+  `pip install graphifyy && graphify install`. On a no, continue without it.
+  Do not offer it again.
+- **Without a graph**: sample each top-level package instead of reading all
+  of it. Read its manifest, its entry points, and a few files from each of
+  its folders. Say which packages you sampled.
+
+## The survey file
+
+Write `<adopt dir>/survey.md` with these headings, in this order. Each fact has
+its path.
+
+```markdown
+# Survey — <project name>
+
+**Date:** <YYYY-MM-DD>
+**Commit:** <short sha>
+**Source files:** <count> (<excluded> excluded; threshold <threshold>)
+
+## Stack
+<Languages, frameworks, runtimes, data stores, each with its manifest path.>
+
+## Layout
+<Each top-level folder or package and what it owns.>
+
+## Entry points
+<Each route group, command, webhook, and queue handler, with its path.>
+
+## Data
+<The data store, the migration tool, and the core entities, with their paths.>
+
+## Checks run
+| Kind | Command | Source | Result |
+|---|---|---|---|
+| test | `go test ./...` | `.github/workflows/ci.yml` | passed |
+| lint | `npx --no-install eslint .` | `package.json` | failed: 3 errors in `src/api/` |
+| build | `npm run ci` | `package.json` | not run (refused: <reason>) |
+
+## Tests
+<Each test layer (unit, integration, e2e), its folder, and the flows its specs
+cover. Name each layer that is missing.>
+
+## CI
+<Each workflow, its jobs, and its triggers.>
+
+## Existing Claude setup
+<`CLAUDE.md` and `AGENTS.md` files and their rules, `.claude/` skills, hooks,
+and settings. Write `none` when there is none.>
+
+## Sampled packages
+<The packages sampled instead of read in full, or `none: read in full`, or
+`none: graphify report used`.>
+```
