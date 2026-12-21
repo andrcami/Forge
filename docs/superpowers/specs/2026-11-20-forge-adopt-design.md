@@ -1,7 +1,7 @@
 # Forge adopt — bring an existing codebase under Forge
 
 **Date:** 2026-11-20
-**Status:** Draft for discussion
+**Status:** Implemented in 0.22.0
 **Extends:** `2026-08-31-forge-framework-design.md`
 
 > **Refreshed 2026-12-21.** The built feature follows
@@ -18,7 +18,7 @@ Forge starts at `/forge:scope`: it assumes there is an idea and no code. Most
 work is on code that already exists. Today the only thing Forge does with an
 existing repo is `/forge:lessons import`, which reads its skills for lessons.
 An existing project cannot get Forge's generated skills, `qa` map, `security`
-boundaries, or review gate without pretending to start over.
+boundaries, or review hold without pretending to start over.
 
 The phases cannot just be run on an existing repo. The scope interview asks what
 to build, when the answer is already in the code. The architecture phase
@@ -107,7 +107,7 @@ Ask about the `[you]` items one at a time, as scope does. Show each document for
 approval. Write `state.json` without approvals, as scope does:
 
 ```json
-{ "phase": "build", "origin": "adopted", "sizeClass": "tool", "hasUI": true,
+{ "phase": "scope", "origin": "adopted", "sizeClass": "tool", "hasUI": true,
   "approvals": {}, "escalation": null }
 ```
 
@@ -120,7 +120,7 @@ run `forge score`: an as-built record is not a proposal.
 
 List the artifacts adopt will write, each with what it adds and any conflict
 with what exists. Block until the user approves. Write the list to
-`forge/adopt/progress.md` with each item `pending`.
+`<git-common-dir>/forge/adopt/progress.md` with each item `pending`.
 
 ### Step 4 — Build in adopt mode
 
