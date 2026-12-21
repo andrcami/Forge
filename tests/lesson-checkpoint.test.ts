@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { execFile, execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // @ts-expect-error — a plain .mjs hook, no type declarations
@@ -137,6 +138,9 @@ describe('lesson checkpoint — commits and pull requests', () => {
     for (const command of ['grep -n "gh pr create" file', "echo 'gh pr create'", 'echo "a && gh pr create"',
       "cat <<'EOF'\nrun gh pr create\nEOF", 'cat <<EOF\n$(true)\ngh pr create\nEOF', 'cat <<-EOF\n\tgh pr create\n\tEOF'])
       expect(gitAction('Bash', { command }), command).toBeNull()
+    // arithmetic shift is not a heredoc: a later real command still matches
+    expect(gitAction('Bash', { command: 'echo $((1<<2))\ngh pr create' })).toBe('pr')
+    expect(gitAction('Bash', { command: 'echo $(( (1<<2) + 1 )) && gh pr create' })).toBe('pr')
     // a command after the heredoc is live again
     expect(gitAction('Bash', { command: "cat <<'EOF'\ntext\nEOF\ngh pr create" })).toBe('pr')
   })
@@ -254,6 +258,27 @@ describe('review hold on a pull request', () => {
   it('review: false keeps today behaviour', async () => {
     await project({ store: { backend: 'local', path: '/x' }, review: false }); await state()
     expect(await why()).toMatch(/follow the harvest skill/)
+  })
+
+  it('a pass marker clears an earlier review hold, so a later unreviewed PR is held again', async () => {
+    await project({ review: { hold: 'warn' } }); await state()
+    expect(await why()).toMatch(/not been reviewed/)       // held.review set
+    await mark(head(), 'pass')
+    expect(await pr()).toBe('')                            // reviewed: through, hold cleared
+    commit()
+    expect(await why()).toMatch(/older commit/)            // a new, unreviewed PR is held again
+  })
+
+  it('with no library and no state.json, touches no session storage', async () => {
+    expect(await pr()).toBe('')
+    expect(existsSync(join(home, '.claude/forge/sessions'))).toBe(false)
+  })
+
+  it('passes NoDefaultCurrentDirectoryInExePath to git', async () => {
+    const src = await readFile(hook, 'utf8')
+    expect(src).toMatch(/NoDefaultCurrentDirectoryInExePath: '1'/)
+    expect(src.match(/execFileSync\(/g)).toHaveLength(1)
+    expect(src).toMatch(/execFileSync\('git', args, \{ cwd, env,/)
   })
 
   it('fails open when git is not on PATH', async () => {

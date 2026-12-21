@@ -58,7 +58,9 @@ export function reviewHold(config, state) {
  */
 function reviewState(cwd) {
   try {
-    const git = (...args) => execFileSync('git', args, { cwd, timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    // NoDefaultCurrentDirectoryInExePath: on Windows, do not resolve git.exe from the cwd, which may be an untrusted clone
+    const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' }
+    const git = (...args) => execFileSync('git', args, { cwd, env, timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     const [top, common, sha] = git('rev-parse', '--show-toplevel', '--git-common-dir', 'HEAD').split(/\r?\n/)
     const state = readJson(join(top, 'docs', 'forge', 'state.json'))
     if (!state || !/^[0-9a-f]{40,64}$/i.test(sha)) return null
@@ -131,6 +133,16 @@ function blankQuoted(cmd) {
     }
     if (c === '\\') { out += 'xx'; i++; continue }
     if (c === '"' || c === "'") { quote = c; out += c; continue }
+    if (c === '$' && cmd.startsWith('$((', i)) { // arithmetic: its `<<` is a shift, not a heredoc
+      let depth = 0, j = i
+      for (; j < cmd.length; j++) {
+        if (cmd[j] === '(') depth++
+        else if (cmd[j] === ')' && --depth <= 0) break
+      }
+      out += cmd.slice(i, j + 1)
+      i = j
+      continue
+    }
     const doc = c === '<' && /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|([\w.-]+))/.exec(cmd.slice(i))
     if (doc && cmd[i - 1] !== '<') {
       heredocs.push({ word: doc[2] ?? doc[3] ?? doc[4], strip: doc[1] === '-' })
@@ -182,12 +194,25 @@ export function checkpoint(input, { home = homedir(), now = Date.now() } = {}) {
   const cwd = input.cwd || process.cwd()
   const config = findConfig(home, cwd)
   const s = settings(config)
-  // the review hold has its own settings: it works with no library configured
-  if (!s && !(input.hook_event_name === 'PreToolUse' && gitAction(input.tool_name, input.tool_input) === 'pr')) return ''
-
   const dir = join(home, '.claude', 'forge', 'sessions')
-  mkdirSync(dir, { recursive: true })
   const file = join(dir, `${String(input.session_id).replace(/[^\w-]/g, '_')}.json`)
+  // the review hold has its own settings: it works with no library configured
+  let review = null
+  if (input.hook_event_name === 'PreToolUse' && gitAction(input.tool_name, input.tool_input) === 'pr') {
+    const r = reviewState(cwd)
+    const hold = r && reviewHold(config, r.state)
+    const status = hold ? reviewStatus(r) : null
+    review = { hold, status: status && status.kind !== 'pass' ? status : null }
+  }
+  if (!s && !review) return ''
+  if (!s && !review.status) {
+    // nothing to hold and no library: touch no session storage, but drop a stale review hold
+    const old = readJson(file)
+    if (old?.held?.review) { delete old.held.review; writeFileSync(file, JSON.stringify(old) + '\n') }
+    return ''
+  }
+
+  mkdirSync(dir, { recursive: true })
   const state = { turns: 0, held: {}, ...readJson(file) }
   const save = () => writeFileSync(file, JSON.stringify(state) + '\n')
 
@@ -211,10 +236,9 @@ export function checkpoint(input, { home = homedir(), now = Date.now() } = {}) {
       if (!action) return ''
       let reviewRetried = false
       if (action === 'pr') {
-        const r = reviewState(cwd)
-        const hold = r && reviewHold(config, r.state)
-        const status = hold && reviewStatus(r)
-        if (status && status.kind !== 'pass') {
+        const { hold, status } = review
+        if (!status && state.held.review) { delete state.held.review; reviewRetried = true } // a review hold from an earlier PR must not excuse this one
+        if (status) {
           if (hold === 'enforce') return deny(messages.reviewEnforced(status))
           const asked = state.held.review
           if (!asked || now - asked >= RETRY_MS) {
