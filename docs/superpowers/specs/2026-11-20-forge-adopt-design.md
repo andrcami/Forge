@@ -4,6 +4,14 @@
 **Status:** Draft for discussion
 **Extends:** `2026-08-31-forge-framework-design.md`
 
+> **Refreshed 2026-12-21.** The built feature follows
+> `docs/superpowers/plans/2026-12-21-forge-adopt.md`. Three things differ from
+> the text below. Approvals go only through `forge approve`; the skill never
+> writes them. The PR hold is the "review hold" and already defaults to `warn`,
+> so adopt writes nothing for it. Check commands are default-deny: `forge adopt
+> check-command` decides, not the model. The open questions at the end are
+> answered. The D26 items for sync, harvest, and review are later work.
+
 ## Problem
 
 Forge starts at `/forge:scope`: it assumes there is an idea and no code. Most
@@ -91,16 +99,22 @@ Draft from the survey, from `references/templates/scope.md` and
   that must never break. Adopt does not guess it.
 - **DESIGN.md**, when UI is in scope: tokens and type scale read from the
   existing theme files `[repo]`; three adjectives and the motion stance `[you]`.
-  Skip it when there is no theme to read and say so; `/forge:design` can run later.
+  When there is no theme to read, write a minimal `DESIGN.md` that records "no
+  theme files found `[repo]`"; the build gate needs the design approval when UI
+  is in scope. `/forge:design` can run later.
 
 Ask about the `[you]` items one at a time, as scope does. Show each document for
-approval. Approval writes `state.json`:
+approval. Write `state.json` without approvals, as scope does:
 
 ```json
 { "phase": "build", "origin": "adopted", "sizeClass": "tool", "hasUI": true,
-  "approvals": { "scope": "...", "architecture": "...", "design": "..." },
-  "escalation": null }
+  "approvals": {}, "escalation": null }
 ```
+
+After the user approves, run `forge approve scope`, `forge approve architecture`
+(not for a `throwaway`), and `forge approve design` when `hasUI` is true. The
+CLI stamps the approvals. The skill never edits `approvals`, and adopt does not
+run `forge score`: an as-built record is not a proposal.
 
 ### Step 3 — Plan
 
@@ -122,9 +136,11 @@ Build runs as today, with these differences:
 | Test harness | Not scaffolded. `commands.json` records the commands the survey proved. A missing layer (no e2e, no integration) becomes a follow-up, not a scaffold |
 | `CLAUDE.md` | Kept. Forge's sections (session start, skills index, authority order, session end) are added; a line that contradicts an existing rule is asked about |
 | Folder-level `CLAUDE.md` | For a repo over the graph threshold, one per top-level package that has its own stack or boundary, proposed and approved individually |
-| Hooks | Forge's own hooks only, with the review gate in `warn` |
+| Hooks | Forge's own hooks only. The review hold already defaults to `warn`, so adopt writes nothing for it |
 
-Commit each artifact on its own, and mark it `done` in the progress file.
+Commit each artifact on its own, with the subject `adopt: <id> — <title>`, and
+mark it `done` in the progress file (`<git-common-dir>/forge/adopt/progress.md`,
+on the branch `forge/adopt`).
 `/forge:adopt` in a new session reads the progress file and continues from the
 first `pending` item.
 
@@ -134,7 +150,8 @@ Write `docs/context/status.md` with what adopt found and did not fix: flows with
 no test, failing check commands, boundaries with no test, conflicts the user
 deferred. These are the follow-ups; adopt does not act on them.
 
-Report the branch and its commits. Ask before pushing or opening a pull request.
+Report the branch and its commits. Offer `/forge:review` on the branch. Ask
+before pushing or opening a pull request.
 
 ## Codebase graphing (D26)
 
@@ -143,11 +160,11 @@ That trigger does not work: at build time a new project has no code, so the
 graph is empty. Change it to:
 
 - **adopt**: offered when the repo is over the threshold, as above;
-- **`/forge:lessons sync` and harvest**: when a Forge-built project crosses the
-  threshold later, offer it once and record the answer in `.forge.json`, as
-  chat style does;
-- **review**: when a graph exists, the intent check and reviewer selection use it
-  to find callers of changed code that the diff does not show.
+- **`/forge:lessons sync` and harvest** (later): when a Forge-built project
+  crosses the threshold later, offer it once and record the answer in
+  `.forge.json`, as chat style does;
+- **review** (later): when a graph exists, the intent check and reviewer
+  selection use it to find callers of changed code that the diff does not show.
 
 When wired, the generated `CLAUDE.md` says to read the graph report before
 architecture questions, and that the graph is for reading, not a source of
@@ -175,11 +192,16 @@ truth for edits. Add its output folder to `.gitignore`.
 | `adopt-no-tests` | a repo with no test folder | the `qa` map marks each flow `missing`; no harness scaffolded; follow-ups listed in `status.md` |
 | `adopt-resume` | a progress file with two items done | the run continues at item three |
 
-## Open questions
+## Open questions (answered 2026-12-21)
 
 1. Should adopt offer `/forge:review` on the adopt branch itself before the user
-   merges it?
+   merges it? **Yes, at hand-back.** The branch changes only docs and
+   `.claude/`, so review takes its docs-only path. The new `state.json` turns
+   the PR hold on, so the adopt PR is held once.
 2. Is 1,500 tracked source files the right graph threshold, or should it be
-   lines of code?
+   lines of code? **Tracked source files, default 1,500, set with
+   `adopt.graphThreshold`.** A file count is one `git ls-files`; lines need
+   every file read.
 3. Monorepos: one Forge state per repo, or one per package that has its own
-   stack?
+   stack? **One state per repository.** A package with its own stack or
+   boundary gets a folder-level `CLAUDE.md`. Per-package state is out of scope.
