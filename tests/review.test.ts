@@ -106,6 +106,22 @@ describe('review marker', () => {
     expect(await markHarvested(dir, '../../x', 'x')).toBe(0)
   })
 
+  it('skips a marker file that does not parse', async () => {
+    await writeMarker(dir, base())
+    await writeFile(join(await reviewDir(dir), `${'0'.repeat(40)}.json`), '{ not json')
+    const st = await reviewStatus(dir)
+    expect(st.marker).not.toBeNull()
+    expect((await unharvested(dir)).map(m => m.sha)).toEqual([await headSha(dir)])
+  })
+
+  it('keys the file by the lower-case sha', async () => {
+    await writeMarker(dir, base())
+    const sha = await headSha(dir)
+    expect((await readMarker(dir, sha.toUpperCase()))!.sha).toBe(sha)
+    expect(await markHarvested(dir, sha.toUpperCase(), '2026-01-01T00:00:00Z')).toBe(1)
+    expect((await readMarker(dir))!.harvested).toBe('2026-01-01T00:00:00Z')
+  })
+
   it('uses the same folder from a linked worktree', async () => {
     const wt = join(dir, '..', `${dir.split(/[\\/]/).pop()}-wt`)
     dirs.push(wt)

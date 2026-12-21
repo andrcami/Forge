@@ -69,9 +69,9 @@ export async function writeMarker(cwd: string, m: Omit<ReviewMarker, 'sha' | 're
   const sha = await headSha(cwd)
   await mkdir(dir, { recursive: true })
   const marker: ReviewMarker = { ...m, sha, reviewedAt: new Date().toISOString(), harvested: null }
-  const path = join(dir, `${sha}.json`)
+  const path = join(dir, `${sha.toLowerCase()}.json`)
   await writeFile(path, JSON.stringify(marker, null, 2) + '\n')
-  if (report !== undefined) await writeFile(join(dir, `${sha}.md`), report)
+  if (report !== undefined) await writeFile(join(dir, `${sha.toLowerCase()}.md`), report)
   return path
 }
 
@@ -86,19 +86,21 @@ async function readFileMarker(path: string): Promise<ReviewMarker | null> {
 
 /** The marker for `sha` (default HEAD), or null when that commit was not reviewed. */
 export async function readMarker(cwd: string, sha?: string): Promise<ReviewMarker | null> {
-  const key = sha ?? await headSha(cwd)
-  if (!/^[0-9a-f]{40,64}$/i.test(key)) return null // the sha names a file; never let it carry a path
+  const given = sha ?? await headSha(cwd)
+  if (!/^[0-9a-f]{40,64}$/i.test(given)) return null // the sha names a file; never let it carry a path
+  const key = given.toLowerCase()
   return readFileMarker(join(await reviewDir(cwd), `${key}.json`))
 }
 
-async function allMarkers(cwd: string): Promise<ReviewMarker[]> {
+export async function allMarkers(cwd: string): Promise<ReviewMarker[]> {
   const dir = await reviewDir(cwd)
   let names: string[]
   try { names = (await readdir(dir)).filter(n => n.endsWith('.json')) } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw e
   }
-  const found = await Promise.all(names.map(n => readFileMarker(join(dir, n))))
+  // a marker file that does not parse is skipped, not fatal: one bad file must not hide the rest
+  const found = await Promise.all(names.map(n => readFileMarker(join(dir, n)).catch(() => null)))
   return found.filter((m): m is ReviewMarker => m !== null).sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))
 }
 
@@ -118,6 +120,6 @@ export async function unharvested(cwd: string): Promise<ReviewMarker[]> {
 export async function markHarvested(cwd: string, sha: string, now: string): Promise<number> {
   const m = await readMarker(cwd, sha)
   if (!m || m.harvested) return 0
-  await writeFile(join(await reviewDir(cwd), `${sha}.json`), JSON.stringify({ ...m, harvested: now }, null, 2) + '\n')
+  await writeFile(join(await reviewDir(cwd), `${sha.toLowerCase()}.json`), JSON.stringify({ ...m, harvested: now }, null, 2) + '\n')
   return 1
 }
