@@ -42,6 +42,7 @@ What it gives you:
 | `/forge:architect` | 2 — Architecture | `docs/forge/architecture.md`, stack decision |
 | `/forge:design` | 3 — Design (UI only) | `DESIGN.md`, visual + motion direction, lead design skills |
 | `/forge:build` | 4 — Build | generated skills (incl. design-system, qa, security), test harness incl. Playwright, `docs/context/`, `CLAUDE.md`; asks whether the plan runs with parallel agents or one at a time |
+| `/forge:adopt` | existing project | as-built `docs/forge/` documents, then generated skills and `CLAUDE.md` sections on the branch `forge/adopt` |
 | `/forge:stage <name>` | project stage | a stage the project's own blueprint adds, run from its prompt |
 | `/forge:review` | ongoing | a review of the branch: intent check, concern reviewers, tests at the boundary; writes a marker for `HEAD` |
 | `/forge:harvest` | ongoing | lessons folded back into skills and the library |
@@ -103,6 +104,14 @@ match your surfaces:
 /plugin install taste-skill@taste-skill
 npx skills add kylezantos/design-motion-principles             # motion create + audit
 ```
+
+### Optional skills
+
+`graphify` builds a graph of a codebase for navigation. `/forge:adopt` offers it
+once, when tracked source files exceed `adopt.graphThreshold` (default 1,500).
+Install it by following the graphify skill's own instructions. The graph is
+built through the skill (`/graphify`) and written to `graphify-out/`. Generated
+`CLAUDE.md` files mention the graph only when it was built.
 
 ### Architecture diagrams
 
@@ -196,6 +205,24 @@ Set it in `.forge.json`:
 
 `maxReviewers` caps the panel for each size class. Inspect the marker with
 `forge review status [--json]`.
+
+## Existing projects
+
+`/forge:adopt` brings a repository that already has code under Forge. It records
+the scope and architecture as built, each claim tagged `[repo]` (read from the
+code, with a path) or `[you]` (confirmed by you). Then it generates the concern
+skills, the qa map, and `CLAUDE.md` sections. It changes no application code.
+
+1. **Survey**: read the repo without writing, and run each safe check command once.
+2. **As-built documents**: write `scope.md`, `architecture.md`, and `DESIGN.md` when UI is in scope, and ask the `[you]` items one at a time.
+3. **Plan**: list each artifact and each conflict with an existing file, and wait for your approval.
+4. **Build in adopt mode**: generate each item and commit it on the branch `forge/adopt`, as `adopt: <id> — <title>`.
+5. **Follow-ups and hand-back**: write `docs/context/status.md` and report the branch. Nothing is pushed without your yes.
+
+Run `/forge:adopt` again to resume where the progress file stopped. Run
+`/forge:adopt --status` (or `forge adopt status`) to see what is done and what
+is next. Existing `CLAUDE.md` files, skills, CI, and hooks are kept; on a
+conflict adopt asks.
 
 ## The lesson library
 

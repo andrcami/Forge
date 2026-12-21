@@ -21,6 +21,12 @@
 <!-- The exact commands for this stack. -->
 ```
 
+<!-- Include this block only when a codebase graph exists (graphify-out/). -->
+## When a codebase graph exists
+
+1. Read the graph report (`graphify-out/GRAPH_REPORT.md`) before architecture questions.
+2. Use the graph for reading only. It is not a source of truth for edits: read the code before you change it.
+
 ## Authority order (when documents disagree)
 
 1. **`docs/forge/architecture.md`** — the binding architecture decision

@@ -29,6 +29,10 @@ approved scope, an approved architecture unless the class is `throwaway`, and an
 approved design when UI is in scope; a project's blueprint can add stages build
 waits for. An open escalation blocks everything. Read `docs/forge/state.json`.
 
+When `state.json` has `origin: "adopted"`, build runs only from `/forge:adopt`.
+Follow "Adopt mode" below. A direct `/forge:build` on an adopted project says to
+run `/forge:adopt`, which resumes where it stopped. Then stop.
+
 Read `docs/forge/architecture.md` — it decides which skills exist. When UI is in
 scope, read `DESIGN.md` — it decides what the design-system skill says.
 
@@ -218,7 +222,7 @@ Detect, use when present, degrade when absent. **State which path you took.**
 | `superpowers` | planning, TDD, verification | terse built-in path |
 | `caveman` | interaction token cost | normal prose |
 | `context-mode` | reference reading | direct reads |
-| `graphify` | codebase navigation, `product` only | omitted from generated CLAUDE.md |
+| `graphify` | codebase navigation, offered by /forge:adopt when tracked source files exceed adopt.graphThreshold (default 1,500) | omitted from generated CLAUDE.md unless the graph was built |
 | `ui-ux-pro-max` | app UI, tokens, stack UI rules | built-in rules in `references/design/skills.md` |
 | `taste-skill` | public pages, art direction | `ui-ux-pro-max`, then `frontend-design` |
 | `design-motion-principles` | motion create + audit | the lens table in `references/design/skills.md` |
@@ -228,6 +232,33 @@ Detect, use when present, degrade when absent. **State which path you took.**
 
 Design skills only matter when UI is in scope. Their install commands are in
 `references/design/skills.md` — offer them once, do not block on them.
+
+## Adopt mode
+
+`/forge:adopt` runs build one item at a time, on the branch `forge/adopt`. It
+changes no application code. The as-built documents are the source of every
+rule. Each rule below names the adopt item id it produces.
+
+- Skip repo bones (`git init`, the branch model, a CI skeleton). Item `skill-gitflow` records the branch model the repo already uses.
+- Generate each concern skill as above. Item `skill-<concern>` (for example `skill-backend`, `skill-qa`).
+- Take each skill's rules from the as-built binding decisions, and its boundaries from real paths. Library lessons load by stack as above.
+- Keep every existing skill in `.claude/skills/`.
+- When a generated skill has the same concern as an existing skill, show it as a merge into that file for approval. Never replace the file.
+- Run `/forge:lessons import` over the existing skills before the first `skill-*` item.
+- Build the `qa` flow-to-test map from the confirmed flows. Item `skill-qa`.
+- Name the existing spec that covers each flow. When a flow has no spec, the row says `missing`.
+- Read the `security` boundaries from the code (auth middleware, webhook handlers, upload routes), each with its path. Item `skill-security`.
+- Do not scaffold a test harness. Write `docs/forge/commands.json` with the commands the survey proved. Item `commands`.
+- Record a missing layer (no e2e, no integration) as a follow-up, not a scaffold. Item `status`.
+- Keep the root `CLAUDE.md`. Add Forge's sections: session start, skills index, authority order, session end. Item `claude-md`.
+- Ask before you add a line that contradicts an existing rule.
+- Add Forge's own hooks only, with the review gate in `warn`. Keep existing hooks. Item `claude-md`.
+- For a repo over the graph threshold, propose one folder-level `CLAUDE.md` per top-level package that has its own stack or boundary. Approve each one alone. Item `claude-md-<package>`.
+- Seed `docs/context/` from the as-built architecture. Item `context`.
+- Commit `docs/forge/` and `DESIGN.md` with item `docs`.
+- When the graph was built, add its output folder (`graphify-out/`) to `.gitignore`. Item `gitignore`.
+- Write `docs/context/status.md` last, with the follow-ups. Item `status`.
+- Skip **Handoff**. There is no implementation plan.
 
 ## Handoff
 
