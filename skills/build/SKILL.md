@@ -296,10 +296,11 @@ and lessons apply.
 After the plan is written, by `superpowers:writing-plans` or the built-in path,
 run `/forge:review --plan` on it.
 
-- Show its result before the terminal step. `--plan` writes no marker, so the
-  result text is all there is to show.
+- Show its findings as it printed them, before the terminal step. `--plan`
+  writes no marker, so the result text is all there is to show.
 - A plan with a non-goal or a contradicted decision (verdict `misaligned`) goes
-  back to the planner, not forward.
+  back to the planner, not forward. Run `/forge:review --plan` again on the
+  revised plan, and show that result before the terminal step.
 - With parallel execution, run it on the whole plan before the first wave.
 
 Showing the result is the terminal step — do not start implementing.

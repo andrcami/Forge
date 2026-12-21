@@ -162,12 +162,17 @@ with `forge review findings --unharvested` and closes them with
 | Setting `review.hold` | Marker for `HEAD` | Result |
 |---|---|---|
 | `false` | — | today's behaviour |
-| `warn` (default) | missing or `changes requested` | hold once with a message to run `/forge:review`; the retry goes through |
-| `enforce` | missing or `changes requested` | deny every attempt until a passing marker exists for `HEAD` |
+| `warn` (default) | missing or `changes requested` | hold once with a message to run `/forge:review`; the retry passes the review hold |
+| `warn` (default) | stale (only an older sha was reviewed) | hold once, naming the older review |
+| `warn` (default) | `misaligned` | hold once, naming the misalignment |
+| `enforce` | missing, stale, `changes requested`, or `misaligned` | deny every attempt until a passing marker exists for `HEAD` |
 | either | `pass` | harvest hold only, as today |
 
 A new commit changes `HEAD`, so a reviewed branch that changes afterwards needs a
-new review. The hook reads `state.json` and does nothing for a `throwaway`. It
+new review. One exception keeps the documented order (review, harvest, PR) from
+holding twice: when `HEAD` has no marker, the newest marker on an ancestor of
+`HEAD` counts for `HEAD` if `git diff --no-renames --name-only <sha> HEAD` lists
+only paths under `docs/context/` or matching `.claude/skills/*/SKILL.md`. The hook reads `state.json` and does nothing for a `throwaway`. It
 stays fail-open on any error, like every Forge hook.
 
 ```json
@@ -181,7 +186,7 @@ At harvest:
 - each finding that cited a lesson id is a sighting of that lesson in this
   project. Two projects make an `observed` lesson `confirmed`, as today;
 - each confirmed `BLOCK` or `WARN` that cited only a generic rule becomes a
-  lesson candidate, shown for approval with the four harvest questions;
+  lesson candidate, shown for approval with harvest questions 1 to 3;
 - a finding the user rejected as wrong, when it came from a lesson, is evidence
   to retire that lesson. Propose the retirement; do not do it.
 
@@ -191,7 +196,7 @@ project, and its false alarms remove the rules that caused them.
 ## Code changes
 
 - `skills/review/SKILL.md`, from the stages above.
-- `src/review.ts`: read and write the marker; `forge review status [--sha]` and
+- `src/review.ts`: read and write the marker; `forge review status` and
   `forge review mark` in `src/cli.ts`, so the skill never writes the JSON by hand.
 - `hooks/lesson-checkpoint.mjs`: the hold table, reading `review.hold` and
   `state.json`.
@@ -213,7 +218,7 @@ project, and its false alarms remove the rules that caused them.
 ## Open questions
 
 1. A second-opinion pass on a different model for `product` releases: worth the
-   cost, or does `security-audit`'s full audit already cover the release hold?
+   cost, or does `security-audit`'s full audit already cover the release gate?
 2. Should `enforce` be the default for a `product` once the review has run
    cleanly on a few branches?
 3. Panel caps of 2 and 4 are guesses. The evals should report cost per sample so

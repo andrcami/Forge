@@ -167,8 +167,18 @@ The result is a marker for the reviewed `HEAD`, kept outside the work tree. A ne
 commit changes `HEAD`, so the branch needs a new review. Harvest folds the findings
 into lessons (`forge review findings --unharvested`, then `forge review done <sha>`).
 
+Harvest runs after the review and commits lesson edits, which moves `HEAD`. So when
+`HEAD` has no marker of its own, the newest marker on an ancestor of `HEAD` still
+counts, with its verdict, if the only paths changed since are under `docs/context/`
+or match `.claude/skills/*/SKILL.md`. Any other changed path makes it stale (a
+rename counts both its old and new path).
+`forge review status` then says `reviewed: pass at <sha> (only lessons and context
+changed since)`.
+
 The PR hold reads the marker when Claude opens a pull request. It does nothing for
-a `throwaway` or a repo without `docs/forge/state.json`.
+a `throwaway` or a repo without `docs/forge/state.json`. With no `review` key in
+`.forge.json`, `hold` is `warn`: a project that upgrades Forge is held once on each
+pull request until that branch is reviewed.
 
 | `review.hold` | Marker for `HEAD` | Result |
 |---|---|---|

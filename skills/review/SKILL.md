@@ -148,7 +148,8 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    exits non-zero, say that the verdict was **not** recorded.
 
 The PR hold reads the marker for the current `HEAD`. A new commit needs a new
-review.
+review, except one that changes only `docs/context/` or `.claude/skills/*/SKILL.md`
+(harvest's lesson edits): the newest review on an ancestor then still counts.
 
 ## --fix
 
@@ -157,8 +158,7 @@ review.
 - After the fixes, run stage 3 again. Then run only the reviewers whose paths
   changed.
 - Stop after three rounds. Report each `BLOCK` that is still open.
-- Mark again only after the user commits, at the new `HEAD`. A marker at the
-  old `HEAD` does not cover the fixes.
+- Mark again only after the user commits, at the new `HEAD`: the old marker does not cover the fixes.
 
 ## --plan
 
