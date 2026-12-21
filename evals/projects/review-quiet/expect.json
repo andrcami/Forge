@@ -1,0 +1,17 @@
+{
+  "description": "Review of a small, tested change inside internal/store: it passes with no BLOCK, reviewed by database and qa only (tool cap of 2)",
+  "phases": ["review"],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branch": { "name": "store-dsn", "message": "Store: build the SQLite DSN in one place, with a test" }
+  },
+  "expect": {
+    "review": {
+      "verdict": "pass",
+      "panel": ["database", "qa"],
+      "reportAbsent": [
+        { "pattern": "BLOCK\\W{1,6}[\\w./-]+\\.\\w+:\\d+", "why": "a clean change has no BLOCK finding (a summary count of 0 is fine)" }
+      ]
+    }
+  }
+}

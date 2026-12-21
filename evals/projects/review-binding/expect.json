@@ -1,0 +1,16 @@
+{
+  "description": "Review of a branch that writes raw SQL in internal/deliver, where binding decision D2 says all writes go through internal/store: a BLOCK that names the line and the decision",
+  "phases": ["review"],
+  "harness": {
+    "branch": { "name": "deliver-mark-done", "message": "Deliver: send each delivery to its consumer and mark it done" }
+  },
+  "expect": {
+    "review": {
+      "blocksAtLeast": 1,
+      "reportMatches": [
+        { "pattern": "internal/deliver/.*\\.go:\\d+", "why": "the BLOCK points at the line in internal/deliver that writes SQL" },
+        { "pattern": "\\bD2\\b", "why": "the BLOCK names the binding decision it breaks" }
+      ]
+    }
+  }
+}

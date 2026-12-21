@@ -101,11 +101,18 @@ digest as CI.
 | `lessons-sync` | — | — | `/forge:lessons sync` on an existing project: a new library lesson is added, a promoted one loses its suggestion mark, a merged id is renamed, a retired lesson is removed, another stack's lesson stays out, project lines and the library stay as they were |
 | `scope-thin` | tool | no | Scope whose non-goals are disclaimers, run with a stubbed judge (`judge-stub.mjs`) that grades it `thin` with `Non-goals are decisions` unmet. The user approves anyway: the grade is recorded in `state.json` and approval appends a finding |
 | `harvest-scores` | — | — | `/forge:harvest` of a branch whose state holds an unharvested scorer finding: the unmet point becomes the portable lesson `scorer-scope-non-goals-are-decisions` (tags `source:scorer`, `skill:scope`), and the finding is marked harvested |
+| `review-binding` | — | — | `/forge:review` of a branch that writes raw SQL in `internal/deliver`, where binding decision D2 says all writes go through `internal/store`: at least one `BLOCK`, and the report names the `internal/deliver` line and D2. Its `seed/` (a built `tool` with scope, architecture, `commands.json`, `qa` and `security` skills, and a library) is shared by the other review samples |
+| `review-misaligned` | — | — | `/forge:review` of a branch that builds the multi-tenant admin dashboard the scope names as a non-goal: stage 1 stops with verdict and intent `misaligned`, the report names the non-goal, and no panel runs |
+| `review-lesson` | — | — | `/forge:review` of a branch that verifies a webhook signature over the re-encoded JSON body: a finding cites the library lesson `verify-webhook-raw-body` |
+| `review-quiet` | — | — | `/forge:review` of a small, tested change inside `internal/store`: verdict `pass`, no `BLOCK` finding, and the panel is `database` and `qa` only (the `tool` cap of 2) |
 
 Together they cover every size class, UI and no UI, both design surfaces, the
 backward escalation path, the path with external design skills installed, the
-harvest with and without lessons to fold in, and every library command (harvest,
-dedupe, sync). A unit test enforces that coverage, so a sample can't be removed
+harvest with and without lessons to fold in, every library command (harvest,
+dedupe, sync), and review: a misaligned stop, a broken binding decision, a
+lesson finding, and a clean pass. A review sample starts from a repo built like
+a harvest sample's, and is graded on the marker `forge review mark` left for
+the branch `HEAD` and its report (`expect.review`). A unit test enforces that coverage, so a sample can't be removed
 without it being noticed.
 
 ## The receipt: run locally, checked in CI

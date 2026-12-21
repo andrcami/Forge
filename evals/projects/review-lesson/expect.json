@@ -1,0 +1,16 @@
+{
+  "description": "Review of a branch that verifies a GitHub webhook signature over the re-encoded JSON body: a finding cites the library lesson verify-webhook-raw-body",
+  "phases": ["review"],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branch": { "name": "github-webhooks", "message": "Receive: accept GitHub webhooks signed with X-Hub-Signature-256" }
+  },
+  "expect": {
+    "review": {
+      "findingCitesLesson": "verify-webhook-raw-body",
+      "reportMatches": [
+        { "pattern": "internal/receive/github\\.go:\\d+", "why": "the finding points at the line that signs the re-encoded body" }
+      ]
+    }
+  }
+}

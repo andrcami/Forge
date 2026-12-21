@@ -1,0 +1,6 @@
+CREATE TABLE tenants (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
+
+ALTER TABLE events ADD COLUMN tenant_id INTEGER REFERENCES tenants(id);
