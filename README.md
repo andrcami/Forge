@@ -43,6 +43,7 @@ What it gives you:
 | `/forge:design` | 3 — Design (UI only) | `DESIGN.md`, visual + motion direction, lead design skills |
 | `/forge:build` | 4 — Build | generated skills (incl. design-system, qa, security), test harness incl. Playwright, `docs/context/`, `CLAUDE.md`; asks whether the plan runs with parallel agents or one at a time |
 | `/forge:stage <name>` | project stage | a stage the project's own blueprint adds, run from its prompt |
+| `/forge:review` | ongoing | a review of the branch: intent check, concern reviewers, tests at the boundary; writes a marker for `HEAD` |
 | `/forge:harvest` | ongoing | lessons folded back into skills and the library |
 | `/forge:lessons` | ongoing | import, list, retire, purge |
 
@@ -149,6 +150,43 @@ and why, is in `references/design/skills.md`.
 Phases gate forward and escalate backward. A discovered contradiction sends work
 back to the phase that owns it rather than being worked around.
 
+### Review
+
+`/forge:review` reviews the branch before a pull request. It is not a phase and not
+a blueprint stage: it runs on every branch, like harvest. It has four stages:
+
+1. **Intent**: find what the branch is meant to do (issue, plan, or commits). A
+   `misaligned` verdict stops the review.
+2. **Panel**: reviewers chosen from the paths the branch changed, each one a concern
+   skill of the project, run in parallel and isolated.
+3. **Tests at the boundary**: each core flow the diff touches must have a spec.
+4. **Synthesis**: findings are deduplicated and checked. A `BLOCK` must cite a
+   `file:line` and the rule it breaks, or it becomes a suggestion.
+
+The result is a marker for the reviewed `HEAD`, kept outside the work tree. A new
+commit changes `HEAD`, so the branch needs a new review. Harvest folds the findings
+into lessons (`forge review findings --unharvested`, then `forge review done <sha>`).
+
+The PR hold reads the marker when Claude opens a pull request. It does nothing for
+a `throwaway` or a repo without `docs/forge/state.json`.
+
+| `review.hold` | Marker for `HEAD` | Result |
+|---|---|---|
+| off (`false`, or `"review": false`) | any | harvest hold only |
+| `warn` | `pass` | harvest hold only |
+| `warn` | missing, stale, `changes requested`, or `misaligned` | held once for review, then the harvest hold, then through |
+| `enforce` | `pass` | harvest hold only |
+| `enforce` | not `pass` | denied every time until the marker passes |
+
+Set it in `.forge.json`:
+
+```json
+"review": { "hold": "warn", "maxReviewers": { "tool": 2, "product": 4 } }
+```
+
+`maxReviewers` caps the panel for each size class. Inspect the marker with
+`forge review status [--json]`.
+
 ## The lesson library
 
 Lessons carry two independent classifications:
@@ -202,7 +240,7 @@ surprising tool behaviour, rules you stated — at four moments:
 |---|---|
 | every 5 turns | Claude reviews the turns since the last checkpoint before it stops |
 | before a `git commit` | the commit is held once; Claude reviews that work, then commits |
-| before a pull request | PR creation (`gh pr create` or the GitHub tool) is held once for a harvest of the branch |
+| before a pull request | PR creation (`gh pr create` or the GitHub tool) is held first for review when the hold is on, then for harvest |
 | after compaction | Claude reads the summary for anything not yet captured |
 
 Every checkpoint only proposes: nothing is written without your approval, and
