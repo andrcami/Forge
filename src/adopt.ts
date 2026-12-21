@@ -187,13 +187,13 @@ function denied(words: string[]): string | null {
   return null
 }
 
-const WORD = /^[A-Za-z0-9_]+$/
+const WORD = /^[A-Za-z0-9_/.-]+$/
 const INT = /^\d+$/
 const DURATION = /^\d+(ms|s|m|h)?$/
 
 /** A relative path or package pattern: no absolute, home, drive, or parent segment, and no leading dash. */
 function isPath(a: string): boolean {
-  return /^[A-Za-z0-9_.@*+][A-Za-z0-9_./@*+:-]*$/.test(a) && !a.split('/').includes('..') && !/^[A-Za-z]:/.test(a)
+  return /^[A-Za-z0-9_.+][A-Za-z0-9_./@+:-]*$/.test(a) && !a.split('/').includes('..') && !/^[A-Za-z]:/.test(a)
 }
 
 interface ArgSpec {
@@ -230,14 +230,15 @@ function badArg(args: string[], spec: ArgSpec): { arg: string } | { missing: str
 
 const GO: ArgSpec = {
   bool: ['-v', '-race', '-short', '-cover'], paths: true,
-  val: { '-count': INT, '-timeout': DURATION, '-run': /^[A-Za-z0-9_|^$.*()-]+$/, '-tags': /^[a-z0-9_,]+$/ },
+  val: { '-count': INT, '-timeout': DURATION, '-run': WORD, '-tags': /^[a-z0-9_,]+$/ },
 }
 const PATHS: ArgSpec = { paths: true }
+const PATHVAL = { test: isPath } as RegExp
 
 /** The spec for a JS tool run through npx, pnpm exec, or yarn; null when the tool is not a check. */
 function toolSpec(tool: string, args: string[]): ArgSpec | null {
   switch (tool) {
-    case 'tsc': return { bool: ['--noEmit', '--pretty'], val: { '-p': /^\S+$/, '--project': /^\S+$/ }, paths: true, need: ['--noEmit'] }
+    case 'tsc': return { bool: ['--noEmit', '--pretty'], val: { '-p': PATHVAL, '--project': PATHVAL }, paths: true, need: ['--noEmit'] }
     case 'eslint': return { val: { '--max-warnings': INT, '--ext': /^[A-Za-z0-9_.,-]+$/ }, paths: true }
     case 'prettier': return { bool: ['--check', '-c'], paths: true, need: ['--check', '-c'] }
     case 'biome': return args[0] === 'check' ? { words: ['check'], paths: true } : null
@@ -273,7 +274,10 @@ function allowed(words: string[]): { arg?: string; missing?: string } | 'program
     case 'yarn':
       if (a === 'test' || CHECK.test(a ?? '')) return none(words.slice(2))
       return a ? tool(rest) : 'program'
-    case 'npx': return a ? tool(rest) : 'program'
+    case 'npx': {
+      const t = a === '--no-install' ? rest.slice(1) : rest
+      return t.length ? tool(t) : 'program'
+    }
     case 'tsc': case 'eslint': return tool(words)
     case 'pytest': return run(rest, PYTEST)
     case 'python': case 'python3':
@@ -318,6 +322,8 @@ export function checkCommandSafety(cmd: string): { safe: boolean; reason?: strin
   const meta = /[\n\r]/.test(cmd) ? 'newline' : noAnd.includes('&') ? '&' : cmd.includes('$(') ? '$(' : cmd.includes('`') ? '`'
     : cmd.includes('>') ? '>' : cmd.includes('<') ? '<' : cmd.includes('\\') ? '\\' : null
   if (meta) return { safe: false, reason: `shell metacharacter: ${meta}` }
+  const glob = [...'*?[]{}~()!#%'].find(c => cmd.includes(c))
+  if (glob) return { safe: false, reason: `shell metacharacter: ${glob}` }
   for (const part of cmd.split(/&&|\|\||;|\|/)) {
     const words = part.trim().split(/\s+/).filter(Boolean)
     const env: string[] = []
@@ -328,7 +334,7 @@ export function checkCommandSafety(cmd: string): { safe: boolean; reason?: strin
       const m = ENV_ASSIGN.exec(e)!
       if (!ENV_ALLOWED.has(m[1]) || !ENV_VALUE.test(m[2])) return { safe: false, reason: `environment variable not allowed: ${m[1]}` }
     }
-    const stray = words.find(w => /['"$]/.test(w) || /=([/~\\]|[A-Za-z]:)/.test(w))
+    const stray = words.find((w, i) => /^(true|false)$/i.test(w) || (i > 0 && w.startsWith('@')) || /['"$]/.test(w) || /=([/~\\]|[A-Za-z]:)/.test(w))
     if (stray) return { safe: false, reason: `argument not allowed: ${stray}` }
     const r = words.length ? allowed(words) : 'program'
     if (r === 'program' || (r && 'missing' in r && r.missing)) return { safe: false, reason: `not an allowed check command: ${part.trim()}` }

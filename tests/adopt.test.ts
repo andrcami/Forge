@@ -264,3 +264,20 @@ describe('checkCommandSafety argument and environment allowlist', () => {
     expect(checkCommandSafety('PATH=x npm test').reason).toBe('environment variable not allowed: PATH')
   })
 })
+
+describe('checkCommandSafety round 3', () => {
+  it.each([
+    'npx tsc --noEmit false', 'tsc --noEmit false', 'npx tsc --noEmit -p tsconfig.json false', 'npx tsc --noEmit FALSE',
+    'npx tsc --noEmit @evil.rsp', 'pytest @args.txt',
+    'npx tsc --noEmit -p /etc/x.json', 'npx tsc --noEmit -p ../x.json', 'npx tsc --noEmit -p ~/x.json',
+    'pytest *', 'go vet *', 'npx jest *', 'pytest ?', 'pytest [a]', 'pytest {a,b}', 'pytest !x', 'pytest #x', 'pytest 50%',
+    'go test -run (x) ./...', 'pytest -k a*b',
+  ])('%s is unsafe', cmd => { expect(checkCommandSafety(cmd).safe).toBe(false) })
+
+  it.each([
+    'go test ./...', 'go test -race -count=1 ./internal/...', 'go vet ./...', 'npm test', 'npm run test:unit', 'npx tsc --noEmit',
+    'npx tsc --noEmit -p tsconfig.json', 'npx --no-install tsc --noEmit', 'npx --no-install eslint src', 'pytest -q',
+    'python -m pytest -x tests', 'cargo test --workspace', 'make test', 'CI=true npm test', 'npx eslint src',
+    'npx prettier --check .', 'ruff check .', 'mvn -B test', 'pytest -k test_a/b', 'go test -run TestFoo ./...',
+  ])('%s is safe', cmd => { expect(checkCommandSafety(cmd)).toEqual({ safe: true }) })
+})
