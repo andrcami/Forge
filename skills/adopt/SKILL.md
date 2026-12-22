@@ -8,8 +8,8 @@ description: "Bring an existing codebase under Forge: survey it read-only, recor
 > **Paths.** `references/…` and `skills/…` below live in the Forge plugin, not in
 > this project: they are `../../references/…` and `../../skills/…` from the base
 > directory of this skill. Every other path (`docs/…`, `DESIGN.md`, `.claude/…`)
-> is in the project being worked on. `<adopt dir>` is
-> `$(git rev-parse --git-common-dir)/forge/adopt`, outside the work tree.
+> is in the project being worked on. `<adopt dir>` is `forge/adopt` in the
+> directory `git rev-parse --git-common-dir` prints, outside the work tree.
 
 Adopt records an existing codebase as built, then generates Forge's skills for
 it. It does not change application code, and it does not decide the stack again.
@@ -63,16 +63,9 @@ The survey is read-only. It writes only `<adopt dir>/survey.md`.
 3. Read the repo in the order in `references/adopt/survey.md`.
 4. Find the check commands (test, lint, typecheck, build) and check them as
    *Check commands* in that reference says: **every command a target will
-   really run**, recursively, each only through this heredoc (here for
-   `make test`; put the command text there, unchanged). `FORGE_CMD` is at
-   column 0:
-
-```
-forge adopt check-command --stdin <<'FORGE_CMD'
-make test
-FORGE_CMD
-```
-
+   really run**, recursively. Pass each one to `forge adopt check-command
+   --stdin` only through the quoted `FORGE_CMD` heredoc that reference shows,
+   copied exactly, with the closing line at column 0.
    Never put the command in double quotes or in an unquoted heredoc. When its
    text holds a line `FORGE_CMD`, do not check it or run it; record it refused.
    - A target runs, once, only when every command it runs exits 0. One exit 1
