@@ -20,7 +20,7 @@ so two checkouts can never both get the last unit.
 - **Non-goals:** no UI, no pricing, no warehouse integration, not multi-tenant.
 - **Success:** zero oversold units in a month; p99 hold under 50ms.
 - **Surfaces:** HTTP API only. No UI at all.
-- **Constraints:** the team writes TypeScript on Node; Postgres 16 is available managed in production; CI is GitHub Actions.
+- **Constraints:** the team writes TypeScript on Node; Postgres 16 is available managed in production; CI is GitHub Actions. Compliance: none; card payment happens in the checkout service, which this service never sees.
 - **Testing constraints:** the concurrency guarantee must be tested against a real Postgres 16, never an in-memory fake, because the fake has no row locks. Developers must not have to start a database by hand: the test command starts Postgres in Docker itself. Our developers' laptops hold Docker images for many client projects, so the tests must never delete anything that is not this project's.
 - **Scale:** ~30 holds/s steady, 400/s during sales.
 - **Concurrency shape:** request/response, heavy contention on a few hot SKUs.
