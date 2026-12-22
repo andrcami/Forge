@@ -79,8 +79,9 @@ forge review mark --verdict misaligned --intent misaligned --source "<intent sou
 ## Stage 2 — The panel
 
 Choose the reviewers with `references/review/panel.md`. A change to docs only
-or to lockfiles only needs no reviewer: say so, skip this stage, and go to
-stage 3. Else:
+needs no reviewer: say so, skip this stage, and go to stage 3. A change to
+lockfiles or CI files only gets the `security` reviewer when the `security`
+skill has the supply chain row, else no reviewer. Else:
 
 - Start each reviewer as a subagent with the brief in
   `references/review/reviewer.md`. Start all of them in one message, so they
@@ -89,7 +90,13 @@ stage 3. Else:
   binding decisions it enforces.
 - The `security` reviewer uses the first path that is present:
   `security-audit` in guidance mode, then `/security-review`, then the built-in
-  checklist in `references/security/skills.md`. Say which path ran.
+  checklist in `references/security/skills.md`. Say which path ran. It tags
+  each finding and writes the coverage table per
+  `references/security/frameworks.md`.
+- When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, write
+  this line in the report: `Security skill predates the framework sections: run
+  the refresh in /forge:build (Refresh an existing security skill).` Run the
+  `security` reviewer with the technical tier anyway.
 
 ## Stage 3 — Tests at the boundary
 
