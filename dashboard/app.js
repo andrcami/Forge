@@ -73,7 +73,7 @@ function showBanner(text) {
 }
 
 // ---------- tabs ----------
-const TABS = ['floor', 'lessons', 'companions', 'help']
+const TABS = ['floor', 'lessons', 'companions', 'settings', 'help']
 let currentTab = 'floor'
 
 function showTab(name, focus = false) {
@@ -87,6 +87,7 @@ function showTab(name, focus = false) {
   }
   if (name === 'lessons') loadLessons().then(renderLessons)
   if (name === 'companions') renderCompanions()
+  if (name === 'settings') renderSettings()
   if (name === 'help') renderHelp()
 }
 for (const b of document.querySelectorAll('#tabs button')) {
@@ -248,7 +249,67 @@ function laneLabel(p) {
   return { 'no-state': 'Forge not set up', 'no-forge': 'no Forge', missing: 'folder missing', unreadable: 'state unreadable' }[p.status] || p.status
 }
 
-function projectCard(p) {
+/** A branch name with a drawn branch icon (the ⎇ character is missing from many fonts). */
+function branchTag(label, cls = 'br') {
+  const icon = s('svg', { class: 'br-icon', width: 12, height: 12, viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none',
+    stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+  s('line', { x1: 6, y1: 3, x2: 6, y2: 15 }),
+  s('circle', { cx: 18, cy: 6, r: 3 }),
+  s('circle', { cx: 6, cy: 18, r: 3 }),
+  s('path', { d: 'M18 9a9 9 0 0 1-9 9' }))
+  return h('span', { class: cls, title: `Branch: ${label}` }, icon, h('span', { text: label }))
+}
+
+/** "main", "feature/x" or "detached 6be509d": what a checkout has out. */
+function branchLabel(repo) {
+  return repo.branch || (repo.detached ? `detached ${repo.detached}` : 'unknown HEAD')
+}
+
+/**
+ * Folders that are checkouts of one git repository (the main folder and its
+ * worktrees) are one project: the host card stands for the repo, and the other
+ * checkouts are listed under it as branches. The host is the main checkout,
+ * unless it has no Forge state and another checkout does.
+ */
+function groupCheckouts(ps) {
+  const byRepo = new Map()
+  for (const p of ps) if (p.repo) byRepo.set(p.repo.id, [...(byRepo.get(p.repo.id) || []), p])
+  const branches = new Map()
+  const hidden = new Set()
+  for (const g of byRepo.values()) {
+    if (g.length < 2) continue
+    const main = g.find(p => p.repo.main)
+    const host = main && (main.state || !g.some(p => p.state)) ? main : (g.find(p => p.state) || g[0])
+    const others = g.filter(p => p !== host)
+    branches.set(host.id, others)
+    for (const o of others) hidden.add(o.id)
+  }
+  return { hosts: ps.filter(p => !hidden.has(p.id)), branches }
+}
+
+/** A host card, with its repo's other checkouts listed under it. */
+function projectEntry(p, branches) {
+  const others = branches.get(p.id)
+  if (!others) return projectCard(p)
+  return h('div', { class: 'pgroup' },
+    projectCard(p, branchLabel(p.repo)),
+    h('div', { class: 'wts', role: 'group', 'aria-label': `Other checkouts of ${p.name}` },
+      h('span', { class: 'wts-h', text: `${plural(others.length, 'other checkout')} of this repo` }),
+      others.map(o => {
+        const phase = o.state ? o.state.phase : laneLabel(o)
+        return h('button', {
+          type: 'button',
+          class: 'wt' + (o.state && o.state.escalation ? ' esc' : ''),
+          'aria-pressed': String(state.selected === o.id),
+          title: o.path,
+          onclick: () => selectProject(o.id),
+        },
+        branchTag(branchLabel(o.repo)),
+        h('span', { class: 'wt-meta', text: [o.name, phase, o.lastActivity ? activeText(o.lastActivity) : null].filter(Boolean).join(' · ') }))
+      })))
+}
+
+function projectCard(p, branch) {
   const st = p.state
   const esc = st && st.escalation
   const meta = []
@@ -256,6 +317,7 @@ function projectCard(p) {
   if (st && st.hasUI) meta.push('UI')
   meta.push(plural(p.lessonCount, 'lesson'))
   if (!st) meta.unshift(laneLabel(p))
+  if (branch) meta.unshift(branchTag(branch, 'br-meta'))
   return h('button', {
     type: 'button',
     class: 'pcard' + (esc ? ' esc' : '') + (!st && p.status !== 'no-state' ? ' dim' : ''),
@@ -263,7 +325,7 @@ function projectCard(p) {
     onclick: () => selectProject(p.id),
   },
   h('b', { text: p.name }),
-  h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
+  h('span', { class: 'meta' }, meta.map(m => (m instanceof Node ? m : h('span', { text: m })))),
   p.lastActivity ? h('span', { class: 'active', title: `Last git activity or Forge state change: ${new Date(p.lastActivity).toLocaleString()}`,
     text: `Last active ${activeText(p.lastActivity)}` }) : null,
   approvalLine(st),
@@ -313,7 +375,9 @@ function renderBoard() {
   if (state.projectsError) box.append(h('p', { class: 'warn', text: `Could not read projects: ${state.projectsError}` }))
   const ps = state.projects
   if (!ps.length) return // the checklist takes the board's place
-  const sorted = sortProjects(ps)
+  const { hosts, branches } = groupCheckouts(sortProjects(ps))
+  const sorted = hosts
+  const entry = p => projectEntry(p, branches)
   const staged = sorted.filter(p => p.state)
   const phases = [...PHASES]
   for (const p of staged) if (!phases.includes(p.state.phase)) phases.push(p.state.phase)
@@ -327,7 +391,7 @@ function renderBoard() {
     const shown = open ? here : here.slice(0, COL_CAP)
     pipe.append(h('div', { class: 'col' },
       h('h3', null, h('span', { text: `${i + 1} · ${ph}` }), h('span', { text: String(here.length) })),
-      here.length ? shown.map(projectCard) : h('div', { class: 'empty', text: EMPTY_COL[ph] || `No project in ${ph}.` }),
+      here.length ? shown.map(entry) : h('div', { class: 'empty', text: EMPTY_COL[ph] || `No project in ${ph}.` }),
       here.length > COL_CAP ? h('button', { class: 'linklike small', type: 'button', text: open ? 'Show fewer' : `+${here.length - COL_CAP} more`,
         onclick: () => { open ? state.expanded.delete(ph) : state.expanded.add(ph); renderBoard() } }) : null))
   })
@@ -336,8 +400,9 @@ function renderBoard() {
   if (lane.length) {
     const d = h('details', { class: 'lane', ontoggle: e => { state.laneOpen = e.target.open } },
       h('summary', { text: `Not on Forge (${lane.length}): git repos with no docs/forge/state.json. Their lessons, graphs and diagrams still open here.` }),
-      h('div', { class: 'grid' }, lane.map(projectCard)))
-    if (state.laneOpen || lane.some(p => p.id === state.selected)) d.open = true
+      h('div', { class: 'grid' }, lane.map(entry)))
+    const inLane = id => lane.some(p => p.id === id || (branches.get(p.id) || []).some(o => o.id === id))
+    if (state.laneOpen || inLane(state.selected)) d.open = true
     card.append(d)
   }
   box.append(card)
@@ -683,6 +748,54 @@ function renderCompanions() {
   loadLatest()
 }
 
+// ---------- settings ----------
+/** Project folders: saved to ~/.claude/forge/config.json, the same list `forge projects roots` edits. */
+async function renderSettings() {
+  const root = clear($('tab-settings'))
+  const card = h('div', { class: 'card' }, h('h2', { text: 'Project folders' }),
+    hint('Forge looks up to 3 folder levels inside each of these for projects. Same list as forge projects roots.'))
+  const list = h('ul', { class: 'roots' })
+  const status = h('p', { class: 'muted', role: 'status' })
+  const input = h('input', { type: 'text', placeholder: 'C:/dev-Projects or ~/code', 'aria-label': 'Folder to add', spellcheck: 'false' })
+  const addBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Add folder' })
+  const form = h('form', { class: 'toolbar' }, input, addBtn)
+  card.append(list, form, status)
+  root.append(card)
+
+  const paint = roots => {
+    clear(list)
+    if (!roots.length) list.append(h('li', { class: 'muted', text: 'No folders yet. Only projects that ran /forge:scope are shown.' }))
+    for (const dir of roots) {
+      const rm = h('button', { class: 'btn', type: 'button', text: 'Remove', 'aria-label': `Remove ${dir}`, onclick: () => change('remove', dir) })
+      list.append(h('li', null, h('code', { text: dir }), rm))
+    }
+  }
+  const change = async (action, dir) => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true
+    status.className = 'muted'
+    status.textContent = action === 'add' ? 'Adding and looking for projects...' : 'Removing...'
+    try {
+      const r = await api('/api/settings/roots', { method: 'POST', body: { action, dir } })
+      paint(r.projectRoots)
+      if (action === 'add') input.value = ''
+      status.textContent = action === 'add' ? `Added ${dir}.` : `Removed ${dir}.`
+      await loadProjects()
+      renderFloor()
+    } catch (e) {
+      status.className = 'warn'
+      status.textContent = errText(e)
+    } finally {
+      for (const b of card.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    if (input.value.trim()) change('add', input.value.trim())
+  })
+
+  try { paint((await api('/api/settings')).projectRoots) } catch (e) { status.className = 'warn'; status.textContent = errText(e) }
+}
+
 let latestPromise = null // looked up once per page load; re-renders reuse it
 
 async function loadLatest() {
@@ -750,7 +863,8 @@ function renderHelp() {
       h('li', { text: 'Read each proposal: the source lessons side by side, and the merged lesson.' }),
       h('li', { text: 'Press Apply on the ones you agree with. The library is updated and pushed.' })),
     h('h3', { style: 'margin-top:14px', text: 'Not seeing a project?' }),
-    h('p', null, 'Run ', h('code', { text: 'forge projects roots add <folder>' }), ' to choose where Forge looks, or ',
+    h('p', null, 'Add the folder that holds it under Settings → Project folders (or run ',
+      h('code', { text: 'forge projects roots add <folder>' }), '), or run ',
       h('code', { text: 'forge projects add' }), ' inside the project. Then press Refresh.'),
     h('h3', { style: 'margin-top:14px', text: 'Start, stop, reopen' }),
     h('p', null, 'Stop in the header ends the dashboard server. The Forge Dashboard icon, or ', h('code', { text: 'forge dashboard' }),
@@ -835,6 +949,8 @@ async function startOptimise() {
       ? `${plural(run.proposals.length, 'proposal')}. Nothing changes until you press Apply.`
       : 'No near-duplicate groups to review.'
     clear(results).append(...run.proposals.map(proposalCard))
+    // pairs Claude kept apart no longer count: refresh the badge and the checklist
+    loadOverview().then(renderFloor)
   }
   poll()
 }

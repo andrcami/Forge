@@ -1,0 +1,11 @@
+{
+  "phase": "scope",
+  "origin": "adopted",
+  "sizeClass": "tool",
+  "hasUI": false,
+  "approvals": {
+    "scope": "2026-12-20T10:00:00Z",
+    "architecture": "2026-12-20T10:05:00Z"
+  },
+  "escalation": null
+}

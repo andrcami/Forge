@@ -49,6 +49,12 @@ asserts a validation message's exact text is a unit test running slowly.
 | `tool` | logic with branches | endpoints + store | one smoke test per v1 core flow, one browser | axe scan on each flow's pages |
 | `product` | as tool | as tool + contract tests per dependency | every v1 core flow, Chromium + WebKit + one mobile viewport | axe on every page state, visual regression at the `DESIGN.md` breakpoints in each theme, keyboard path per flow, reduced-motion pass |
 
+The E2E and UI/UX QA columns apply only when UI is in scope (`hasUI` is true).
+A `tool` or `product` with no UI covers each core flow with an integration
+test over the real interface (HTTP, CLI, or queue) instead. Its `qa` skill has
+no e2e or UI/UX section and does not name the browser tools, not even to say
+they are absent. A `throwaway` gets no `qa` skill at all.
+
 ## Containers the tests start
 
 A harness that starts containers and never removes them fills a developer's disk

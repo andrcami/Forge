@@ -33,6 +33,9 @@ What it gives you:
   start with it. Lessons are confirmed on a second sighting in another
   project, retired with a reason when they turn out wrong, and merged when two
   say the same thing.
+- **A dashboard for the whole machine.** One local page shows your lesson
+  library and every Forge project with its phase. `/forge:setup` offers a
+  desktop icon that opens it; see [Dashboard](#dashboard).
 
 ## Phases
 
@@ -42,6 +45,7 @@ What it gives you:
 | `/forge:architect` | 2 — Architecture | `docs/forge/architecture.md`, stack decision |
 | `/forge:design` | 3 — Design (UI only) | `DESIGN.md`, visual + motion direction, lead design skills |
 | `/forge:build` | 4 — Build | generated skills (incl. design-system, qa, security), test harness incl. Playwright, `docs/context/`, `CLAUDE.md`; asks whether the plan runs with parallel agents or one at a time |
+| `/forge:adopt` | existing project | as-built `docs/forge/` documents, then generated skills and `CLAUDE.md` sections on the branch `forge/adopt` |
 | `/forge:stage <name>` | project stage | a stage the project's own blueprint adds, run from its prompt |
 | `/forge:review` | ongoing | a review of the branch: intent check, concern reviewers, tests at the boundary; writes a marker for `HEAD` |
 | `/forge:harvest` | ongoing | lessons folded back into skills and the library |
@@ -103,6 +107,14 @@ match your surfaces:
 /plugin install taste-skill@taste-skill
 npx skills add kylezantos/design-motion-principles             # motion create + audit
 ```
+
+### Optional skills
+
+`graphify` builds a graph of a codebase for navigation. `/forge:adopt` offers it
+once, when tracked source files exceed `adopt.graphThreshold` (default 1,500).
+Install it by following the graphify skill's own instructions. The graph is
+built through the skill (`/graphify`) and written to `graphify-out/`. Generated
+`CLAUDE.md` files mention the graph only when it was built.
 
 ### Architecture diagrams
 
@@ -197,6 +209,24 @@ Set it in `.forge.json`:
 `maxReviewers` caps the panel for each size class. Inspect the marker with
 `forge review status [--json]`.
 
+## Existing projects
+
+`/forge:adopt` brings a repository that already has code under Forge. It records
+the scope and architecture as built, each claim tagged `[repo]` (read from the
+code, with a path) or `[you]` (confirmed by you). Then it generates the concern
+skills, the qa map, and `CLAUDE.md` sections. It changes no application code.
+
+1. **Survey**: read the repo without writing, and run each safe check command once.
+2. **As-built documents**: write `scope.md`, `architecture.md`, and `DESIGN.md` when UI is in scope, and ask the `[you]` items one at a time.
+3. **Plan**: list each artifact and each conflict with an existing file, and wait for your approval.
+4. **Build in adopt mode**: generate each item and commit it on the branch `forge/adopt`, as `adopt: <id> — <title>`.
+5. **Follow-ups and hand-back**: write `docs/context/status.md` and report the branch. Nothing is pushed without your yes.
+
+Run `/forge:adopt` again to resume where the progress file stopped. Run
+`/forge:adopt --status` (or `forge adopt status`) to see what is done and what
+is next. Existing `CLAUDE.md` files, skills, CI, and hooks are kept; on a
+conflict adopt asks.
+
 ## The lesson library
 
 Lessons carry two independent classifications:
@@ -272,12 +302,18 @@ forge dashboard                 # starts a local page on 127.0.0.1 and opens it;
 forge dashboard --port 7400 --no-open
 ```
 
+`forge` is on the PATH only inside Claude Code while the plugin is enabled, so
+in an ordinary terminal `forge dashboard` is not found. Ask Claude to run it,
+or use the [desktop icon](#desktop-icon), which works without Claude running.
+
 One page for the whole machine: library lesson counts by status, tag and stack,
 near-duplicates, companion versions, and each Forge project with its phase,
 diagrams, graphify graph and project lessons. **Optimise lessons** asks Claude
 (the `claude` CLI, no tools) which near-duplicate lessons state one rule; nothing
 changes until you press **Apply** on a suggestion, which merges through the store
-like `forge lessons merge`. Optimise runs Claude on the `sonnet` model; set
+like `forge lessons merge`. A pair Claude keeps apart (different rules) stops
+counting as a near-duplicate and is not sent again, until either lesson
+changes; these are kept in `~/.claude/forge/kept-apart.json`. Optimise runs Claude on the `sonnet` model; set
 `FORGE_OPTIMISE_MODEL` (for example `FORGE_OPTIMISE_MODEL=opus`) before starting
 the dashboard to use another. If Apply commits the merge but the push fails, the
 page says so and the merge stays in the local clone until you push it.
@@ -292,8 +328,11 @@ for you), and projects inside the folders listed in `~/.claude/forge/config.json
 "dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
 ```
 
+The dashboard's **Settings** tab edits that list too: add a folder (a full
+path, or one starting with `~`) or remove one, and the projects are found again
+straight away, with no restart. From the command line,
 `forge projects roots add <dir>`, `forge projects roots remove <dir>` and
-`forge projects roots list` edit that list for you.
+`forge projects roots list` do the same.
 
 #### Desktop icon
 
@@ -316,6 +355,10 @@ The search goes up to 3 folder levels below each root. A folder is a project
 when it has `docs/forge/state.json`, project lessons under `.claude/skills`, or
 `.git`; the search does not go inside a project, `node_modules` or hidden
 folders. A folder with lessons but no state file is marked "Forge not set up".
+Folders that are checkouts of one git repository (the main folder and its
+worktrees) show as one project: one card, labelled with its branch (main), and the
+other checkouts listed under it with their branch, phase and last activity.
+Click one to open it.
 A git repo with neither is marked "no Forge" and listed last; a checkbox hides
 those. Both still show their graph and diagrams.
 
@@ -338,11 +381,12 @@ CI keeps it true: a pull request whose skills score differently fails until the
 table matches.
 
 <!-- skill-checks:start -->
-**10 of 10 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
+**11 of 11 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
 licence, Unicode smuggling, code risk, link integrity and quality, with a quality score of 70 or more.
 
 | Skill | Verdict | Quality / 100 | Findings (critical / high / medium / low) |
 |---|---|---|---|
+| `adopt` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
 | `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |

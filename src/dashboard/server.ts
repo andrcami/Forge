@@ -9,9 +9,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { extname, join, sep } from 'node:path'
+import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { loadConfig } from '../config.js'
+import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
@@ -21,6 +21,7 @@ import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
+import { loadKeptApart, recordKeptApart } from './kept-apart.js'
 
 export interface DashboardDeps {
   home: string
@@ -238,7 +239,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const s = config.store
       return json(res, 200, {
         store: { backend: s.backend, remote: s.remote ?? null, path: s.path },
-        stats: lessonStats(lessons),
+        stats: lessonStats(lessons, undefined, await loadKeptApart(deps.home)),
         skipped,
         projectLessonTotal,
         ...(projectsError ? { projectsError } : {}),
@@ -296,7 +297,10 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       void (async () => {
         try {
           const { lessons } = await library()
-          const result = await suggest(lessons, run, { onProgress: (done, total) => { state.done = done; state.total = total } })
+          const kept = await loadKeptApart(deps.home)
+          const result = await suggest(lessons, run, { kept, onProgress: (done, total) => { state.done = done; state.total = total } })
+          // a pair Claude kept apart stops counting, so the badge can clear
+          await recordKeptApart(deps.home, result)
           state.total = result.length
           state.done = result.length
           state.proposals = result
@@ -317,6 +321,35 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const state = runs.get(optimiseRun[1])
       if (!state) throw new HttpError(404, 'unknown run')
       return json(res, 200, state)
+    }
+
+    if (path === '/api/settings') {
+      route('GET')
+      return json(res, 200, { projectRoots: roots() })
+    }
+
+    if (path === '/api/settings/roots') {
+      route('POST')
+      const body = await readBody(req)
+      const { action, dir } = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as { action?: unknown; dir?: unknown }
+      if ((action !== 'add' && action !== 'remove') || typeof dir !== 'string' || !dir.trim()) {
+        throw new HttpError(400, 'body must be { "action": "add" | "remove", "dir": "<folder>" }')
+      }
+      // `~` is the home folder, as in `forge projects roots add`
+      const given = dir.trim().replace(/^~(?=$|[\\/])/, deps.home)
+      if (!isAbsolute(given)) throw new HttpError(400, `give a full path, such as C:/dev-Projects or ~/code: ${given}`)
+      const folder = resolve(given)
+      if (action === 'add') {
+        const st = await stat(folder).catch(() => null)
+        if (!st?.isDirectory()) throw new HttpError(400, `not a folder on this machine: ${folder}`)
+        await addProjectRoot(deps.home, folder)
+      } else {
+        await removeProjectRoot(deps.home, folder)
+      }
+      // the saved file is the truth; the next project list rescans with it
+      config.dashboard = (await loadConfig(deps.home)).dashboard
+      scanned = null
+      return json(res, 200, { projectRoots: roots() })
     }
 
     if (path === '/api/apply') {

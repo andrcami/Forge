@@ -55,7 +55,9 @@ artifact and run `npm run skills:readme -- <its folder>`.
 - **Skills stay thin.** Generic know-how goes in `references/`, linked from a
   skill rather than copied into it.
 - **Bump the version** in `.claude-plugin/plugin.json` when installed copies need
-  your change. The plugin cache is keyed by version.
+  your change. The plugin cache is keyed by version. Bump `package.json` and
+  `package-lock.json` to match (`npm version <x.y.z> --no-git-tag-version`);
+  a test fails if they drift.
 - **Keep PRs focused.** One concern per pull request.
 
 ## Conduct

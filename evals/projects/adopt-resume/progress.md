@@ -1,0 +1,11 @@
+# Forge adopt progress
+- [done] docs — as-built documents
+- [done] commands — the commands the survey proved
+- [pending] context — seed docs/context from the architecture
+- [pending] skill-backend — backend skill
+- [pending] skill-database — database skill
+- [pending] skill-qa — qa skill and flow-to-test map
+- [pending] skill-security — security skill
+- [pending] skill-gitflow — gitflow skill
+- [pending] claude-md — Forge's sections in CLAUDE.md
+- [pending] status — follow-ups

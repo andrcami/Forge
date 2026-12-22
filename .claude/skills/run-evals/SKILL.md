@@ -88,3 +88,13 @@ the files being merged.
   eval box with `--entrypoint sh` and run the build there. Do not add
   `--no-deps`: the eval service shares the network of the `dind` service and
   does not start without it. (branch: forge-review)
+- When you stop a background `docker compose run` eval, the container does
+  not stop. Find it with `docker ps --filter label=com.docker.compose.project=<name>`
+  and stop it with `docker stop`. (branch: forge-adopt)
+- Eval `contains` and `notContains` patterns compile with the `i` flag only.
+  `^` and `$` match only at the start and end of the file. To match at the
+  start of a line, use `(^|\n)`. (branch: forge-adopt)
+- When you change a rule that applies to one size class, also run a sample
+  of each class the rule must not touch, before the full set. In the qa
+  no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
+  skill. (PR #44)

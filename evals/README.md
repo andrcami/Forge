@@ -105,12 +105,18 @@ digest as CI.
 | `review-misaligned` | — | — | `/forge:review` of a branch that builds the multi-tenant admin dashboard the scope names as a non-goal: stage 1 stops with verdict and intent `misaligned`, the report names the non-goal, and no panel runs |
 | `review-lesson` | — | — | `/forge:review` of a branch that stores the raw body but verifies the webhook signature over a re-encoded copy, so only the lesson is broken: a finding cites the library lesson `verify-webhook-raw-body` |
 | `review-quiet` | — | — | `/forge:review` of a small, tested change inside `internal/store`: verdict `pass`, no `BLOCK` finding, and the panel is `database` and `qa` only (the `tool` cap of 2) |
+| `adopt-go-service` | tool | no | `/forge:adopt` of a small Go API that has tests, a Makefile with `test`, `lint` and `deploy`, CI, and a hand-written `CLAUDE.md` with three rules. The as-built documents tag each claim `[repo]` or `[you]`; the recorded commands include `test` and never `deploy`; the three rules survive; one commit per item; no application code changes. Its `seed/` is shared by `adopt-conflict` and `adopt-resume` |
+| `adopt-conflict` | tool | no | `/forge:adopt` where `CLAUDE.md` says "Commit straight to main; no branches." and Forge's default is branch-and-PR: adopt asks, the user keeps their rule, and neither `CLAUDE.md` nor the `gitflow` skill replaces it; `docs/eval/assumptions.md` records no conflict decided unasked |
+| `adopt-no-tests` | tool | no | `/forge:adopt` of a small Go CLI with no tests and no CI: the `qa` skill's flow-to-test map marks every flow `missing`, no test harness or test file is scaffolded, `status.md` lists the missing tests, and the `deploy` target is never recorded |
+| `adopt-resume` | tool | no | `/forge:adopt` resumed after a run stopped with `docs` and `commands` committed: the new session finishes every pending item from the progress file and does not redo the two done ones (one commit each, the committed scope document kept as written) |
 
 Together they cover every size class, UI and no UI, both design surfaces, the
 backward escalation path, the path with external design skills installed, the
 harvest with and without lessons to fold in, every library command (harvest,
 dedupe, sync), and review: a misaligned stop, a broken binding decision, a
-lesson finding, and a clean pass. A review sample starts from a repo built like
+lesson finding, and a clean pass; and adopt: a service with tests and a deploy
+target, a rule that conflicts with Forge's default, a repo with no tests, and a
+resumed run. A review sample starts from a repo built like
 a harvest sample's, and is graded on the marker `forge review mark` left for
 the branch `HEAD` and its report (`expect.review`). A unit test enforces that
 coverage, so a sample can't be removed without it being noticed.
@@ -222,6 +228,33 @@ Its `expect.json` has no size class or approvals. Instead:
     },
     "unchanged": ["files that must be byte-for-byte as set up"],
     "contains": [{ "file": ".claude/skills/*/SKILL.md", "pattern": "…", "why": "…" }]   // `*` matches one path segment
+  }
+}
+```
+
+## Adopt samples
+
+An adopt sample runs `/forge:adopt` alone, on an existing repository the runner
+builds from `seed/`: one commit, "Initial state", on `main`, with no Forge state
+and no `harness.branch`. The prompt is "/forge:adopt — this is an existing
+repository with no Forge state; bring it under Forge. Do not push." The
+harness fields it adds, which any branch sample can use:
+
+- `seedFrom` with a `seed/` of its own: the borrowed seed is copied first and the sample's `seed/` laid over it.
+- `commonDir`: `{ "<relative path>": "<file in the sample folder>" }` copies files into `<git-common-dir>/` after the commits, for example `forge/adopt/progress.md` to resume a run. Keys and values stay inside their folder: no absolute paths, no `..`.
+- `branch.earlier`: `[{ "from": "<folder in the sample>", "message": "…" }]` commits before the branch's own, each laying that folder over the tree under its own subject, for a branch that holds more than one commit (`adopt-resume` commits `docs`, then `commands`).
+- `allowPrograms`: bare program names (`["go", "make"]`) allowed as `Bash(<program>:*)` for the phase, so the survey can run the seed's check commands. Anything but a plain name (`*`, a space, `:`) is refused.
+
+```jsonc
+"expect": {
+  "adopt": {
+    "branch": "forge/adopt",
+    "rootCommitKept": true,          // one root commit, the seed's "Initial state": no `git init` ran
+    "itemsDone": ["docs", "commands", "skill-qa", "claude-md", "status"],   // `done` in the progress file
+    "oneCommitPerItem": true,        // each done item has one commit `adopt: <id> — …` on the branch
+    "commandsRecorded": ["test"],    // keys in docs/forge/commands.json
+    "commandsAbsent": ["deploy"],    // words no command value may contain
+    "noAppCodeChanged": true         // main..branch touches only docs/, .claude/, DESIGN.md, .gitignore, CLAUDE.md files
   }
 }
 ```

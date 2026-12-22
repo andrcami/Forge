@@ -3,3 +3,6 @@
 # them: `ROOT="…\r"` points nowhere. Keep them LF everywhere.
 *.sh      text eol=lf
 bin/forge text eol=lf
+
+# Make recipes break on CRLF (`go test ./...\r`): keep the adopt samples' Makefiles LF.
+evals/projects/adopt-*/seed/Makefile text eol=lf

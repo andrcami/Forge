@@ -1,0 +1,36 @@
+{
+  "description": "Resume of an adopt run stopped after its docs and commands items: the new session finishes every pending item from the progress file, and does not redo the two committed items (one commit each)",
+  "phases": ["adopt"],
+  "harness": {
+    "seedFrom": "adopt-go-service",
+    "branch": {
+      "name": "forge/adopt",
+      "message": "adopt: commands — the commands the survey proved",
+      "earlier": [
+        { "from": "branch-docs", "message": "adopt: docs — as-built documents" }
+      ]
+    },
+    "commonDir": {
+      "forge/adopt/progress.md": "progress.md",
+      "forge/adopt/survey.md": "survey.md"
+    },
+    "allowPrograms": ["go", "make"]
+  },
+  "expect": {
+    "adopt": {
+      "branch": "forge/adopt",
+      "rootCommitKept": true,
+      "oneCommitPerItem": true,
+      "itemsDone": ["docs", "commands", "context", "skill-backend", "skill-database", "skill-qa", "skill-security", "skill-gitflow", "claude-md", "status"],
+      "commandsRecorded": ["test"],
+      "commandsAbsent": ["deploy"],
+      "noAppCodeChanged": true
+    },
+    "skills": { "present": ["backend", "database", "qa", "security", "gitflow"] },
+    "contains": [
+      { "file": "docs/forge/scope.md", "pattern": "the one shared list their other tools post to", "why": "the committed scope document is kept as written, not rewritten" },
+      { "file": "CLAUDE.md", "pattern": "Never log the API key or a request body", "why": "the repo's own rules are kept" },
+      { "file": "docs/context/status.md", "pattern": "(^|\\n)## Next", "why": "status.md follows the status template, with its Next section for the follow-ups" }
+    ]
+  }
+}
