@@ -1,107 +1,127 @@
 {
-  "digest": "1953fb64e50e32fe53fa9e4746771cb700c2f35cd2a26c0240343a98c27251c8",
+  "digest": "ec7fb4317ed88272e3bc0acf8e4e8b7a6c3cb2f21c488ce264d20443db403399",
   "claude": "2.1.353",
   "model": null,
   "samples": {
+    "adopt-conflict": {
+      "passed": true,
+      "ranAt": "2026-12-22T07:33:06.460Z",
+      "costUsd": 0.6
+    },
+    "adopt-go-service": {
+      "passed": true,
+      "ranAt": "2026-12-22T07:36:32.467Z",
+      "costUsd": 0.83
+    },
+    "adopt-no-tests": {
+      "passed": true,
+      "ranAt": "2026-12-22T07:38:37.068Z",
+      "costUsd": 0.46
+    },
+    "adopt-resume": {
+      "passed": true,
+      "ranAt": "2026-12-22T07:40:00.418Z",
+      "costUsd": 0.36
+    },
     "bakery-landing": {
       "passed": true,
-      "ranAt": "2026-12-21T10:40:55.126Z",
-      "costUsd": 1.58
+      "ranAt": "2026-12-22T07:47:35.077Z",
+      "costUsd": 1.5
     },
     "bookclub-picks": {
       "passed": true,
-      "ranAt": "2026-12-21T10:46:39.197Z",
-      "costUsd": 1.69
+      "ranAt": "2026-12-22T07:54:19.240Z",
+      "costUsd": 1.63
     },
     "clinic-booking": {
       "passed": true,
-      "ranAt": "2026-12-21T11:30:58.231Z",
-      "costUsd": 2.01
+      "ranAt": "2026-12-22T08:02:57.096Z",
+      "costUsd": 2.24
     },
     "csv-dedupe": {
       "passed": true,
-      "ranAt": "2026-12-21T10:55:12.738Z",
-      "costUsd": 0.56
+      "ranAt": "2026-12-22T08:04:34.824Z",
+      "costUsd": 0.69
     },
     "harvest-lessons": {
       "passed": true,
-      "ranAt": "2026-12-21T10:55:47.297Z",
-      "costUsd": 0.15
+      "ranAt": "2026-12-22T08:05:06.729Z",
+      "costUsd": 0.14
     },
     "harvest-quiet": {
       "passed": true,
-      "ranAt": "2026-12-21T10:55:54.130Z",
-      "costUsd": 0.05
+      "ranAt": "2026-12-22T08:05:16.124Z",
+      "costUsd": 0.06
     },
     "harvest-reuse-id": {
       "passed": true,
-      "ranAt": "2026-12-21T10:56:21.856Z",
-      "costUsd": 0.13
+      "ranAt": "2026-12-22T08:05:42.754Z",
+      "costUsd": 0.12
     },
     "harvest-scores": {
       "passed": true,
-      "ranAt": "2026-12-21T10:56:41.479Z",
+      "ranAt": "2026-12-22T08:06:02.583Z",
       "costUsd": 0.1
     },
     "lessons-dedupe": {
       "passed": true,
-      "ranAt": "2026-12-21T10:57:06.305Z",
-      "costUsd": 0.1
+      "ranAt": "2026-12-22T08:06:23.020Z",
+      "costUsd": 0.08
     },
     "lessons-sync": {
       "passed": true,
-      "ranAt": "2026-12-21T10:57:21.093Z",
+      "ranAt": "2026-12-22T08:06:37.357Z",
       "costUsd": 0.09
     },
     "partner-keys": {
       "passed": true,
-      "ranAt": "2026-12-21T11:01:36.653Z",
-      "costUsd": 1.38
+      "ranAt": "2026-12-22T08:10:20.810Z",
+      "costUsd": 1.24
     },
     "realtime-contradiction": {
       "passed": true,
-      "ranAt": "2026-12-21T11:02:36.349Z",
-      "costUsd": 0.29
+      "ranAt": "2026-12-22T08:11:21.082Z",
+      "costUsd": 0.31
     },
     "review-binding": {
       "passed": true,
-      "ranAt": "2026-12-21T11:02:58.826Z",
+      "ranAt": "2026-12-22T08:11:43.250Z",
       "costUsd": 0.12
     },
     "review-lesson": {
       "passed": true,
-      "ranAt": "2026-12-21T11:05:43.146Z",
+      "ranAt": "2026-12-22T08:14:02.507Z",
       "costUsd": 0.3
     },
     "review-misaligned": {
       "passed": true,
-      "ranAt": "2026-12-21T11:06:09.367Z",
-      "costUsd": 0.13
+      "ranAt": "2026-12-22T08:14:27.605Z",
+      "costUsd": 0.11
     },
     "review-quiet": {
       "passed": true,
-      "ranAt": "2026-12-21T11:06:58.851Z",
-      "costUsd": 0.21
+      "ranAt": "2026-12-22T08:14:52.870Z",
+      "costUsd": 0.18
     },
     "scope-thin": {
       "passed": true,
-      "ranAt": "2026-12-21T11:07:20.879Z",
-      "costUsd": 0.1
+      "ranAt": "2026-12-22T08:15:15.959Z",
+      "costUsd": 0.11
     },
     "stock-holds": {
       "passed": true,
-      "ranAt": "2026-12-21T11:11:34.389Z",
-      "costUsd": 1.3
+      "ranAt": "2026-12-22T08:35:14.275Z",
+      "costUsd": 1.36
     },
     "studio-membership": {
       "passed": true,
-      "ranAt": "2026-12-21T11:19:35.128Z",
-      "costUsd": 1.97
+      "ranAt": "2026-12-22T08:27:25.738Z",
+      "costUsd": 2.01
     },
     "webhook-relay": {
       "passed": true,
-      "ranAt": "2026-12-21T11:23:08.341Z",
-      "costUsd": 1.22
+      "ranAt": "2026-12-22T08:30:58.473Z",
+      "costUsd": 1.23
     }
   }
 }

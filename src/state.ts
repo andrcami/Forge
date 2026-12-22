@@ -32,6 +32,8 @@ export interface Finding {
 export interface ForgeState {
   phase: Phase
   sizeClass: SizeClass | null
+  /** Set by /forge:adopt when the project was brought under Forge after the fact. Absent means 'new'. */
+  origin?: 'new' | 'adopted'
   /** Set by scope: whether any user-facing UI is in scope. Absent in pre-design state files. */
   hasUI?: boolean | null
   approvals: Partial<Record<Phase, string | null>>

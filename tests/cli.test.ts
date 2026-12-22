@@ -2,12 +2,14 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { simpleGit } from 'simple-git'
 import { main, filterLessons, browserCommand } from '../src/cli.js'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { loadCompanions } from '../hooks/companion-check.mjs'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
+import { adoptDir } from '../src/adopt.js'
 
 let root: string, home: string, out: string[], err: string[]
 let lsRemote: (repo: string, flags: string[]) => string
@@ -565,5 +567,259 @@ describe('forge review', () => {
     expect(await run('review', 'done', await sha7())).toBe(2)
     expect(err.join('\n')).toContain('done')
     expect(await run('review', 'bogus')).toBe(2)
+  })
+})
+
+describe('forge adopt', () => {
+  const git = () => simpleGit(root)
+  beforeEach(async () => {
+    await git().init()
+    await git().addConfig('user.email', 't@example.com')
+    await git().addConfig('user.name', 't')
+    await git().addConfig('commit.gpgsign', 'false')
+    await writeFile(join(root, 'a.txt'), 'a')
+    await git().add('a.txt')
+    await git().commit('first')
+  })
+  // items files live in .git so they do not dirty the work tree
+  async function items(list: unknown = [{ id: 'docs', title: 'Documents' }, { id: 'skills', title: 'Skills' }, { id: 'claude-md', title: 'CLAUDE.md' }], name = 'items.json') {
+    const p = join(root, '.git', name)
+    await writeFile(p, typeof list === 'string' ? list : JSON.stringify(list))
+    return p
+  }
+  const text = () => out.join('\n')
+
+  it('status says not started', async () => {
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: not started')
+  })
+
+  it('status says surveyed and names the survey path', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe(`adopt: surveyed (survey at ${join(dir, 'survey.md')})`)
+  })
+
+  it('status says documents approved, no plan yet', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    await mkdir(join(root, 'docs', 'forge'), { recursive: true })
+    await writeFile(join(root, 'docs', 'forge', 'state.json'), JSON.stringify({
+      phase: 'scope', sizeClass: 'throwaway', hasUI: false, origin: 'adopted', escalation: null, approvals: { scope: '2026-12-21' },
+    }))
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: documents approved, no plan yet')
+  })
+
+  it('status says planned, then building, then done', async () => {
+    expect(await run('adopt', 'plan', await items())).toBe(0)
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: planned, 3 items, next docs')
+    expect(await run('adopt', 'done', 'docs')).toBe(0)
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: building, 1 of 3 done, next skills — Skills')
+    await run('adopt', 'skip', 'skills')
+    await run('adopt', 'done', 'claude-md')
+    out.length = 0
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toBe('adopt: done, 3 items')
+  })
+
+  it('status --json carries stage, next and counts', async () => {
+    await run('adopt', 'plan', await items())
+    await run('adopt', 'done', 'docs')
+    await run('adopt', 'skip', 'skills')
+    out.length = 0
+    expect(await run('adopt', 'status', '--json')).toBe(0)
+    const j = JSON.parse(text())
+    expect(j.stage).toBe('building')
+    expect(j.next.id).toBe('claude-md')
+    expect(j.counts).toEqual({ done: 1, skipped: 1, pending: 1, total: 3 })
+  })
+
+  it('status reports a problem and still exits 0', async () => {
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'progress.md'), '- [oops] a — b\n')
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(text()).toMatch(/^adopt: problem — .*line 1/)
+  })
+
+  it('plan with a bad id exits 2 and names id', async () => {
+    expect(await run('adopt', 'plan', await items([{ id: 'Bad Id', title: 'x' }]))).toBe(2)
+    expect(err.join('\n')).toContain('id')
+  })
+
+  it('plan refuses malformed items, duplicate ids and a missing file', async () => {
+    expect(await run('adopt', 'plan', await items('not json'))).toBe(2)
+    expect(await run('adopt', 'plan', await items({ id: 'a', title: 'b' }))).toBe(2)
+    expect(await run('adopt', 'plan', await items([{ id: 'a' }]))).toBe(2)
+    expect(await run('adopt', 'plan', await items([{ id: 'a', title: 'x' }, { id: 'a', title: 'y' }]))).toBe(2)
+    expect(await run('adopt', 'plan', join(root, '.git', 'nope.json'))).toBe(2)
+    expect(await run('adopt', 'plan')).toBe(2)
+  })
+
+  it('plan twice exits 2 the second time and passes with --replace', async () => {
+    const p = await items()
+    expect(await run('adopt', 'plan', p)).toBe(0)
+    expect(await run('adopt', 'plan', p)).toBe(2)
+    expect(await run('adopt', 'plan', p, '--replace')).toBe(0)
+  })
+
+  it('done and skip need a plan and a known id', async () => {
+    expect(await run('adopt', 'done', 'docs')).toBe(2)
+    expect(err.join('\n')).toContain('forge adopt plan')
+    await run('adopt', 'plan', await items())
+    err.length = 0
+    expect(await run('adopt', 'done', 'nope')).toBe(2)
+    expect(err.join('\n')).toContain('nope')
+    expect(await run('adopt', 'skip', 'nope')).toBe(2)
+    expect(await run('adopt', 'done')).toBe(2)
+  })
+
+  it('count --json has count, excluded, threshold and over', async () => {
+    await writeFile(join(root, 'main.go'), 'package main')
+    await git().add('main.go')
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    const j = JSON.parse(text())
+    expect(Object.keys(j).sort()).toEqual(['count', 'excluded', 'over', 'threshold'])
+    expect(j).toMatchObject({ count: 1, excluded: 0, threshold: 1500, over: false })
+  })
+
+  async function twoGoFiles() {
+    for (const f of ['main.go', 'b.go']) { await writeFile(join(root, f), 'package x'); await git().add(f) }
+  }
+
+  it('count reads adopt.graphThreshold from an adopt-only .forge.json', async () => {
+    await twoGoFiles()
+    await writeFile(join(root, '.forge.json'), JSON.stringify({ adopt: { graphThreshold: 1 } }))
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ count: 2, threshold: 1, over: true })
+    expect(err).toEqual([])
+    out.length = 0
+    expect(await run('adopt', 'count')).toBe(0)
+    expect(text()).toMatch(/2 source files .*threshold 1: over/)
+  })
+
+  it('count reads adopt.graphThreshold beside a store', async () => {
+    await twoGoFiles()
+    await writeFile(join(root, '.forge.json'), JSON.stringify({ store: { backend: 'local', path: join(root, 'lessons') }, adopt: { graphThreshold: 1 } }))
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ threshold: 1, over: true })
+  })
+
+  it('count warns on stderr about a .forge.json that does not parse, and uses the default', async () => {
+    await twoGoFiles()
+    await writeFile(join(root, '.forge.json'), '{ nope')
+    expect(await run('adopt', 'count', '--json')).toBe(0)
+    expect(JSON.parse(text())).toMatchObject({ threshold: 1500, over: false })
+    expect(err.join('\n')).toContain('.forge.json')
+  })
+
+  it('status --json names the survey, or null', async () => {
+    await run('adopt', 'status', '--json')
+    expect(JSON.parse(text()).survey).toBeNull()
+    out.length = 0
+    const dir = await adoptDir(root)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'survey.md'), 's')
+    await run('adopt', 'status', '--json')
+    expect(JSON.parse(text()).survey).toBe(join(dir, 'survey.md'))
+  })
+
+  it('check-command refuses a deploy and allows a test', async () => {
+    expect(await run('adopt', 'check-command', 'make deploy')).toBe(1)
+    expect(text()).toMatch(/^unsafe: .*deploy/)
+    out.length = 0
+    expect(await run('adopt', 'check-command', 'go test ./...')).toBe(0)
+    expect(text()).toBe('safe')
+    expect(await run('adopt', 'check-command')).toBe(2)
+  })
+
+  const runStdin = (input: string, ...argv: string[]) =>
+    main(['adopt', 'check-command', ...argv], { ...io(), stdin: async () => input })
+
+  it.each(['go test ./...', 'make deploy', 'npx tsc --noEmit', 'npx --no-install tsc --noEmit', 'go test $(echo x)', 'npm test && git push'])(
+    'check-command --stdin classifies %s like the argument form', async cmd => {
+      const argvCode = await run('adopt', 'check-command', cmd)
+      const argvOut = text()
+      out.length = 0
+      expect(await runStdin(`${cmd}\n`, '--stdin')).toBe(argvCode)
+      expect(text()).toBe(argvOut)
+    })
+
+  it('check-command --stdin trims one trailing newline only', async () => {
+    expect(await runStdin('go test ./...\r\n', '--stdin')).toBe(0)
+    expect(await runStdin('go test ./...\n\n', '--stdin')).toBe(1)
+    expect(text()).toContain('newline')
+  })
+
+  it('check-command --stdin refuses empty input, a NUL, and an argument too (exit 2)', async () => {
+    expect(await runStdin('', '--stdin')).toBe(2)
+    expect(await runStdin('\n', '--stdin')).toBe(2)
+    expect(await runStdin('go test\0 ./...', '--stdin')).toBe(2)
+    expect(err.join('\n')).toContain('NUL')
+    expect(await runStdin('go test ./...', '--stdin', 'go test ./...')).toBe(2)
+  })
+
+  it('check-command --stdin from a real pipe refuses $(…) and backticks without running them', async () => {
+    const cli = join(__dirname, '..', 'src', 'cli.ts')
+    const tsx = join(__dirname, '..', 'node_modules', 'tsx', 'dist', 'cli.mjs')
+    const pipe = (input: string) => new Promise<{ code: number | null; stdout: string }>((res, rej) => {
+      // no shell: the command reaches forge as bytes on stdin
+      const child = spawn(process.execPath, [tsx, cli, 'adopt', 'check-command', '--stdin'], { cwd: root, shell: false })
+      let stdout = ''
+      child.stdout.on('data', d => { stdout += d })
+      child.on('error', rej)
+      child.on('close', code => res({ code, stdout }))
+      child.stdin.end(input)
+    })
+    const a = await pipe('go test $(touch pwned-a) ./...\n')
+    expect(a.code).toBe(1)
+    expect(a.stdout).toMatch(/^unsafe: .*\$\(/)
+    const b = await pipe('go test `touch pwned-b` ./...\n')
+    expect(b.code).toBe(1)
+    expect(b.stdout).toMatch(/^unsafe: .*`/)
+    expect(existsSync(join(root, 'pwned-a'))).toBe(false)
+    expect(existsSync(join(root, 'pwned-b'))).toBe(false)
+    const c = await pipe('go test ./...\n')
+    expect(c.code).toBe(0)
+    expect(c.stdout.trim()).toBe('safe')
+  }, 30000)
+
+  it('an unknown adopt command is a usage error', async () => {
+    expect(await run('adopt', 'bogus')).toBe(2)
+    expect(await run('adopt')).toBe(2)
+  })
+})
+
+describe('forge adopt outside a git repository', () => {
+  it('status reports the problem and exits 0, in text and in --json', async () => {
+    // root is a fresh temp folder, not a git repository
+    expect(await run('adopt', 'status')).toBe(0)
+    expect(out.join('\n')).toBe('adopt: problem — not a git repository')
+    out.length = 0
+    expect(await run('adopt', 'status', '--json')).toBe(0)
+    expect(JSON.parse(out.join('\n'))).toMatchObject({ stage: 'none', next: null, problem: 'not a git repository', survey: null })
+  })
+
+  it('status reports any other git error by its own message, and exits 0', async () => {
+    // a folder that does not exist: simple-git refuses it with a message that is not "not a git repository"
+    const gone = join(root, 'no-such-folder')
+    const code = await main(['adopt', 'status'], { ...io(), cwd: gone })
+    expect(code).toBe(0)
+    const line = out.join('\n')
+    expect(line).toMatch(/^adopt: problem — \S/)
+    expect(line).not.toBe('adopt: problem — not a git repository')
+    out.length = 0
+    expect(await main(['adopt', 'status', '--json'], { ...io(), cwd: gone })).toBe(0)
+    const j = JSON.parse(out.join('\n'))
+    expect(j.problem).toBe(line.replace('adopt: problem — ', ''))
+    expect(j).toMatchObject({ stage: 'none', next: null, survey: null })
   })
 })
