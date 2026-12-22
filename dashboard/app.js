@@ -249,6 +249,17 @@ function laneLabel(p) {
   return { 'no-state': 'Forge not set up', 'no-forge': 'no Forge', missing: 'folder missing', unreadable: 'state unreadable' }[p.status] || p.status
 }
 
+/** A branch name with a drawn branch icon (the ⎇ character is missing from many fonts). */
+function branchTag(label, cls = 'br') {
+  const icon = s('svg', { class: 'br-icon', width: 12, height: 12, viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none',
+    stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+  s('line', { x1: 6, y1: 3, x2: 6, y2: 15 }),
+  s('circle', { cx: 18, cy: 6, r: 3 }),
+  s('circle', { cx: 6, cy: 18, r: 3 }),
+  s('path', { d: 'M18 9a9 9 0 0 1-9 9' }))
+  return h('span', { class: cls, title: `Branch: ${label}` }, icon, h('span', { text: label }))
+}
+
 /** "main", "feature/x" or "detached 6be509d": what a checkout has out. */
 function branchLabel(repo) {
   return repo.branch || (repo.detached ? `detached ${repo.detached}` : 'unknown HEAD')
@@ -293,7 +304,7 @@ function projectEntry(p, branches) {
           title: o.path,
           onclick: () => selectProject(o.id),
         },
-        h('span', { class: 'br', text: `⎇ ${branchLabel(o.repo)}` }),
+        branchTag(branchLabel(o.repo)),
         h('span', { class: 'wt-meta', text: [o.name, phase, o.lastActivity ? activeText(o.lastActivity) : null].filter(Boolean).join(' · ') }))
       })))
 }
@@ -306,7 +317,7 @@ function projectCard(p, branch) {
   if (st && st.hasUI) meta.push('UI')
   meta.push(plural(p.lessonCount, 'lesson'))
   if (!st) meta.unshift(laneLabel(p))
-  if (branch) meta.unshift(`⎇ ${branch}`)
+  if (branch) meta.unshift(branchTag(branch, 'br-meta'))
   return h('button', {
     type: 'button',
     class: 'pcard' + (esc ? ' esc' : '') + (!st && p.status !== 'no-state' ? ' dim' : ''),
@@ -314,7 +325,7 @@ function projectCard(p, branch) {
     onclick: () => selectProject(p.id),
   },
   h('b', { text: p.name }),
-  h('span', { class: 'meta' }, meta.map(m => h('span', { text: m }))),
+  h('span', { class: 'meta' }, meta.map(m => (m instanceof Node ? m : h('span', { text: m })))),
   p.lastActivity ? h('span', { class: 'active', title: `Last git activity or Forge state change: ${new Date(p.lastActivity).toLocaleString()}`,
     text: `Last active ${activeText(p.lastActivity)}` }) : null,
   approvalLine(st),

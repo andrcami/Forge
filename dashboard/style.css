@@ -137,6 +137,8 @@ button.tag { font: inherit; font-size: 12px; min-height: 26px; }
 .wt:hover { border-color: var(--color-border); border-left-color: var(--color-muted); }
 .wt[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .wt.esc { border-left-color: var(--color-danger); }
+.br, .br-meta { display: inline-flex; align-items: center; gap: 4px; }
+.br-icon { flex: none; }
 .wt .br { font-weight: 600; }
 .wt .wt-meta { color: var(--color-muted); }
 .lane .grid .pgroup { margin: 0; }
