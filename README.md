@@ -33,6 +33,9 @@ What it gives you:
   start with it. Lessons are confirmed on a second sighting in another
   project, retired with a reason when they turn out wrong, and merged when two
   say the same thing.
+- **A dashboard for the whole machine.** One local page shows your lesson
+  library and every Forge project with its phase. `/forge:setup` offers a
+  desktop icon that opens it; see [Dashboard](#dashboard).
 
 ## Phases
 
@@ -298,6 +301,10 @@ Tune them in `~/.claude/forge/config.json` (or a project's `.forge.json`):
 forge dashboard                 # starts a local page on 127.0.0.1 and opens it; Ctrl+C stops it
 forge dashboard --port 7400 --no-open
 ```
+
+`forge` is on the PATH only inside Claude Code while the plugin is enabled, so
+in an ordinary terminal `forge dashboard` is not found. Ask Claude to run it,
+or use the [desktop icon](#desktop-icon), which works without Claude running.
 
 One page for the whole machine: library lesson counts by status, tag and stack,
 near-duplicates, companion versions, and each Forge project with its phase,
