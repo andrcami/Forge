@@ -1,0 +1,51 @@
+import { describe, it, expect } from 'vitest'
+import { join } from 'node:path'
+import { libraryUrl, parseSwitch, defaultLibraryPath } from '../src/library.js'
+
+const home = join(process.cwd(), 'fakehome')
+
+describe('libraryUrl', () => {
+  const git = (remote?: string) => ({ backend: 'git' as const, path: '/x', remote })
+  it('turns remotes into browsable links', () => {
+    expect(libraryUrl(git('git@github.com:o/n.git'))).toBe('https://github.com/o/n')
+    expect(libraryUrl(git('https://github.com/o/n.git'))).toBe('https://github.com/o/n')
+    expect(libraryUrl(git('https://GitHub.com/o/n/'))).toBe('https://github.com/o/n')
+    expect(libraryUrl(git('https://gitlab.com/g/p.git'))).toBe('https://gitlab.com/g/p.git')
+  })
+  it('gives null when there is nothing to link', () => {
+    expect(libraryUrl(git('ssh://git@host/x.git'))).toBeNull()
+    expect(libraryUrl({ backend: 'local', path: '/x' })).toBeNull()
+    expect(libraryUrl(git())).toBeNull()
+  })
+})
+
+describe('parseSwitch', () => {
+  it('accepts git repos and expands ~', () => {
+    expect(parseSwitch({ backend: 'git', repo: 'o/n', path: '~/lib' }, home)).toEqual({ backend: 'git', repo: 'o/n', path: join(home, 'lib') })
+    expect(parseSwitch({ backend: 'git', repo: 'git@github.com:o/n.git', path: '~/lib' }, home).backend).toBe('git')
+    expect(parseSwitch({ backend: 'git', repo: 'https://github.com/o/n', path: '~/lib' }, home).backend).toBe('git')
+  })
+  it('accepts a local folder', () => {
+    expect(parseSwitch({ backend: 'local', path: '~/lib' }, home)).toEqual({ backend: 'local', path: join(home, 'lib') })
+  })
+  it('rejects option-like and transport repos', () => {
+    for (const repo of ['-u evil', 'ext::sh -c x', 'file::/x', '']) {
+      expect(() => parseSwitch({ backend: 'git', repo, path: '~/lib' }, home)).toThrow()
+    }
+  })
+  it('rejects bad paths, backends and bodies', () => {
+    expect(() => parseSwitch({ backend: 'local', path: 'lib' }, home)).toThrow(/full path/)
+    expect(() => parseSwitch({ backend: 'ftp', path: '~/lib' }, home)).toThrow()
+    expect(() => parseSwitch(null, home)).toThrow()
+    expect(() => parseSwitch([], home)).toThrow()
+    expect(() => parseSwitch('x', home)).toThrow()
+  })
+})
+
+describe('defaultLibraryPath', () => {
+  it('names the folder after the repo', () => {
+    expect(defaultLibraryPath(home, 'o/my-lib')).toBe(join(home, '.claude', 'forge', 'lessons-my-lib'))
+    expect(defaultLibraryPath(home, 'git@github.com:o/my-lib.git')).toBe(join(home, '.claude', 'forge', 'lessons-my-lib'))
+    expect(defaultLibraryPath(home)).toBe(join(home, '.claude', 'forge', 'lessons'))
+  })
+})
