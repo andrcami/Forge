@@ -31,6 +31,23 @@ export interface ProjectInfo {
    * neither exists. Read from file times, so no git process runs.
    */
   lastActivity: string | null
+  /**
+   * The git repository this folder is a checkout of, or null when it is not
+   * one. Checkouts of one repository (the main folder and its worktrees)
+   * share `id`, so the dashboard can show them as one project.
+   */
+  repo: ProjectRepo | null
+}
+
+export interface ProjectRepo {
+  /** Same for every checkout of one repository: a hash of its shared git folder. */
+  id: string
+  /** True for the main checkout, false for a linked worktree. */
+  main: boolean
+  /** The checked-out branch, or null when HEAD is detached. */
+  branch: string | null
+  /** The short commit when HEAD is detached, else null. */
+  detached: string | null
 }
 
 export interface ProjectGraph {
@@ -169,6 +186,34 @@ async function gitDirOf(path: string): Promise<string | null> {
   } catch { return null }
 }
 
+/**
+ * Which repository a folder checks out, and what is checked out there. A
+ * worktree's git folder names the shared one in its `commondir` file; like the
+ * `.git` file, that comes from the repo, so a network path is refused.
+ */
+async function repoOf(path: string): Promise<ProjectRepo | null> {
+  const gitDir = await gitDirOf(path)
+  if (!gitDir) return null
+  const main = keyOf(gitDir) === keyOf(join(path, '.git'))
+  let common = gitDir
+  if (!main) {
+    try {
+      const named = (await readFile(join(gitDir, 'commondir'), 'utf8')).trim()
+      const dir = resolve(gitDir, named)
+      if (named && !isNetworkPath(named) && !isNetworkPath(dir)) common = dir
+    } catch { /* no commondir: the worktree stands alone */ }
+  }
+  let head = ''
+  try { head = (await readFile(join(gitDir, 'HEAD'), 'utf8')).trim() } catch { /* unreadable HEAD */ }
+  const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head)
+  return {
+    id: createHash('sha256').update(keyOf(common)).digest('hex').slice(0, 12),
+    main,
+    branch: ref ? ref[1] : null,
+    detached: !ref && /^[0-9a-f]{7,}$/i.test(head) ? head.slice(0, 7) : null,
+  }
+}
+
 async function lastActivityOf(path: string): Promise<string | null> {
   const gitDir = await gitDirOf(path)
   const times = await Promise.all([
@@ -184,7 +229,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
   const info: ProjectInfo = {
     id: createHash('sha256').update(key).digest('hex').slice(0, 12),
     name: basename(path), path, status: 'ok', state: null,
-    diagrams: [], graphs: [], source, lastActivity: null,
+    diagrams: [], graphs: [], source, lastActivity: null, repo: null,
   }
   if (!(await isDir(path))) return { ...info, status: 'missing', error: 'folder not found' }
   try {
@@ -204,6 +249,7 @@ async function inspect(path: string, source: ProjectInfo['source']): Promise<Pro
   info.diagrams = await diagramsOf(path)
   info.graphs = await graphsOf(path)
   info.lastActivity = await lastActivityOf(path)
+  info.repo = await repoOf(path)
   return info
 }
 

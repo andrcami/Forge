@@ -249,7 +249,56 @@ function laneLabel(p) {
   return { 'no-state': 'Forge not set up', 'no-forge': 'no Forge', missing: 'folder missing', unreadable: 'state unreadable' }[p.status] || p.status
 }
 
-function projectCard(p) {
+/** "main", "feature/x" or "detached 6be509d": what a checkout has out. */
+function branchLabel(repo) {
+  return repo.branch || (repo.detached ? `detached ${repo.detached}` : 'unknown HEAD')
+}
+
+/**
+ * Folders that are checkouts of one git repository (the main folder and its
+ * worktrees) are one project: the host card stands for the repo, and the other
+ * checkouts are listed under it as branches. The host is the main checkout,
+ * unless it has no Forge state and another checkout does.
+ */
+function groupCheckouts(ps) {
+  const byRepo = new Map()
+  for (const p of ps) if (p.repo) byRepo.set(p.repo.id, [...(byRepo.get(p.repo.id) || []), p])
+  const branches = new Map()
+  const hidden = new Set()
+  for (const g of byRepo.values()) {
+    if (g.length < 2) continue
+    const main = g.find(p => p.repo.main)
+    const host = main && (main.state || !g.some(p => p.state)) ? main : (g.find(p => p.state) || g[0])
+    const others = g.filter(p => p !== host)
+    branches.set(host.id, others)
+    for (const o of others) hidden.add(o.id)
+  }
+  return { hosts: ps.filter(p => !hidden.has(p.id)), branches }
+}
+
+/** A host card, with its repo's other checkouts listed under it. */
+function projectEntry(p, branches) {
+  const others = branches.get(p.id)
+  if (!others) return projectCard(p)
+  return h('div', { class: 'pgroup' },
+    projectCard(p, branchLabel(p.repo)),
+    h('div', { class: 'wts', role: 'group', 'aria-label': `Other checkouts of ${p.name}` },
+      h('span', { class: 'wts-h', text: `${plural(others.length, 'other checkout')} of this repo` }),
+      others.map(o => {
+        const phase = o.state ? o.state.phase : laneLabel(o)
+        return h('button', {
+          type: 'button',
+          class: 'wt' + (o.state && o.state.escalation ? ' esc' : ''),
+          'aria-pressed': String(state.selected === o.id),
+          title: o.path,
+          onclick: () => selectProject(o.id),
+        },
+        h('span', { class: 'br', text: `⎇ ${branchLabel(o.repo)}` }),
+        h('span', { class: 'wt-meta', text: [o.name, phase, o.lastActivity ? activeText(o.lastActivity) : null].filter(Boolean).join(' · ') }))
+      })))
+}
+
+function projectCard(p, branch) {
   const st = p.state
   const esc = st && st.escalation
   const meta = []
@@ -257,6 +306,7 @@ function projectCard(p) {
   if (st && st.hasUI) meta.push('UI')
   meta.push(plural(p.lessonCount, 'lesson'))
   if (!st) meta.unshift(laneLabel(p))
+  if (branch) meta.unshift(`⎇ ${branch}`)
   return h('button', {
     type: 'button',
     class: 'pcard' + (esc ? ' esc' : '') + (!st && p.status !== 'no-state' ? ' dim' : ''),
@@ -314,7 +364,9 @@ function renderBoard() {
   if (state.projectsError) box.append(h('p', { class: 'warn', text: `Could not read projects: ${state.projectsError}` }))
   const ps = state.projects
   if (!ps.length) return // the checklist takes the board's place
-  const sorted = sortProjects(ps)
+  const { hosts, branches } = groupCheckouts(sortProjects(ps))
+  const sorted = hosts
+  const entry = p => projectEntry(p, branches)
   const staged = sorted.filter(p => p.state)
   const phases = [...PHASES]
   for (const p of staged) if (!phases.includes(p.state.phase)) phases.push(p.state.phase)
@@ -328,7 +380,7 @@ function renderBoard() {
     const shown = open ? here : here.slice(0, COL_CAP)
     pipe.append(h('div', { class: 'col' },
       h('h3', null, h('span', { text: `${i + 1} · ${ph}` }), h('span', { text: String(here.length) })),
-      here.length ? shown.map(projectCard) : h('div', { class: 'empty', text: EMPTY_COL[ph] || `No project in ${ph}.` }),
+      here.length ? shown.map(entry) : h('div', { class: 'empty', text: EMPTY_COL[ph] || `No project in ${ph}.` }),
       here.length > COL_CAP ? h('button', { class: 'linklike small', type: 'button', text: open ? 'Show fewer' : `+${here.length - COL_CAP} more`,
         onclick: () => { open ? state.expanded.delete(ph) : state.expanded.add(ph); renderBoard() } }) : null))
   })
@@ -337,8 +389,9 @@ function renderBoard() {
   if (lane.length) {
     const d = h('details', { class: 'lane', ontoggle: e => { state.laneOpen = e.target.open } },
       h('summary', { text: `Not on Forge (${lane.length}): git repos with no docs/forge/state.json. Their lessons, graphs and diagrams still open here.` }),
-      h('div', { class: 'grid' }, lane.map(projectCard)))
-    if (state.laneOpen || lane.some(p => p.id === state.selected)) d.open = true
+      h('div', { class: 'grid' }, lane.map(entry)))
+    const inLane = id => lane.some(p => p.id === id || (branches.get(p.id) || []).some(o => o.id === id))
+    if (state.laneOpen || inLane(state.selected)) d.open = true
     card.append(d)
   }
   box.append(card)
