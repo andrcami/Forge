@@ -9,9 +9,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { extname, join, sep } from 'node:path'
+import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { loadConfig } from '../config.js'
+import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
@@ -321,6 +321,35 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const state = runs.get(optimiseRun[1])
       if (!state) throw new HttpError(404, 'unknown run')
       return json(res, 200, state)
+    }
+
+    if (path === '/api/settings') {
+      route('GET')
+      return json(res, 200, { projectRoots: roots() })
+    }
+
+    if (path === '/api/settings/roots') {
+      route('POST')
+      const body = await readBody(req)
+      const { action, dir } = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as { action?: unknown; dir?: unknown }
+      if ((action !== 'add' && action !== 'remove') || typeof dir !== 'string' || !dir.trim()) {
+        throw new HttpError(400, 'body must be { "action": "add" | "remove", "dir": "<folder>" }')
+      }
+      // `~` is the home folder, as in `forge projects roots add`
+      const given = dir.trim().replace(/^~(?=$|[\\/])/, deps.home)
+      if (!isAbsolute(given)) throw new HttpError(400, `give a full path, such as C:/dev-Projects or ~/code: ${given}`)
+      const folder = resolve(given)
+      if (action === 'add') {
+        const st = await stat(folder).catch(() => null)
+        if (!st?.isDirectory()) throw new HttpError(400, `not a folder on this machine: ${folder}`)
+        await addProjectRoot(deps.home, folder)
+      } else {
+        await removeProjectRoot(deps.home, folder)
+      }
+      // the saved file is the truth; the next project list rescans with it
+      config.dashboard = (await loadConfig(deps.home)).dashboard
+      scanned = null
+      return json(res, 200, { projectRoots: roots() })
     }
 
     if (path === '/api/apply') {
