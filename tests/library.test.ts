@@ -11,6 +11,8 @@ describe('libraryUrl', () => {
     expect(libraryUrl(git('https://github.com/o/n.git'))).toBe('https://github.com/o/n')
     expect(libraryUrl(git('https://GitHub.com/o/n/'))).toBe('https://github.com/o/n')
     expect(libraryUrl(git('https://gitlab.com/g/p.git'))).toBe('https://gitlab.com/g/p.git')
+    expect(libraryUrl(git('https://user:token@github.com/o/n.git'))).toBe('https://github.com/o/n')
+    expect(libraryUrl(git('https://u:t@gitlab.com/g/p.git'))).toBe('https://gitlab.com/g/p.git')
   })
   it('gives null when there is nothing to link', () => {
     expect(libraryUrl(git('ssh://git@host/x.git'))).toBeNull()
@@ -29,12 +31,13 @@ describe('parseSwitch', () => {
     expect(parseSwitch({ backend: 'local', path: '~/lib' }, home)).toEqual({ backend: 'local', path: join(home, 'lib') })
   })
   it('rejects option-like and transport repos', () => {
-    for (const repo of ['-u evil', 'ext::sh -c x', 'file::/x', '']) {
+    for (const repo of ['-u evil', '  -u evil', 'https://x::y', 'a@-oProxyCommand:x', 'ext::sh -c x', 'file::/x', '']) {
       expect(() => parseSwitch({ backend: 'git', repo, path: '~/lib' }, home)).toThrow()
     }
   })
   it('rejects bad paths, backends and bodies', () => {
     expect(() => parseSwitch({ backend: 'local', path: 'lib' }, home)).toThrow(/full path/)
+    expect(() => parseSwitch({ backend: 'local', path: '~user/lib' }, home)).toThrow(/full path/)
     expect(() => parseSwitch({ backend: 'ftp', path: '~/lib' }, home)).toThrow()
     expect(() => parseSwitch(null, home)).toThrow()
     expect(() => parseSwitch([], home)).toThrow()

@@ -7,18 +7,18 @@ export function libraryUrl(store: StoreConfig): string | null {
   const remote = store.remote.trim()
   const scp = /^git@([\w.-]+):(.+?)(?:\.git)?\/?$/.exec(remote)
   if (scp && scp[1]!.toLowerCase() === 'github.com') return `https://github.com/${scp[2]}`
-  const https = /^https:\/\/([^/]+)\/(.+)$/i.exec(remote)
-  if (https) {
-    const host = https[1]!.toLowerCase()
-    if (host === 'github.com') return `https://github.com/${https[2]!.replace(/\/+$/, '').replace(/\.git$/, '')}`
-    return remote
+  if (/^https:\/\//i.test(remote)) {
+    let u: URL
+    try { u = new URL(remote) } catch { return null }
+    if (u.hostname === 'github.com') return `https://github.com${u.pathname.replace(/\/+$/, '').replace(/\.git$/, '')}`
+    return u.origin + u.pathname
   }
   return null
 }
 
 export type SwitchRequest = { backend: 'git'; repo: string; path: string } | { backend: 'local'; path: string }
 
-const REPO_FORMS = [/^[\w.-]+\/[\w.-]+$/, /^https:\/\//, /^ssh:\/\//, /^[\w.-]+@[\w.-]+:/]
+const REPO_FORMS = [/^[\w.-]+\/[\w.-]+$/, /^https:\/\//, /^ssh:\/\//, /^[\w.-]+@\w[\w.-]*:/]
 
 /** Checks a library switch request from the dashboard; throws a short, plain Error on bad input. */
 export function parseSwitch(body: unknown, home: string): SwitchRequest {
