@@ -431,6 +431,12 @@ describe('dashboard server: optimise and apply', () => {
     expect(r1.status).toBe(422)
     expect(r1.json().error).toMatch(/only a merge/)
 
+    // a pair kept apart is not counted or sent to Claude again
+    expect((await send('/api/overview')).json().stats.nearDuplicatePairs).toBe(0)
+    run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    expect(run.proposals).toEqual([])
+
+    await rm(join(home, '.claude', 'forge', 'kept-apart.json'))
     run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
     const merge = run.proposals[0]
     await writeFile(join(lib, `${B.id}.md`), serializeLesson({ ...B, body: B.body + ' Changed elsewhere.' }))

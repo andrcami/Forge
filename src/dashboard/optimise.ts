@@ -14,6 +14,7 @@ import { isAbsolute, join } from 'node:path'
 import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../claude-bin.js'
 import { styleWarnings, validateLesson, type Lesson } from '../lesson.js'
 import { SIMILAR_MIN, similarPairs, type SimilarPair } from '../similarity.js'
+import { withoutKeptApart } from './kept-apart.js'
 import type { LessonStore, MergeResult } from '../store/types.js'
 
 /** Returns the reply text; rejects on a non-zero exit or a timeout. */
@@ -211,10 +212,11 @@ export function toProposal(group: Lesson[], stdout: string): Proposal {
 export async function suggest(
   lessons: Lesson[],
   run: RunClaude,
-  opts: { min?: number; cap?: number; onProgress?: (done: number, total: number) => void } = {},
+  opts: { min?: number; cap?: number; kept?: Set<string>; onProgress?: (done: number, total: number) => void } = {},
 ): Promise<Proposal[]> {
   const active = lessons.filter(l => l.status !== 'retired')
-  const groups = groupPairs(similarPairs(active, opts.min ?? SIMILAR_MIN), opts.cap ?? 10)
+  const pairs = withoutKeptApart(similarPairs(active, opts.min ?? SIMILAR_MIN), opts.kept ?? new Set())
+  const groups = groupPairs(pairs, opts.cap ?? 10)
     .filter(g => g.every(l => l.status !== 'retired'))
   const proposals: Proposal[] = []
   opts.onProgress?.(0, groups.length)
