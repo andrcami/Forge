@@ -55,10 +55,9 @@ export interface Explainer {
 
 const FORGE_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-/** The explainer's data: stages from the blueprint, skills and companions from their files, text from explainer.json. */
-export async function buildExplainer(root: string = FORGE_ROOT): Promise<Explainer> {
-  const curated = await readCurated(join(root, 'references', 'explainer.json'))
-  const stages = order(FORGE_BLUEPRINT).map(id => {
+/** The steps of the flow, from the blueprint alone, so they can be drawn even when explainer.json is broken. */
+export function explainerStages(): ExplainerStage[] {
+  return order(FORGE_BLUEPRINT).map(id => {
     const st = FORGE_BLUEPRINT.stages[id]
     return {
       id, command: st.command, outputs: st.outputs, approval: st.approval,
@@ -67,6 +66,12 @@ export async function buildExplainer(root: string = FORGE_ROOT): Promise<Explain
       gates: Object.entries(st.gates).map(([gid, g]) => ({ id: gid, prompt: g.prompt, ...(g.when ? { when: g.when } : {}) })),
     }
   })
+}
+
+/** The explainer's data: stages from the blueprint, skills and companions from their files, text from explainer.json. */
+export async function buildExplainer(root: string = FORGE_ROOT): Promise<Explainer> {
+  const curated = await readCurated(join(root, 'references', 'explainer.json'))
+  const stages = explainerStages()
   const skills: Explainer['skills'] = []
   for (const dir of (await readdir(join(root, 'skills'), { withFileTypes: true })).filter(d => d.isDirectory())) {
     const file = join(root, 'skills', dir.name, 'SKILL.md')

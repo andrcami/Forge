@@ -936,6 +936,20 @@ describe('dashboard server: sync now', () => {
     await new Promise(r => setTimeout(r, 100))
     expect((await send('/api/library/sync', { method: 'POST' })).status).toBe(409)
   })
+
+  it('refresh is refused while an Apply is running', async () => {
+    const createStore = () => Object.assign(Object.create(new LocalStore(lib)) as LocalStore, {
+      merge: () => new Promise<MergeResult>(() => {}),
+    })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+    void send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } }).catch(() => {})
+    await new Promise(r => setTimeout(r, 100))
+    const res = await send('/api/refresh', { method: 'POST' })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/Apply/)
+  })
 })
 
 describe('dashboard server: switch library', () => {
@@ -1022,6 +1036,52 @@ describe('dashboard server: switch library', () => {
     expect(calls[0].projectDir).toBeUndefined()
   })
 
+  /** Starts a switch whose initStore waits until `finish` is called. */
+  async function heldSwitch() {
+    let finish!: () => void
+    const gate = new Promise<void>(r => { finish = r })
+    await start({ initStore: async o => { await gate; return fakeInit()(o) } })
+    const pending = switchTo({ backend: 'local', path: join(tmp, 'held') })
+    await new Promise(r => setTimeout(r, 50))
+    return { finish, pending }
+  }
+
+  it('refuses a project-roots change while a switch runs, and leaves the config alone', async () => {
+    const { finish, pending } = await heldSwitch()
+    const before = await readFile(configFile(), 'utf8')
+    const res = await send('/api/settings/roots', { method: 'POST', body: { action: 'add', dir: tmp } })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/being switched/)
+    expect(await readFile(configFile(), 'utf8')).toBe(before)
+    finish()
+    expect((await pending).status).toBe(200)
+  })
+
+  it('refuses Sync now while a switch runs', async () => {
+    const { finish, pending } = await heldSwitch()
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/being switched/)
+    finish()
+    expect((await pending).status).toBe(200)
+  })
+
+  it('uses the store initStore returned when the written config cannot be read back', async () => {
+    const roots = join(tmp, 'roots')
+    await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: lib }, dashboard: { projectRoots: [roots] } }))
+    const next = join(tmp, 'next-lib')
+    await start({
+      initStore: async o => {
+        await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: o.path }, dashboard: { projectRoots: 'bad' } }))
+        return { backend: 'local' as const, path: o.path }
+      },
+    })
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect((await send('/api/overview')).json().store.path).toBe(next)
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [roots] })
+  })
+
   it('with the real initStore, a local switch keeps the project roots', async () => {
     const roots = join(tmp, 'roots')
     await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: lib }, dashboard: { projectRoots: [roots] } }))
@@ -1052,6 +1112,7 @@ describe('dashboard server: switch library', () => {
       const r = await send('/api/explainer')
       expect(r.status).toBe(500)
       expect(r.json().error).toMatch(/explainer\.json/)
+      expect(r.json().stages.map((s: { id: string }) => s.id)).toEqual(['scope', 'architecture', 'design', 'build'])
     })
   })
 })

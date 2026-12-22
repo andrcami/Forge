@@ -17,7 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
-import { buildExplainer } from '../explainer.js'
+import { buildExplainer, explainerStages } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
 import { initStore } from '../setup.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
@@ -285,7 +285,10 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     if (path === '/api/explainer') {
       route('GET')
       let explainer
-      try { explainer = await buildExplainer(deps.explainerRoot) } catch (e) { throw new HttpError(500, message(e)) }
+      try { explainer = await buildExplainer(deps.explainerRoot) } catch (e) {
+        // the steps come from the blueprint, so the tab can still draw them beside the error
+        return json(res, 500, { error: message(e), stages: explainerStages() })
+      }
       const s = config.store
       return json(res, 200, {
         ...explainer,
@@ -325,6 +328,8 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/refresh') {
       route('POST')
+      // a pull during Apply would race the merge's commit on the same clone
+      if (applying) throw new HttpError(409, APPLY_RUNNING)
       startSync()
       return json(res, 200, sync.status())
     }
@@ -332,6 +337,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     if (path === '/api/library/sync') {
       route('POST')
       if (applying) throw new HttpError(409, APPLY_RUNNING)
+      if (switching) throw new HttpError(409, SWITCH_RUNNING)
       // A pull already in flight is reused, not repeated; the push then queues behind it.
       if (!pulling) startSync()
       const pull = pulling!
@@ -368,8 +374,9 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         const prior = syncing
         const job = (async () => {
           await prior
+          let store: StoreConfig
           try {
-            await (deps.initStore ?? initStore)({
+            store = await (deps.initStore ?? initStore)({
               home: deps.home,
               ...(wanted.backend === 'git' ? { repo: wanted.repo } : {}),
               path: wanted.path,
@@ -381,8 +388,14 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
             // initStore writes the config last, so the old one is still in place
             throw new HttpError(400, message(e))
           }
-          // the saved file is the truth: it keeps the dashboard's project roots
-          config = await loadConfig(deps.home)
+          // the saved file is the truth: it keeps the dashboard's project roots.
+          // If it cannot be read back, the new store is still written there: use it
+          // and keep the project roots from memory.
+          try {
+            config = await loadConfig(deps.home)
+          } catch {
+            config = { ...config, store }
+          }
           useStore(config.store)
           // proposals name lessons of the old library
           proposals.clear()
@@ -457,10 +470,11 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (action === 'add') {
         const st = await stat(folder).catch(() => null)
         if (!st?.isDirectory()) throw new HttpError(400, `not a folder on this machine: ${folder}`)
-        await addProjectRoot(deps.home, folder)
-      } else {
-        await removeProjectRoot(deps.home, folder)
       }
+      // a switch rewrites config.json too; interleaved, one write would undo the other
+      if (switching) throw new HttpError(409, SWITCH_RUNNING)
+      if (action === 'add') await addProjectRoot(deps.home, folder)
+      else await removeProjectRoot(deps.home, folder)
       // the saved file is the truth; the next project list rescans with it
       config.dashboard = (await loadConfig(deps.home)).dashboard
       scanned = null

@@ -38,6 +38,15 @@ describe('parseSwitch', () => {
       expect(() => parseSwitch({ backend: 'git', repo, path: '~/lib' }, home)).toThrow()
     }
   })
+  it('rejects an https repo carrying credentials and points to the credential helper', () => {
+    for (const repo of ['https://user:token@github.com/o/n', 'https://user@github.com/o/n.git']) {
+      expect(() => parseSwitch({ backend: 'git', repo, path: '~/lib' }, home)).toThrow(/credential helper/)
+    }
+  })
+  it('keeps the ssh forms that name a user', () => {
+    expect(parseSwitch({ backend: 'git', repo: 'ssh://git@github.com/o/n.git', path: '~/lib' }, home)).toMatchObject({ repo: 'ssh://git@github.com/o/n.git' })
+    expect(parseSwitch({ backend: 'git', repo: 'git@github.com:o/n.git', path: '~/lib' }, home).backend).toBe('git')
+  })
   it('rejects bad paths, backends and bodies', () => {
     expect(() => parseSwitch({ backend: 'local', path: 'lib' }, home)).toThrow(/full path/)
     expect(() => parseSwitch({ backend: 'local', path: '~user/lib' }, home)).toThrow(/full path/)

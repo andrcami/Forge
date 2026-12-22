@@ -44,7 +44,11 @@ async function api(path, opts = {}) {
   })
   let data = null
   try { data = await res.json() } catch { /* not JSON */ }
-  if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `${res.status} ${res.statusText}`)
+    err.data = data // some errors carry what could still be read, such as the explainer's steps
+    throw err
+  }
   return data
 }
 
@@ -75,6 +79,8 @@ function showBanner(text) {
 // ---------- tabs ----------
 const TABS = ['floor', 'lessons', 'companions', 'explainer', 'settings', 'help']
 let currentTab = 'floor'
+/** Set by the Settings library card: repaints its facts with the overview's latest sync. */
+let repaintSettingsLibrary = null
 
 function showTab(name, focus = false) {
   currentTab = name
@@ -167,6 +173,7 @@ function renderAll() {
   if (currentTab === 'lessons') renderLessons()
   if (currentTab === 'companions') renderCompanions()
   if (currentTab === 'help') renderHelp()
+  if (currentTab === 'settings' && repaintSettingsLibrary) repaintSettingsLibrary()
 }
 
 function renderHeader(o) {
@@ -886,6 +893,8 @@ function openStep(id, focusPanel = false) {
   if (!panel) return
   const stage = x.stages.find(st => st.id === id)
   const text = (x.curated.steps && x.curated.steps[id]) || (x.curated.after && x.curated.after[id])
+  // a Depends-on button lives in the panel: clearing it would drop keyboard focus to <body>
+  const hadFocus = panel.contains(document.activeElement)
   clear(panel)
   if (!text) return
   const title = stage ? termLabel(stage.id) : termLabel(id)
@@ -903,11 +912,16 @@ function openStep(id, focusPanel = false) {
       stage && stage.gates.length ? sec('Checks before it runs', h('ul', { class: 'todo' }, stage.gates.map(g => h('li', { text: g.prompt + (g.when ? ` (${whenText(g.when)})` : '') })))) : null,
       text.references.length ? sec('References and frameworks', codeList(text.references)) : null,
       text.concepts.length ? sec('Concepts', conceptLinks(text.concepts)) : null))
+  const heading = h('h2', { text: title, tabindex: '-1' })
   panel.append(h('div', { class: 'card panel' },
-    h('div', { class: 'detail-head' }, h('h2', { text: title }), h('code', { text: cmd }),
+    h('div', { class: 'detail-head' }, heading, h('code', { text: cmd }),
       stage && stage.approval ? h('span', { class: 'pill gate', text: 'you approve' }) : null),
     h('p', { class: 'purpose', text: text.purpose }),
     grid))
+  if (hadFocus) {
+    const stepBtn = document.querySelector(`#tab-explainer button.step[data-step="${CSS.escape(id)}"]`)
+    ;(stepBtn && !stepBtn.disabled ? stepBtn : heading).focus({ preventScroll: true })
+  }
   if (focusPanel && !reducedMotion()) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   else if (focusPanel) panel.scrollIntoView({ block: 'nearest' })
 }
@@ -1037,7 +1051,12 @@ async function renderExplainer() {
   if (!state.explainer) root.append(h('div', { class: 'card' }, h('p', { class: 'muted live', text: 'Loading...' })))
   try { x = await explainerPromise } catch (e) {
     explainerPromise = null
-    clear(root).append(h('div', { class: 'card' },
+    if (currentTab !== 'explainer') return
+    clear(root)
+    // the server still sends the steps from the blueprint when only the text failed
+    const stages = e.data && Array.isArray(e.data.stages) ? e.data.stages : null
+    if (stages && stages.length) root.append(flowCard({ stages, curated: null }))
+    root.append(h('div', { class: 'card' },
       h('h2', { text: 'How Forge works' }),
       h('p', { class: 'warn', role: 'alert', text: `Could not load the explainer: ${errText(e)}` }),
       h('button', { type: 'button', class: 'btn', text: 'Retry', onclick: () => renderExplainer() })))
@@ -1203,6 +1222,12 @@ function settingsLibraryCard() {
     }
   })
 
+  // the overview reloads while a pull runs (after a switch, too): keep Last sync current
+  repaintSettingsLibrary = () => {
+    if (!lib || !state.overview || !state.overview.sync) return
+    lib = { ...lib, sync: state.overview.sync }
+    paint()
+  }
   currentLibrary().then(l => { lib = l; paint() })
   return card
 }

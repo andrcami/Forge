@@ -38,6 +38,10 @@ export function parseSwitch(body: unknown, home: string): SwitchRequest {
   if (!url || url.startsWith('-') || url.includes('::') || !REPO_FORMS.some(f => f.test(url))) {
     throw new Error('give the repo as owner/name, a https:// address, or git@host:owner/name')
   }
+  // a name or token in the address would be saved in config.json and shown on the dashboard
+  if (/^https:\/\/[^/?#]*@/i.test(url)) {
+    throw new Error('leave the name and token out of the https:// address and let git\'s credential helper sign in')
+  }
   return { backend, repo: url, path: folder }
 }
 
