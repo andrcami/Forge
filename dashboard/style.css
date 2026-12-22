@@ -270,7 +270,8 @@ button.step:disabled { cursor: default; opacity: .7; }
 .concept-links { margin: 0; }
 a.tag { text-decoration: none; }
 a.tag:hover { border-color: var(--color-accent); color: var(--color-accent); }
-a { color: var(--color-accent); }
+/* :where keeps the specificity of a bare `a`, so .tag and other link styles still win */
+:where(#tab-explainer, #settings-library) a { color: var(--color-accent); }
 
 .concerns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .concern { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 12px; background: var(--color-surface-2); }
@@ -299,6 +300,22 @@ dl.concepts { columns: 2 320px; column-gap: 28px; }
 dl.concepts dt { break-after: avoid; }
 dl.concepts dd { break-inside: avoid; }
 dl.concepts dt:target, dl.concepts dt:target + dd { background: var(--color-accent-soft); }
+
+/* ---------- settings: library card ---------- */
+.lib-form { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 12px; margin: 0 0 12px; background: var(--color-surface-2); }
+.lib-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.lib-form legend { padding: 0; margin: 0 0 4px; font-weight: 600; }
+.lib-form .radios { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.lib-form .radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.lib-form input[type="radio"] { accent-color: var(--color-accent); margin: 0; }
+.lib-form .field { display: grid; gap: 4px; }
+.lib-form .field label { font-size: 12px; color: var(--color-muted); }
+.lib-form input[type="text"] { min-width: 0; width: 100%; max-width: 560px; }
+.lib-form .toolbar { margin: 12px 0 0; }
+.lib-confirm { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--color-accent); border-radius: var(--r-sm); background: var(--color-accent-soft); }
+.lib-confirm p { margin: 0 0 10px; max-width: 75ch; }
+.lib-confirm .toolbar { margin: 0; }
+.lib-form [hidden] { display: none; } /* after .field: its display: grid would otherwise show a hidden row */
 
 /* ---------- motion (DESIGN.md: Motion) ---------- */
 @media (prefers-reduced-motion: no-preference) {

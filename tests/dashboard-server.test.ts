@@ -778,6 +778,14 @@ describe('forge dashboard (CLI)', () => {
     expect(app).toContain('function renderExplainer')
   })
 
+  it('has the Library card confirm sentences in Settings', async () => {
+    const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
+    expect(app).toContain('function settingsLibraryCard(')
+    expect(app).toContain('`Clone ${repo} into ${folder} and use it for all projects without a .forge.json. The old config is kept as config.json.bak.`')
+    expect(app).toContain('`Use ${folder} as the library for all projects without a .forge.json. The old config is kept as config.json.bak.`')
+    expect(app).toContain('A project with its own .forge.json keeps its own library.')
+  })
+
   describe('shortcut', () => {
     const repoRoot = join(__dirname, '..')
     const stub = async () => ({ code: 1, stdout: '' })

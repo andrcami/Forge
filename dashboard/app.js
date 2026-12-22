@@ -956,19 +956,24 @@ function loopSvg(loop) {
   return svg
 }
 
-function libraryCard(x) {
-  const loop = (x.curated.library && x.curated.library.loop) || []
-  const lib = x.library || {}
+/** Backend, folder, repo link (only from the server's url), who set it, last sync. Shared by the explainer and Settings. */
+function libraryFacts(lib) {
   const sync = lib.sync || {}
   const syncText = { idle: 'not synced yet', pulling: 'pulling now', done: 'synced', failed: 'last pull failed' }[sync.state] || sync.state || 'unknown'
   const rows = [
     ['Backend', lib.backend === 'git' ? 'Git repo' : lib.backend === 'local' ? 'This machine only' : lib.backend],
     ['Folder', h('code', { text: lib.path || '-' })],
     lib.url ? ['Repo', h('a', { href: lib.url, target: '_blank', rel: 'noopener', text: lib.url.replace(/^https?:\/\//, '') })] : null,
-    ['Set by', lib.source === 'machine' ? 'this machine (~/.claude/forge/config.json)' : lib.source === 'default' ? 'Forge default' : lib.source],
+    lib.source ? ['Set by', lib.source === 'machine' ? 'this machine (~/.claude/forge/config.json)' : lib.source === 'default' ? 'Forge default' : lib.source] : null,
     ['Last sync', h('span', { class: sync.state === 'failed' ? 'bad' : null, text: `${syncText}${sync.at ? ', ' + ago(sync.at) : ''}` })],
     sync.error ? ['Error', h('span', { class: 'bad', text: sync.error })] : null,
   ].filter(Boolean)
+  return h('dl', { class: 'facts' }, rows.map(([k, v]) => [h('dt', { text: k }), h('dd', null, v)]))
+}
+
+function libraryCard(x) {
+  const loop = (x.curated.library && x.curated.library.loop) || []
+  const lib = x.library || {}
   return h('div', { class: 'card', id: 'explainer-library' },
     h('h2', { text: 'The lessons library' }),
     hint('Every step reads lessons from the library and adds new ones. A rule that one project learned helps the next one.'),
@@ -977,7 +982,7 @@ function libraryCard(x) {
       h('ol', { class: 'loop-steps' }, loop.map(l => h('li', null, h('b', { text: termLabel(l.id) }), ' ', l.text))),
       h('div', { class: 'lib-card' },
         h('h3', { text: 'Your library' }),
-        h('dl', { class: 'facts' }, rows.map(([k, v]) => [h('dt', { text: k }), h('dd', null, v)])),
+        libraryFacts(lib),
         h('button', { type: 'button', class: 'btn', text: 'Change in Settings', onclick: () => showTab('settings', true) }))))
 }
 
@@ -1053,6 +1058,155 @@ async function renderExplainer() {
 }
 
 // ---------- settings ----------
+/** Mirrors defaultLibraryPath in src/library.ts: one folder per repo, or the shared local one. */
+function defaultLibraryFolder(backend, repo) {
+  const name = backend === 'git' ? repo.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() : ''
+  return `~/.claude/forge/${name ? `lessons-${name}` : 'lessons'}`
+}
+
+/** The machine library: from the explainer (it carries the source), else from the overview. */
+async function currentLibrary() {
+  if (!explainerPromise) explainerPromise = api('/api/explainer')
+  try {
+    const x = await explainerPromise
+    state.explainer = x
+    // the overview's sync is fresher than the explainer's, which is fetched once per page load
+    if (x.library) return { ...x.library, sync: (state.overview && state.overview.sync) || x.library.sync }
+  } catch { explainerPromise = null }
+  const o = state.overview
+  return o && o.store ? { ...o.store, source: null, sync: o.sync } : null
+}
+
+/** The server may answer C:\a\b for a folder the config spelled C:/a/b. */
+const samePath = (a, b) => a.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === b.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** Library card: what the machine uses, Sync now, and Change library (machine config only, never .forge.json). */
+function settingsLibraryCard() {
+  let lib = null
+  const facts = h('div', null, h('p', { class: 'muted live', text: 'Loading...' }))
+  const status = h('p', { class: 'muted', role: 'status' })
+  const syncBtn = h('button', { type: 'button', class: 'btn', text: 'Sync now' })
+  const changeBtn = h('button', { type: 'button', class: 'btn', text: 'Change library…', 'aria-expanded': 'false', 'aria-controls': 'library-form' })
+
+  const radio = (value, label) => h('label', null,
+    h('input', { type: 'radio', name: 'lib-backend', value, checked: value === 'git' }), label)
+  const repoIn = h('input', { type: 'text', id: 'lib-repo', placeholder: 'owner/name or https://github.com/owner/name', spellcheck: 'false', autocomplete: 'off' })
+  const folderIn = h('input', { type: 'text', id: 'lib-folder', spellcheck: 'false', autocomplete: 'off' })
+  const repoRow = h('div', { class: 'field' }, h('label', { for: 'lib-repo', text: 'Repo' }), repoIn)
+  const fields = h('fieldset', null,
+    h('legend', { text: 'Where the lessons live' }),
+    h('div', { class: 'radios' }, radio('git', 'Git repo'), radio('local', 'This machine only')),
+    repoRow,
+    h('div', { class: 'field' }, h('label', { for: 'lib-folder', text: 'Folder' }), folderIn))
+  const continueBtn = h('button', { type: 'submit', class: 'btn primary', text: 'Continue' })
+  const confirmText = h('p')
+  const confirmBtn = h('button', { type: 'button', class: 'btn primary', text: 'Confirm' })
+  const cancelBtn = h('button', { type: 'button', class: 'btn', text: 'Cancel' })
+  const confirmBox = h('div', { class: 'lib-confirm', hidden: true }, confirmText, h('div', { class: 'toolbar' }, confirmBtn, cancelBtn))
+  const form = h('form', { id: 'library-form', class: 'lib-form', hidden: true },
+    fields, h('div', { class: 'toolbar' }, continueBtn), confirmBox)
+
+  const card = h('div', { class: 'card', id: 'settings-library' }, h('h2', { text: 'Library' }),
+    hint('A project with its own .forge.json keeps its own library.'),
+    facts, h('div', { class: 'toolbar' }, syncBtn, changeBtn), form, status)
+
+  const paint = () => {
+    clear(facts).append(lib ? libraryFacts(lib) : h('p', { class: 'warn', text: 'Could not read the library. Press Refresh to try again.' }))
+  }
+  const say = (text, cls = 'muted') => { status.className = cls; status.textContent = text }
+  const busy = on => {
+    for (const b of card.querySelectorAll('button')) b.disabled = on
+    fields.disabled = on || !confirmBox.hidden
+  }
+  const backend = () => form.querySelector('input[name="lib-backend"]:checked').value
+  let folderEdited = false // prefill the folder only until the person types their own
+  const prefill = () => {
+    repoRow.hidden = backend() !== 'git'
+    if (!folderEdited) folderIn.value = defaultLibraryFolder(backend(), repoIn.value)
+  }
+  const showConfirm = on => {
+    confirmBox.hidden = !on
+    continueBtn.hidden = on
+    fields.disabled = on
+  }
+
+  syncBtn.addEventListener('click', async () => {
+    busy(true)
+    say('Syncing…', 'muted live')
+    try {
+      const r = await api('/api/library/sync', { method: 'POST' })
+      if (lib) { lib.sync = { state: r.state, at: r.at, error: r.error }; paint() }
+      if (r.state === 'failed') say(`Sync failed: ${r.error || 'unknown error'}`, 'warn')
+      else say(`Synced at ${clock(r.at || Date.now())}.${r.pushed ? ' Your new lessons were pushed.' : ''}`)
+      loadOverview() // the header store line shows the same status
+    } catch (e) {
+      say(errText(e), 'warn')
+    } finally {
+      busy(false)
+    }
+  })
+
+  changeBtn.addEventListener('click', () => {
+    const open = form.hidden
+    form.hidden = !open
+    changeBtn.setAttribute('aria-expanded', String(open))
+    if (open) { showConfirm(false); prefill(); (backend() === 'git' ? repoIn : folderIn).focus() }
+  })
+  for (const r of form.querySelectorAll('input[name="lib-backend"]')) r.addEventListener('change', prefill)
+  repoIn.addEventListener('input', prefill)
+  folderIn.addEventListener('input', () => { folderEdited = folderIn.value.trim() !== '' })
+
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    const repo = repoIn.value.trim(), folder = folderIn.value.trim()
+    if (backend() === 'git' && !repo) { say('Give the repo as owner/name or its address.', 'warn'); repoIn.focus(); return }
+    if (!folder) { say('Give a folder for the library.', 'warn'); folderIn.focus(); return }
+    say('')
+    confirmText.textContent = backend() === 'git'
+      ? `Clone ${repo} into ${folder} and use it for all projects without a .forge.json. The old config is kept as config.json.bak.`
+      : `Use ${folder} as the library for all projects without a .forge.json. The old config is kept as config.json.bak.`
+    showConfirm(true)
+    confirmBtn.focus()
+  })
+  cancelBtn.addEventListener('click', () => { showConfirm(false); continueBtn.focus() })
+
+  confirmBtn.addEventListener('click', async () => {
+    const git = backend() === 'git'
+    const body = git ? { backend: 'git', repo: repoIn.value.trim(), path: folderIn.value.trim() } : { backend: 'local', path: folderIn.value.trim() }
+    const oldPath = lib && lib.path
+    busy(true)
+    say(git ? 'Cloning…' : 'Switching…', 'muted live')
+    try {
+      const r = await api('/api/library/switch', { method: 'POST', body })
+      // everything cached came from the old library
+      explainerPromise = null
+      state.explainer = null
+      state.lessons = null
+      form.hidden = true
+      changeBtn.setAttribute('aria-expanded', 'false')
+      showConfirm(false)
+      repoIn.value = ''
+      folderEdited = false
+      lib = { ...r.library, sync: null }
+      paint()
+      say(`Now using ${r.library.path}.${oldPath && !samePath(oldPath, r.library.path) ? ` The old library stays at ${oldPath}.` : ''}`)
+      await loadAll() // overview (header), projects, lessons; repaints the floor and the current tab
+      if (currentTab === 'explainer') renderExplainer()
+      lib = (await currentLibrary()) || lib
+      paint()
+    } catch (e) {
+      showConfirm(false)
+      say(errText(e), 'warn')
+    } finally {
+      busy(false)
+    }
+  })
+
+  currentLibrary().then(l => { lib = l; paint() })
+  return card
+}
+
 /** Project folders: saved to ~/.claude/forge/config.json, the same list `forge projects roots` edits. */
 async function renderSettings() {
   const root = clear($('tab-settings'))
@@ -1064,7 +1218,7 @@ async function renderSettings() {
   const addBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Add folder' })
   const form = h('form', { class: 'toolbar' }, input, addBtn)
   card.append(list, form, status)
-  root.append(card)
+  root.append(settingsLibraryCard(), card)
 
   const paint = roots => {
     clear(list)
