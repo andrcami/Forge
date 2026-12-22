@@ -78,6 +78,8 @@ describe('movePins', () => {
     await put('evals/projects/two/expect.json', { harness: { plugins: [{ name: 'x', repo: 'o/x', ref: A, track: 'tags' }] } })
     await put('references/companions.json', { companions: [{ name: 'x', repo: 'o/x', tag: 'v1.0.0', commit: A }, { name: 'y', repo: 'o/y', tag: 'v3.0.0', commit: C }] })
     await put('.claude-plugin/plugin.json', { name: 'forge', version: '0.16.9' })
+    await put('package.json', { name: 'forge', version: '0.16.9' })
+    await put('package-lock.json', { name: 'forge', version: '0.16.9', packages: { '': { name: 'forge', version: '0.16.9' } } })
     return root
   }
   const json = async (root: string, rel: string) => JSON.parse(await readFile(join(root, rel), 'utf8'))
@@ -86,7 +88,10 @@ describe('movePins', () => {
   it('moves a pin that is behind everywhere it is named, and bumps the patch version', async () => {
     const root = await fixture()
     const changed = await movePins(root, [status, { ...status, name: 'y', repo: 'o/y', pinned: C, latest: C, tag: 'v3.0.0', samples: ['one'], behind: false }])
-    expect(changed).toEqual(['evals/projects/one/expect.json', 'evals/projects/two/expect.json', 'references/companions.json', '.claude-plugin/plugin.json'])
+    expect(changed.map(f => f.replaceAll('\\', '/'))).toEqual(['evals/projects/one/expect.json', 'evals/projects/two/expect.json', 'references/companions.json', '.claude-plugin/plugin.json', 'package.json', 'package-lock.json'])
+    expect((await json(root, 'package.json')).version).toBe('0.16.10')
+    const lock = await json(root, 'package-lock.json')
+    expect([lock.version, lock.packages[''].version]).toEqual(['0.16.10', '0.16.10'])
     expect((await json(root, 'evals/projects/one/expect.json')).harness.plugins.map((p: { ref: string }) => p.ref)).toEqual([B, C])
     expect((await json(root, 'evals/projects/two/expect.json')).harness.plugins[0].ref).toBe(B)
     expect((await json(root, 'references/companions.json')).companions).toMatchObject([{ tag: 'v2.0.0', commit: B }, { tag: 'v3.0.0', commit: C }])
@@ -97,6 +102,7 @@ describe('movePins', () => {
     const root = await fixture()
     expect(await movePins(root, [{ ...status, behind: false, latest: A }, { ...status, behind: false, latest: null, error: 'down' }])).toEqual([])
     expect((await json(root, '.claude-plugin/plugin.json')).version).toBe('0.16.9')
+    expect((await json(root, 'package.json')).version).toBe('0.16.9')
   })
 })
 

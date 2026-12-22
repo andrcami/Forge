@@ -13,8 +13,8 @@
  *
  * --move also rewrites every pin that is behind to upstream's commit: `ref` in
  * each sample's expect.json, `tag` and `commit` in references/companions.json,
- * and the patch version in .claude-plugin/plugin.json (installed copies check
- * against companions.json). It runs no evals: the PR that carries the move
+ * and the patch version in .claude-plugin/plugin.json, package.json and
+ * package-lock.json (installed copies check against companions.json). It runs no evals: the PR that carries the move
  * still needs the samples run and evals/receipt.json committed.
  */
 import { execFile, execFileSync } from 'node:child_process'
@@ -177,12 +177,22 @@ export async function movePins(root: string, statuses: PinStatus[]): Promise<str
   })) {
     changed.push(companions)
     const plugin = join('.claude-plugin', 'plugin.json')
+    let version = ''
     await rewriteJson(join(root, plugin), json => {
       const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(json.version ?? '')
       if (!v) return false
-      json.version = `${v[1]}.${v[2]}.${Number(v[3]) + 1}`
+      version = json.version = `${v[1]}.${v[2]}.${Number(v[3]) + 1}`
       return true
     }) && changed.push(plugin)
+    // package.json and its lockfile carry the same version (tests/version-sync.test.ts).
+    if (version) {
+      await rewriteJson(join(root, 'package.json'), json => { json.version = version; return true }) && changed.push('package.json')
+      await rewriteJson(join(root, 'package-lock.json'), json => {
+        json.version = version
+        if (json.packages?.['']) json.packages[''].version = version
+        return true
+      }) && changed.push('package-lock.json')
+    }
   }
   return changed
 }
