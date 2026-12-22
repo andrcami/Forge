@@ -14,4 +14,4 @@
 - [ ] `npm run verify` passes
 - [ ] For changes to `skills/` or `references/`: ran the affected eval samples (`npm run eval -- <sample>`), and here is the result
 - [ ] No lessons, client names, or findings from real projects are included
-- [ ] Bumped `version` in `.claude-plugin/plugin.json` if installed copies need the change
+- [ ] Bumped `version` in `.claude-plugin/plugin.json` if installed copies need the change, and `package.json` / `package-lock.json` to match
