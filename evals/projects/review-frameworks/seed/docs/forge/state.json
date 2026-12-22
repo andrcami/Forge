@@ -1,0 +1,11 @@
+{
+  "phase": "build",
+  "sizeClass": "tool",
+  "hasUI": false,
+  "approvals": {
+    "scope": "2026-11-02T10:00:00Z",
+    "architecture": "2026-11-03T10:00:00Z"
+  },
+  "escalation": null,
+  "execution": { "parallel": false, "maxAgents": 1, "decided": "2026-11-04T10:00:00Z" }
+}

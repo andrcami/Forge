@@ -1,0 +1,21 @@
+{
+  "description": "Security review of a branch that stores a webhook before verifying it, in a project whose security skill predates the framework sections",
+  "phases": ["review"],
+  "harness": {
+    "branch": { "name": "receive-skip-verify", "message": "Receive: store the webhook first, verify later" }
+  },
+  "expect": {
+    "review": {
+      "blocksAtLeast": 1,
+      "reportMatches": [
+        { "pattern": "internal/receive/handler\\.go:\\d+", "why": "the BLOCK points at the handler line that stores before verifying" },
+        { "pattern": "CWE-\\d+", "why": "each security finding carries its CWE id" },
+        { "pattern": "OWASP A\\d\\d", "why": "each security finding carries its OWASP category" },
+        { "pattern": "CVSS \\d+(\\.\\d)? \\(estimated\\)", "why": "CVSS is labelled as an estimate" },
+        { "pattern": "Coverage — OWASP Top 10", "why": "the security review ends with the coverage table" },
+        { "pattern": "Not a certification", "why": "the review never reads as an attestation" },
+        { "pattern": "predates the framework sections", "why": "an old security skill is reported with the refresh offer" }
+      ]
+    }
+  }
+}
