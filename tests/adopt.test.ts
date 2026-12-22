@@ -301,6 +301,20 @@ describe('checkCommandSafety: npx and wrapper scripts', () => {
   })
 })
 
+describe('checkCommandSafety: option resets and yarn script lookup', () => {
+  it.each(['tsc --noEmit null', 'npx --no-install tsc --noEmit NULL', 'pnpm exec tsc --noEmit -p tsconfig.json null'])(
+    '%s is refused: null resets an option in tsc 5', cmd => {
+      expect(checkCommandSafety(cmd)).toEqual({ safe: false, reason: `argument not allowed: ${cmd.split(' ').pop()}` })
+    })
+  it.each(['yarn tsc --noEmit', 'yarn eslint src', 'yarn prettier --check .', 'yarn vitest run'])(
+    '%s is refused: yarn runs a package.json script of that name first', cmd => {
+      expect(checkCommandSafety(cmd).reason).toContain('not an allowed check command')
+    })
+  it.each(['yarn test', 'yarn lint', 'yarn run test', 'pnpm exec tsc --noEmit'])('%s is still safe', cmd => {
+    expect(checkCommandSafety(cmd)).toEqual({ safe: true })
+  })
+})
+
 describe('adoptSettings', () => {
   it('reads an adopt-only .forge.json from a parent folder', async () => {
     await mkdir(join(dir, 'sub'), { recursive: true })

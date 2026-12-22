@@ -63,12 +63,13 @@ The survey is read-only. It writes only `<adopt dir>/survey.md`.
 3. Read the repo in the order in `references/adopt/survey.md`.
 4. Find the check commands (test, lint, typecheck, build) and check them as
    *Check commands* in that reference says: **every command a target will
-   really run**, recursively, each only through this heredoc. The closing
-   `FORGE_CMD` line starts at column 0, with no indent:
+   really run**, recursively, each only through this heredoc (here for
+   `make test`; put the command text there, unchanged). `FORGE_CMD` is at
+   column 0:
 
 ```
 forge adopt check-command --stdin <<'FORGE_CMD'
-<command text, verbatim>
+make test
 FORGE_CMD
 ```
 
@@ -94,12 +95,12 @@ the `origin: adopted` header, and which sections are `[repo]` and which are `[yo
 2. Ask the `[you]` items **one at a time**, as scope does. Multiple choice
    where the option set is closed. Never fill a `[you]` item yourself.
 3. When the user has confirmed the size class, write `docs/forge/state.json`
-   as scope does, with `"origin": "adopted"` and no approvals:
+   as scope does, with `"origin": "adopted"` and no approvals. Set the confirmed
+   `sizeClass`, and `hasUI: true` when any surface has a user-facing UI:
 
    ```json
-   { "phase": "scope", "origin": "adopted", "sizeClass": "<class>",
-     "hasUI": <true if any surface has a user-facing UI>,
-     "approvals": {}, "escalation": null }
+   { "phase": "scope", "origin": "adopted", "sizeClass": "tool",
+     "hasUI": false, "approvals": {}, "escalation": null }
    ```
 
    Never write `approvals` yourself. Never run `forge score`: an as-built

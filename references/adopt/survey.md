@@ -100,11 +100,12 @@ Before each command runs:
 Pass each command to the check only through a quoted heredoc, exactly as
 below. The closing `FORGE_CMD` line starts at column 0, with no indent, also
 when the heredoc sits inside a list item; an indented closing line does not end
-the heredoc.
+the heredoc. This example checks `make test`; put the command text, unchanged,
+in its place:
 
 ```
 forge adopt check-command --stdin <<'FORGE_CMD'
-<command text, verbatim>
+make test
 FORGE_CMD
 ```
 
