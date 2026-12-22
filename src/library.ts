@@ -1,4 +1,5 @@
 import { isAbsolute, join, resolve } from 'node:path'
+import { simpleGit } from 'simple-git'
 import type { StoreConfig } from './store/types.js'
 
 /** A browsable web link for the library's remote, or null when there is none to show. */
@@ -45,4 +46,13 @@ export function defaultLibraryPath(home: string, repo?: string): string {
   const base = join(home, '.claude', 'forge')
   const name = repo?.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop()
   return join(base, name ? `lessons-${name}` : 'lessons')
+}
+
+/** Pushes the library clone when it holds commits the remote lacks; true when it pushed. */
+export async function pushIfAhead(path: string): Promise<boolean> {
+  const git = simpleGit(path)
+  const { ahead } = await git.status()
+  if (ahead <= 0) return false
+  await git.push()
+  return true
 }

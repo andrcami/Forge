@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
-import { libraryUrl, parseSwitch, defaultLibraryPath } from '../src/library.js'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { simpleGit } from 'simple-git'
+import { libraryUrl, parseSwitch, defaultLibraryPath, pushIfAhead } from '../src/library.js'
 
 const home = join(process.cwd(), 'fakehome')
 
@@ -50,5 +53,31 @@ describe('defaultLibraryPath', () => {
     expect(defaultLibraryPath(home, 'o/my-lib')).toBe(join(home, '.claude', 'forge', 'lessons-my-lib'))
     expect(defaultLibraryPath(home, 'git@github.com:o/my-lib.git')).toBe(join(home, '.claude', 'forge', 'lessons-my-lib'))
     expect(defaultLibraryPath(home)).toBe(join(home, '.claude', 'forge', 'lessons'))
+  })
+})
+
+describe('pushIfAhead', () => {
+  it('pushes local commits once, then has nothing to push', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'forge-push-'))
+    try {
+      const remote = join(root, 'remote.git')
+      const work = join(root, 'work')
+      await simpleGit().init(['--bare', remote])
+      await simpleGit().clone(remote, work)
+      const w = simpleGit(work)
+      await w.addConfig('user.email', 'test@test')
+      await w.addConfig('user.name', 'test')
+      await w.raw(['checkout', '-B', 'main'])
+      await w.commit('init', [], { '--allow-empty': null })
+      await w.push('origin', 'HEAD:refs/heads/main')
+      await w.raw(['branch', '--set-upstream-to=origin/main'])
+      expect(await pushIfAhead(work)).toBe(false)
+      await writeFile(join(work, 'a.md'), 'a')
+      await w.add('a.md')
+      await w.commit('local lesson')
+      expect(await pushIfAhead(work)).toBe(true)
+      expect((await simpleGit(remote).raw(['log', '--format=%s', 'main'])).split('\n')).toContain('local lesson')
+      expect(await pushIfAhead(work)).toBe(false)
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 })

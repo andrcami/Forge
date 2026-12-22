@@ -851,3 +851,60 @@ describe('forge dashboard (CLI)', () => {
     })
   })
 })
+
+describe('dashboard server: sync now', () => {
+  const gitConfig = () => writeFile(join(home, '.claude', 'forge', 'config.json'),
+    JSON.stringify({ store: { backend: 'git', remote: 'o/n', path: lib } }))
+
+  it('a local library answers done and pushed false', async () => {
+    await start()
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toMatchObject({ state: 'pulling', pushed: false })
+  })
+
+  it('a git library pulls, then pushes when ahead', async () => {
+    await gitConfig()
+    const pushed: string[] = []
+    await start({ pushIfAhead: async p => { pushed.push(p); return true } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json().pushed).toBe(true)
+    expect(pushed).toEqual([lib])
+  })
+
+  it('a push failure comes back as failed with the reason', async () => {
+    await gitConfig()
+    await start({ pushIfAhead: async () => { throw new Error('push rejected') } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toMatchObject({ state: 'failed', error: 'push rejected', pushed: false })
+  })
+
+  it('waits for a pull already in flight instead of starting another', async () => {
+    let release!: () => void
+    let starts = 0
+    const gate = new Promise<void>(r => { release = r })
+    await start({ sync: fakeSync(() => { starts++; return starts === 1 ? gate : Promise.resolve() }) })
+    expect(starts).toBe(1)
+    let settled = false
+    const pending = send('/api/library/sync', { method: 'POST' }).then(r => { settled = true; return r })
+    await new Promise(r => setTimeout(r, 100))
+    expect(settled).toBe(false)
+    expect(starts).toBe(1)
+    release()
+    expect((await pending).status).toBe(200)
+  })
+
+  it('is refused while an Apply is running', async () => {
+    const createStore = () => Object.assign(Object.create(new LocalStore(lib)) as LocalStore, {
+      merge: () => new Promise<MergeResult>(() => {}),
+    })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+    void send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } }).catch(() => {})
+    await new Promise(r => setTimeout(r, 100))
+    expect((await send('/api/library/sync', { method: 'POST' })).status).toBe(409)
+  })
+})

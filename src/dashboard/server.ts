@@ -17,6 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
+import { pushIfAhead } from '../library.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
@@ -35,6 +36,8 @@ export interface DashboardDeps {
   sync?: ReturnType<typeof createSync>
   /** injected in tests; defaults to the configured store */
   createStore?: (config: StoreConfig) => LessonStore
+  /** injected in tests; defaults to pushing the library clone when it is ahead */
+  pushIfAhead?: (path: string) => Promise<boolean>
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -283,6 +286,25 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       route('POST')
       startSync()
       return json(res, 200, sync.status())
+    }
+
+    if (path === '/api/library/sync') {
+      route('POST')
+      if (applying) throw new HttpError(409, 'an Apply is still running — try again when it is done')
+      await syncing // never start a second git command while a pull is in flight
+      if (applying) throw new HttpError(409, 'an Apply is still running — try again when it is done')
+      startSync()
+      await syncing
+      let status = sync.status()
+      let pushed = false
+      if (pushes && status.state !== 'failed') {
+        try {
+          pushed = await (deps.pushIfAhead ?? pushIfAhead)(config.store.path)
+        } catch (e) {
+          status = { state: 'failed', at: status.at, error: message(e) }
+        }
+      }
+      return json(res, 200, { ...status, pushed })
     }
 
     if (path === '/api/optimise') {
