@@ -25,6 +25,10 @@ acts on it: authentication and sessions, authorization checks, tenant or user
 data, file uploads and parsing, webhooks and other inbound callbacks, outbound
 requests built from input, secrets, and anything an LLM reads or calls.
 
+Whichever path runs, the `security` reviewer adds the framework tags, the
+coverage table, and the verdict rules from `references/security/frameworks.md`
+to that path's findings.
+
 Run full audit mode only when the user asks for it or a `product` reaches its
 first release. It runs many agents and costs real usage; guidance mode is the
 everyday tool.
@@ -34,8 +38,15 @@ everyday tool.
 security-audit writes its run outside the repository by default, under
 `~/security-audit-skill/<repo>/run-<N>/`: `REPORT.md`, `findings.json`, and the
 coverage ledger. Keep it there. Do not commit audit output into the project: it
-holds exploit detail. Record in `docs/context/status.md` that the audit ran, the
-commit it covered, and the open confirmed findings by id.
+holds exploit detail.
+
+After the run, write `FRAMEWORKS.md` in the same directory: the ASVS chapter
+table, the STRIDE pass per boundary, the SLSA level check, and the ATT&CK notes,
+per `references/security/frameworks.md`.
+
+Record in `docs/context/status.md` that the audit ran, the commit it covered,
+the open confirmed findings by id, and the counts per framework (`checked`,
+`gap`). Write no exploit detail there.
 
 Runs are additive: a later run reads the earlier ledger and findings and targets
 the gaps. Keep the run directories.
@@ -53,11 +64,22 @@ never enters the library.
 For a change that touches a trust boundary, check before the PR:
 
 1. Re-check authentication and authorization at every layer that acts on a
-   resource, not only at the edge.
-2. Scope every query that reads tenant or user data to the caller.
+   resource, not only at the edge. (A01, A07)
+2. Scope every query that reads tenant or user data to the caller. (A01)
 3. Validate input at the boundary. Reject what does not parse; do not repair it.
-4. Verify signatures over the raw bytes received, before you parse them.
-5. Keep secrets out of logs, errors, URLs, and the client bundle.
-6. Build outbound requests from an allowlist, never from raw input.
+   (A05)
+4. Verify signatures over the raw bytes received, before you parse them. (A08)
+5. Keep secrets out of logs, errors, URLs, and the client bundle. (A04, A09)
+6. Build outbound requests from an allowlist, never from raw input. (A01)
 7. Treat everything an LLM reads as untrusted input, and limit what it can call.
-8. Pin dependencies through the lockfile; review any new dependency.
+   (LLM01, LLM03)
+8. Pin dependencies through the lockfile; review any new dependency. (A03)
+9. Log security events (failed logins, denied access, changed permissions) and
+   alert on them. Keep secrets and personal data out of the log. (A09)
+10. Fail closed. On an error or an unexpected condition, deny the action and
+    return no internal detail. (A10)
+11. Check the defaults and the configuration: debug off, safe headers, least
+    privilege for each credential and role. (A02)
+
+Tags in brackets are OWASP Top 10:2025 and LLM Top 10:2026 categories, from
+`references/security/frameworks.md`.
