@@ -47,7 +47,7 @@ An output of the architecture decision, not a fixed list.
 | `frontend` | UI is in scope | `ui-ux-pro-max` (stack guidelines), `design-motion-principles` |
 | `design-system` | UI is in scope | the visual lead(s) named in `DESIGN.md`, `design-motion-principles`, `frontend-design` |
 | `qa` | class is not `throwaway` | `superpowers:test-driven-development`, `qa-tests`, `engineering:testing-strategy`, `webapp-testing` |
-| `security` | class is not `throwaway`, and server-side code exists or the scope names accounts, payments, or personal data | `security-audit` (guidance mode per PR, full audit before a `product`'s first release), `/security-review` |
+| `security` | class is not `throwaway`, and server-side code exists or the scope names accounts, payments, or personal data; or any compliance regime is active | `security-audit` (guidance mode per PR, full audit before a `product`'s first release), `/security-review` |
 | `devops` | deployed anywhere | — |
 | `gitflow` | always | — |
 | `context-memory` | always | — |
@@ -129,9 +129,36 @@ code does: the architecture already names the boundaries.
   `references/security/skills.md`: `security-audit` in guidance mode leads, then
   `/security-review`, then the built-in checklist. Say which path you took. For a
   `product`, add the full audit before the first release
+- **Frameworks** — the technical tier from `references/security/frameworks.md`,
+  the ASVS target level, and the SLSA build level target
+- **Compliance in scope** — read the scope's compliance line and the
+  architecture. Turn on each regime the scope names. Propose each regime that
+  only a data fact implies, with its reason; the user confirms or removes it at
+  the build approval. Say which regimes are on and why. Write `None.` when no
+  regime applies
 
 A static site with no server and no accounts gets no `security` skill: it has no
-boundary to hold.
+boundary to hold. An active compliance regime overrides this: a static site with
+an EU contact form gets a `security` skill for GDPR.
+
+When a regime is active and the class is `throwaway`, stop. Ask the user to
+reclassify the project or drop the regime. Example: a throwaway CSV tool that
+would hold card numbers conflicts with PCI DSS.
+
+### Refresh an existing security skill
+
+A project built before the framework sections has a `security` skill without
+`## Frameworks`. `/forge:review` reports it. Refresh it when the user asks or
+accepts the review's offer:
+
+1. When the scope doc has no compliance line, ask the compliance questions from
+   `/forge:scope` and write the line.
+2. Add `## Frameworks` and `## Compliance in scope` from the template, filled as
+   above.
+3. Add the supply chain row to `## Trust boundaries` when it is missing.
+4. Keep `## Trust boundaries`, `## Binding rules`, and `## Lessons` as they are.
+
+Change only the `security` skill and, when you record answers, the scope doc.
 
 ## Generating the design-system skill
 
@@ -248,6 +275,7 @@ rule. Each rule below names the adopt item id it produces.
 - Build the `qa` flow-to-test map from the confirmed flows. Item `skill-qa`.
 - Name the existing spec that covers each flow. When a flow has no spec, the row says `missing`.
 - Read the `security` boundaries from the code (auth middleware, webhook handlers, upload routes), each with its path. Item `skill-security`.
+- Infer the data facts from the code (payment SDKs, personal data fields, health records, EU hosting). Propose each regime they imply, with its evidence path, for the user to confirm. Item `skill-security`.
 - Do not scaffold a test harness. Write `docs/forge/commands.json` with the commands the survey proved. Item `commands`.
 - Record a missing layer (no e2e, no integration) as a follow-up, not a scaffold. Item `status`.
 - Keep the root `CLAUDE.md`. Add Forge's sections: session start, skills index, authority order, session end. Item `claude-md`.
