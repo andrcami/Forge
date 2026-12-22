@@ -304,7 +304,9 @@ near-duplicates, companion versions, and each Forge project with its phase,
 diagrams, graphify graph and project lessons. **Optimise lessons** asks Claude
 (the `claude` CLI, no tools) which near-duplicate lessons state one rule; nothing
 changes until you press **Apply** on a suggestion, which merges through the store
-like `forge lessons merge`. Optimise runs Claude on the `sonnet` model; set
+like `forge lessons merge`. A pair Claude keeps apart (different rules) stops
+counting as a near-duplicate and is not sent again, until either lesson
+changes; these are kept in `~/.claude/forge/kept-apart.json`. Optimise runs Claude on the `sonnet` model; set
 `FORGE_OPTIMISE_MODEL` (for example `FORGE_OPTIMISE_MODEL=opus`) before starting
 the dashboard to use another. If Apply commits the merge but the push fails, the
 page says so and the merge stays in the local clone until you push it.

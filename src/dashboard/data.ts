@@ -9,6 +9,7 @@ import { simpleGit } from 'simple-git'
 import type { StoreConfig } from '../store/types.js'
 import { parseLesson, type Lesson, type LessonStatus } from '../lesson.js'
 import { nearDuplicateTags, SIMILAR_MIN, similarPairs } from '../similarity.js'
+import { withoutKeptApart } from './kept-apart.js'
 
 export function libraryDir(store: StoreConfig): string {
   return store.backend === 'git' ? join(store.path, store.subdir ?? 'lessons') : store.path
@@ -55,7 +56,8 @@ function ranked(counts: Map<string, number>): [string, number][] {
   return [...counts].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
 }
 
-export function lessonStats(lessons: Lesson[], min: number = SIMILAR_MIN): LessonStats {
+/** `kept`: pairs Optimise kept apart (see kept-apart.ts); they are not counted as near-duplicates. */
+export function lessonStats(lessons: Lesson[], min: number = SIMILAR_MIN, kept: Set<string> = new Set()): LessonStats {
   const byStatus: Record<LessonStatus, number> = { observed: 0, confirmed: 0, retired: 0 }
   const tags = new Map<string, number>()
   for (const l of lessons) {
@@ -74,7 +76,7 @@ export function lessonStats(lessons: Lesson[], min: number = SIMILAR_MIN): Lesso
     byStatus,
     byTag,
     byStack: byTag.filter(([t]) => t.startsWith('stack:')),
-    nearDuplicatePairs: similarPairs(active, min).length,
+    nearDuplicatePairs: withoutKeptApart(similarPairs(active, min), kept).length,
     nearDuplicateTags: nearDuplicateTags(byTag.map(([t]) => t)),
     newest,
   }

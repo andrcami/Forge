@@ -21,6 +21,7 @@ import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
+import { loadKeptApart, recordKeptApart } from './kept-apart.js'
 
 export interface DashboardDeps {
   home: string
@@ -238,7 +239,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const s = config.store
       return json(res, 200, {
         store: { backend: s.backend, remote: s.remote ?? null, path: s.path },
-        stats: lessonStats(lessons),
+        stats: lessonStats(lessons, undefined, await loadKeptApart(deps.home)),
         skipped,
         projectLessonTotal,
         ...(projectsError ? { projectsError } : {}),
@@ -296,7 +297,10 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       void (async () => {
         try {
           const { lessons } = await library()
-          const result = await suggest(lessons, run, { onProgress: (done, total) => { state.done = done; state.total = total } })
+          const kept = await loadKeptApart(deps.home)
+          const result = await suggest(lessons, run, { kept, onProgress: (done, total) => { state.done = done; state.total = total } })
+          // a pair Claude kept apart stops counting, so the badge can clear
+          await recordKeptApart(deps.home, result)
           state.total = result.length
           state.done = result.length
           state.proposals = result
