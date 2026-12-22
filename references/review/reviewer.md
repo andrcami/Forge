@@ -25,6 +25,11 @@ already checks: lint, typecheck, format.
 - `WARN`: the line risks a defect or breaks an observed lesson.
 - `SUGGEST`: an improvement, or a finding without full evidence.
 
+For the `security` reviewer, also apply the verdict rules in
+`references/security/frameworks.md`: a compliance rule marked `gap` is a
+`WARN`; a finding with an estimated CVSS base score of 9.0 or higher is a
+`BLOCK`.
+
 **Output format, exactly.** One block per finding:
 
 ```
@@ -34,14 +39,22 @@ BLOCK | WARN | SUGGEST — <file>:<line> — <what is wrong>
 ```
 
 Write one severity word per finding, not all three. Use the em dash (`—`) as
-the separator. End with this line:
+the separator.
+
+The `security` reviewer adds a `tags:` line after `fix:` in each finding, and
+writes the coverage block after the last finding. Both formats are in
+`references/security/frameworks.md` (`## Tags on each finding`, `## Coverage
+table`). Write the coverage block also when there are no findings.
+
+End with this line:
 
 ```
 DONE <concern> <n> findings
 ```
 
 When there are no findings, write `DONE <concern> 0 findings` alone, with no
-other text.
+other text. The `security` reviewer is the one exception: it writes the
+coverage block first.
 
 ---
 
@@ -67,4 +80,26 @@ WARN — src/api/invite.ts:57 — the invite token has no expiry
   rule: lesson auth-tokens-expire
   fix:  set expiresAt to now plus 7 days and check it on accept
 DONE backend 2 findings
+```
+
+The same SQL finding from the `security` reviewer:
+
+```
+BLOCK — src/api/invite.ts:42 — builds SQL by string concatenation from the request body
+  rule: security binding rule (validate input at the boundary)
+  fix:  use a parameterised query through the query builder
+  tags: CWE-89 · OWASP A05:2025 Injection · CVSS 9.3 (estimated) CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N
+Coverage — OWASP Top 10 (2025)
+A01 Broken Access Control   checked
+A02 Security Misconfiguration   n/a (no configuration in the diff)
+A03 Software Supply Chain Failures   n/a (no dependency change)
+A04 Cryptographic Failures   n/a (no crypto or secrets in the diff)
+A05 Injection   checked
+A06 Insecure Design   checked
+A07 Authentication Failures   n/a (no auth code in the diff)
+A08 Software or Data Integrity Failures   n/a (no deserialisation or signatures)
+A09 Security Logging and Alerting Failures   gap (the handler logs nothing on a rejected invite; not checked against a logging rule)
+A10 Mishandling of Exceptional Conditions   checked
+Not a certification: this review checks code, not process or evidence.
+DONE security 1 findings
 ```

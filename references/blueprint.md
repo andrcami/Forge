@@ -62,6 +62,9 @@ it: it is part of how the project is built.
 }
 ```
 
+In this example, the threat-model prompt runs STRIDE over each trust boundary
+in the project's `security` skill, per `references/security/frameworks.md`.
+
 **New stages** need a `prompt`: inline text, or `{ "file": "<path in the
 project>" }`. They run with `/forge:stage <name>` unless `command` says
 otherwise. Optional: `outputs`, `requires`, `skip`, `gates`, and

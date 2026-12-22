@@ -11,8 +11,10 @@ paths the branch changed. The skills are the project's generated skills in
 - A path that no skill owns goes to `backend` when it is server-side code, else
   to `frontend`. When the project has no skill of that name, give the path to
   the other one.
-- A change to docs only, or to lockfiles only, needs no reviewer. Say so, and
-  run stages 1, 3, and 4.
+- A change to docs only needs no reviewer. Say so, and run stages 1, 3, and 4.
+- A change to lockfiles or CI files only gets the `security` reviewer alone
+  when the `security` skill has the supply chain row in `## Trust boundaries`.
+  Without that row, it needs no reviewer, as for docs.
 
 ## 2. Add the fixed members
 
@@ -45,3 +47,7 @@ A `product` changes `src/db/schema.ts` (40 lines), `src/api/invite.ts`
 `database`, `backend`, `frontend`, `qa`, and `security`: five, over the cap of
 4. Keep `qa` and `security`, then `database` (40 lines) and `backend`
 (25 lines). Report that `frontend` was dropped. `README.md` needs no reviewer.
+
+A `tool` changes only `package-lock.json`. Its `security` skill has the supply
+chain row. The panel is `security` alone: it checks the new and changed
+dependencies against the SLSA target and reports in the A03 coverage row.
