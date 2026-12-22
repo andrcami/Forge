@@ -356,7 +356,7 @@ when it has `docs/forge/state.json`, project lessons under `.claude/skills`, or
 `.git`; the search does not go inside a project, `node_modules` or hidden
 folders. A folder with lessons but no state file is marked "Forge not set up".
 Folders that are checkouts of one git repository (the main folder and its
-worktrees) show as one project: one card, with its branch (`⎇ main`), and the
+worktrees) show as one project: one card, labelled with its branch (main), and the
 other checkouts listed under it with their branch, phase and last activity.
 Click one to open it.
 A git repo with neither is marked "no Forge" and listed last; a checkbox hides
