@@ -751,6 +751,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       }
       if (cmd === 'add') {
         const dir = args.positional[0] ? expand(args.positional[0]) : await projectRoot(io.cwd)
+        // an eval run's workspace is a throwaway temp folder: keep it off the user's dashboard
+        if (process.env.FORGE_EVAL) { io.out(`not registered (eval run): ${dir}`); return 0 }
         io.out((await registerProject(io.home, dir)) ? `registered ${dir}` : `already registered: ${dir}`)
         return 0
       }

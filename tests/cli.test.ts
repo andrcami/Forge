@@ -382,6 +382,17 @@ describe('forge projects', () => {
     expect(JSON.parse(out[0])).toEqual([])
   })
 
+  it('add does not register an eval run\'s throwaway project (FORGE_EVAL)', async () => {
+    const proj = join(root, 'eval-proj')
+    await mkdir(proj, { recursive: true })
+    process.env.FORGE_EVAL = '1'
+    try { expect(await run('projects', 'add', proj)).toBe(0) } finally { delete process.env.FORGE_EVAL }
+    expect(out.join('\n')).toMatch(/not registered.*eval run/)
+    out.length = 0
+    expect(await run('projects', 'list', '--json')).toBe(0)
+    expect(JSON.parse(out[0])).toEqual([])
+  })
+
   it('roots add, list and remove edit dashboard.projectRoots and keep the store', async () => {
     const file = join(home, '.claude', 'forge', 'config.json')
     await mkdir(join(home, '.claude', 'forge'), { recursive: true })
