@@ -123,6 +123,26 @@ describe('approve-prompts', () => {
     expect(got.map((d, i) => `${d.behavior} ${denied[i]}`)).toEqual(denied.map(c => `deny ${c}`))
   })
 
+  it('lets node run a script from a plugin folder, with every other argument in the workspace', async () => {
+    const p = PLUGIN.replace(/\\/g, '/')
+    const allowed = [
+      `mkdir -p docs/context && node ${p}/skills/archify/bin/archify.mjs guide --draft architecture 2>&1 | head -120`,
+      `node ${p}/skills/archify/bin/archify.mjs finalize architecture docs/forge/c.json docs/forge/architecture.html --quality showcase --json`,
+      'node scripts/check.mjs docs/a.md',
+    ]
+    const denied = [
+      `node ${p}/bin/x.mjs /etc/passwd; ls`,
+      `node ${p}/bin/x.mjs --out=/etc/x; ls`,
+      'node /etc/x.mjs; ls',
+      `node --require /etc/evil.js ${p}/bin/x.mjs; ls`,
+      `cd ${p} && node bin/archify.mjs guide`,
+      `cat ${p}/x > ${p}/y; ls`,
+    ]
+    const got = await decide([...allowed, ...denied].map(bash), `${PROGRAMS},node`)
+    expect(got.map((d, i) => `${d.behavior} ${[...allowed, ...denied][i]}`))
+      .toEqual([...allowed.map(c => `allow ${c}`), ...denied.map(c => `deny ${c}`)])
+  })
+
   it('denies every Bash command when no programs are passed', async () => {
     expect((await decide([bash('npm test')], '')).map(d => d.behavior)).toEqual(['deny'])
   })
