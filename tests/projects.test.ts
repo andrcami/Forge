@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, mkdir, writeFile, readFile, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { simpleGit } from 'simple-git'
 import { registerProject, listProjects, REGISTRY, isNetworkPath } from '../src/projects.js'
 
 let tmp: string, home: string, roots: string
@@ -49,6 +50,34 @@ describe('projects', () => {
     await writeFile(join(gitdir, 'gitdir'), `${join(dir, '.git')}\n`)
     const [p] = await listProjects(home, [roots])
     expect(p.lastActivity).toBe(when.toISOString())
+  })
+
+  it('gives checkouts of one repo the same repo id, and names each one\'s branch', async () => {
+    const main = await project('app')
+    const git = simpleGit(main)
+    await git.init(['-b', 'main'])
+    await git.raw(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-m', 'one'])
+    const sha = (await git.revparse(['HEAD'])).trim()
+    await git.raw(['worktree', 'add', '-b', 'feature/x', join(roots, 'app-feature')])
+    await git.raw(['worktree', 'add', '--detach', join(roots, 'app-run')])
+    const other = await project('other')
+    await simpleGit(other).init(['-b', 'main'])
+
+    const ps = await listProjects(home, [roots])
+    const by = (n: string) => ps.find(p => p.name === n)!
+    expect(by('app').repo).toMatchObject({ main: true, branch: 'main' })
+    expect(by('app-feature').repo).toMatchObject({ main: false, branch: 'feature/x' })
+    expect(by('app-run').repo).toMatchObject({ main: false, branch: null, detached: sha.slice(0, 7) })
+    expect(by('app-feature').repo!.id).toBe(by('app').repo!.id)
+    expect(by('app-run').repo!.id).toBe(by('app').repo!.id)
+    expect(by('other').repo!.id).not.toBe(by('app').repo!.id)
+    expect(by('other').repo).toMatchObject({ main: true, branch: 'main' })
+  })
+
+  it('has no repo for a folder that is not a git checkout', async () => {
+    await project('plain')
+    const [p] = await listProjects(home, [roots])
+    expect(p.repo).toBeNull()
   })
 
   it('ignores a .git file whose gitdir does not point back to the project', async () => {
