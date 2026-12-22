@@ -8,7 +8,7 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { access, readFile, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
@@ -17,7 +17,8 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
-import { pushIfAhead } from '../library.js'
+import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
+import { initStore } from '../setup.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
@@ -38,6 +39,8 @@ export interface DashboardDeps {
   createStore?: (config: StoreConfig) => LessonStore
   /** injected in tests; defaults to pushing the library clone when it is ahead */
   pushIfAhead?: (path: string) => Promise<boolean>
+  /** injected in tests; defaults to `forge store init` */
+  initStore?: typeof initStore
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -71,6 +74,7 @@ class HttpError extends Error {
 interface OptimiseRun { done: number; total: number; finished: boolean; error: string | null; proposals: Proposal[] }
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
+const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
@@ -123,13 +127,25 @@ function sameToken(given: string | undefined, token: string): boolean {
 }
 
 export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Dashboard> {
-  const config = await loadConfig(deps.home)
-  const sync = deps.sync ?? createSync(config.store)
+  let config = await loadConfig(deps.home)
+  // The store holder: every read of the store, its sync and whether it pushes goes
+  // through these, so a library switch takes effect everywhere at once.
+  let sync!: ReturnType<typeof createSync>
+  let pushes = false
+  let firstStore = true
+  const useStore = (store: StoreConfig) => {
+    config.store = store
+    sync = firstStore && deps.sync ? deps.sync : createSync(store)
+    firstStore = false
+    pushes = store.backend === 'git' && !!store.remote
+  }
+  useStore(config.store)
   const token = randomBytes(24).toString('hex')
   const runs = new Map<string, OptimiseRun>()
   const proposals = new Map<string, Proposal>()
   let running: string | null = null
   let applying = false
+  let switching = false
   let boundPort = 0
   // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
   let syncing: Promise<void> = Promise.resolve()
@@ -144,7 +160,6 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     void pull.then(() => { if (pulling === pull) pulling = null })
   }
   const makeStore = deps.createStore ?? createStore
-  const pushes = config.store.backend === 'git' && !!config.store.remote
 
   /**
    * After a failed merge: did it land in the local clone anyway (GitStore
@@ -249,7 +264,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       }
       const s = config.store
       return json(res, 200, {
-        store: { backend: s.backend, remote: s.remote ?? null, path: s.path },
+        store: { backend: s.backend, remote: s.remote ?? null, path: s.path, url: libraryUrl(s) },
         stats: lessonStats(lessons, undefined, await loadKeptApart(deps.home)),
         skipped,
         projectLessonTotal,
@@ -321,11 +336,58 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       return json(res, 200, await job)
     }
 
+    if (path === '/api/library/switch') {
+      route('POST')
+      const body = await readBody(req)
+      let wanted: ReturnType<typeof parseSwitch>
+      try { wanted = parseSwitch(body, deps.home) } catch (e) { throw new HttpError(400, message(e)) }
+      if (running) throw new HttpError(409, 'an Optimise run is still going — try again when it is done')
+      if (applying) throw new HttpError(409, APPLY_RUNNING)
+      if (switching) throw new HttpError(409, SWITCH_RUNNING)
+      switching = true
+      try {
+        // queued on `syncing`, so no pull or push runs on a clone while the library changes under it
+        const prior = syncing
+        const job = (async () => {
+          await prior
+          try {
+            await (deps.initStore ?? initStore)({
+              home: deps.home,
+              ...(wanted.backend === 'git' ? { repo: wanted.repo } : {}),
+              path: wanted.path,
+              local: wanted.backend === 'local',
+              force: true,
+              log: () => {},
+            })
+          } catch (e) {
+            // initStore writes the config last, so the old one is still in place
+            throw new HttpError(400, message(e))
+          }
+          // the saved file is the truth: it keeps the dashboard's project roots
+          config = await loadConfig(deps.home)
+          useStore(config.store)
+          // proposals name lessons of the old library
+          proposals.clear()
+        })()
+        syncing = job.then(() => undefined, () => undefined)
+        await job
+      } finally {
+        switching = false
+      }
+      startSync()
+      const s = config.store
+      const source = await access(join(deps.home, '.claude', 'forge', 'config.json')).then(() => 'machine', () => 'default')
+      return json(res, 200, {
+        library: { backend: s.backend, path: s.path, remote: s.remote ?? null, url: libraryUrl(s), source },
+      })
+    }
+
     if (path === '/api/optimise') {
       route('POST')
       const run = deps.runClaude
       if (!run) throw new HttpError(409, 'claude is not on PATH, so Optimise is off')
       if (running) throw new HttpError(409, 'an Optimise run is already going')
+      if (switching) throw new HttpError(409, SWITCH_RUNNING)
       const runId = randomUUID()
       const state: OptimiseRun = { done: 0, total: 0, finished: false, error: null, proposals: [] }
       runs.set(runId, state)
@@ -399,6 +461,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         throw new HttpError(422, `only a merge proposal can be applied (this one is ${proposal.verdict})`)
       }
       if (applying) throw new HttpError(409, 'another Apply is still running')
+      if (switching) throw new HttpError(409, SWITCH_RUNNING)
       applying = true
       try {
         await syncing

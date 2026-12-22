@@ -13,6 +13,7 @@ import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
+import type { initStore, InitOptions } from '../src/setup.js'
 
 function lesson(id: string, body: string, tags: string[], project: string, status: Lesson['status'] = 'observed'): Lesson {
   return {
@@ -205,7 +206,7 @@ describe('dashboard server: data', () => {
     const res = await send('/api/overview')
     expect(res.status).toBe(200)
     const o = res.json()
-    expect(o.store).toEqual({ backend: 'local', remote: null, path: lib })
+    expect(o.store).toEqual({ backend: 'local', remote: null, path: lib, url: null })
     expect(o.stats.total).toBe(3)
     expect(o.skipped).toEqual([])
     expect(o.projectLessonTotal).toBe(3)
@@ -917,5 +918,103 @@ describe('dashboard server: sync now', () => {
     void send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } }).catch(() => {})
     await new Promise(r => setTimeout(r, 100))
     expect((await send('/api/library/sync', { method: 'POST' })).status).toBe(409)
+  })
+})
+
+describe('dashboard server: switch library', () => {
+  const configFile = () => join(home, '.claude', 'forge', 'config.json')
+  const switchTo = (body: unknown) => send('/api/library/switch', { method: 'POST', body })
+  /** An initStore stand-in that writes a local config the way the real one does. */
+  const fakeInit = (calls: InitOptions[] = []): typeof initStore => async o => {
+    calls.push(o)
+    const store = { backend: 'local' as const, path: o.path }
+    const old = JSON.parse(await readFile(configFile(), 'utf8'))
+    await writeFile(configFile(), JSON.stringify({ ...old, store }))
+    return store
+  }
+
+  it('refuses bad bodies with the reason', async () => {
+    await start({ initStore: fakeInit() })
+    for (const body of [
+      { backend: 'local', path: 'relative/lessons' },
+      { backend: 'git', repo: '-x', path: join(tmp, 'clone') },
+      { backend: 'git', repo: 'ext::sh -c touch% /tmp/pwned', path: join(tmp, 'clone') },
+    ]) {
+      const res = await switchTo(body)
+      expect(res.status).toBe(400)
+      expect(res.json().error).toMatch(/full path|give the repo/)
+    }
+  })
+
+  it('switches the store everywhere and clears old proposals', async () => {
+    const next = join(tmp, 'next-lib')
+    await mkdir(next, { recursive: true })
+    await start({ runClaude: async () => MERGE_REPLY, initStore: fakeInit() })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect(res.json()).toEqual({ library: { backend: 'local', path: next, remote: null, url: null, source: 'machine' } })
+    const o = (await send('/api/overview')).json()
+    expect(o.store.path).toBe(next)
+    expect(o.stats.total).toBe(0)
+    expect((await send('/api/lessons')).json()).toEqual([])
+    expect((await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })).status).toBe(404)
+  })
+
+  it('an initStore failure answers 400 and keeps the old store', async () => {
+    await start({ initStore: async () => { throw new Error('x exists and is not empty') } })
+    const res = await switchTo({ backend: 'git', repo: 'o/n', path: join(tmp, 'clone') })
+    expect(res.status).toBe(400)
+    expect(res.json().error).toBe('x exists and is not empty')
+    expect((await send('/api/overview')).json().store.path).toBe(lib)
+  })
+
+  it('is refused while Optimise runs, and a second switch is refused while one runs', async () => {
+    let release!: () => void
+    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    await start({ runClaude, initStore: fakeInit() })
+    const started = await send('/api/optimise', { method: 'POST' })
+    expect((await switchTo({ backend: 'local', path: join(tmp, 'a') })).status).toBe(409)
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    await untilFinished(started.json().runId)
+
+    let finish!: () => void
+    const gate = new Promise<void>(r => { finish = r })
+    const slow: typeof initStore = async o => { await gate; return fakeInit()(o) }
+    await dash!.close()
+    await start({ initStore: slow })
+    const first = switchTo({ backend: 'local', path: join(tmp, 'a') })
+    await new Promise(r => setTimeout(r, 50))
+    expect((await switchTo({ backend: 'local', path: join(tmp, 'b') })).status).toBe(409)
+    finish()
+    expect((await first).status).toBe(200)
+  })
+
+  it('calls initStore with force and without create, import or project', async () => {
+    const calls: InitOptions[] = []
+    await start({ initStore: fakeInit(calls) })
+    const clone = join(tmp, 'clone')
+    await switchTo({ backend: 'git', repo: 'o/n', path: clone })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ home, repo: 'o/n', path: clone, local: false, force: true })
+    expect(calls[0].create).toBeUndefined()
+    expect(calls[0].importFrom).toBeUndefined()
+    expect(calls[0].projectDir).toBeUndefined()
+  })
+
+  it('with the real initStore, a local switch keeps the project roots', async () => {
+    const roots = join(tmp, 'roots')
+    await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: lib }, dashboard: { projectRoots: [roots] } }))
+    await start()
+    const next = join(tmp, 'next-lib')
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect(res.json().library).toMatchObject({ backend: 'local', path: next, source: 'machine' })
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [roots] })
+    expect(JSON.parse(await readFile(configFile(), 'utf8')).dashboard.projectRoots).toEqual([roots])
+    expect((await send('/api/overview')).json().store.path).toBe(next)
   })
 })
