@@ -94,3 +94,7 @@ the files being merged.
 - Eval `contains` and `notContains` patterns compile with the `i` flag only.
   `^` and `$` match only at the start and end of the file. To match at the
   start of a line, use `(^|\n)`. (branch: forge-adopt)
+- When you change a rule that applies to one size class, also run a sample
+  of each class the rule must not touch, before the full set. In the qa
+  no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
+  skill. (PR #44)

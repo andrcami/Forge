@@ -34,6 +34,11 @@ binding decisions (`docs/forge/architecture.md`), and, when UI is in scope,
 | E2E | Playwright | `e2e/flows/` | `<command>` |
 | UI/UX QA | Playwright + axe | `e2e/ux/` | `<command>` |
 
+<!-- No UI in scope: delete the E2E and UI/UX QA rows and the whole UI/UX
+checks section, and do not name the browser tools anywhere in this skill, not
+even to say they are absent. The flow-to-test map names each flow's
+integration test instead of an e2e spec. -->
+
 Confirm every path above is inside its runner's include glob. A directory
 outside it never runs and stays green.
 
