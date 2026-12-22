@@ -141,8 +141,8 @@ the repo, as today.
 
 - The BLOCK, WARN, SUGGEST rules stay as they are.
 - A compliance rule marked `gap` is a WARN. It never blocks a merge on its own.
-- An estimated CVSS base score of 9.0 or higher is a BLOCK. (Claude's call, part
-  of the option the user picked; the user named only the compliance rule.)
+- An estimated CVSS base score of 9.0 or higher is a BLOCK. (Confirmed by the
+  user when approving this design.)
 
 ### 7. Upgrade for existing projects (decided by the user)
 
@@ -207,6 +207,6 @@ the repo, as today.
 - Wording of the scope questions, within the STE rules.
 - Which eval projects to extend or add, as long as the evals cover: a review
   output with tags and the coverage table; a build where a payments scope turns
-  on PCI DSS; a build where a health-data scope (for example `clinic-booking`)
+  on PCI DSS; a build where a US health-data scope
   turns on HIPAA; a review of a project with an old `security` skill that
   reports the missing sections and offers the refresh; a build where "Compliance: none" turns nothing on.
