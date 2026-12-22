@@ -104,3 +104,9 @@ the files being merged.
   to the next patch after the version on `main` in `plugin.json`,
   `package.json` and `package-lock.json`
   (`npm version <x.y.z> --no-git-tag-version`). (PR #41)
+- When a sample fails because a phase took a fallback path, read
+  `permission_denials` in the transcript of that phase in `docs/eval/`. The
+  eval approver can refuse a command, and then the phase takes another path.
+  In Docker, the workspace stays in the `<project>_work` volume after the
+  run. Read it with
+  `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
