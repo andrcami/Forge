@@ -296,6 +296,45 @@ describe('dashboard server: data', () => {
   })
 })
 
+describe('dashboard server: settings', () => {
+  const configFile = () => join(home, '.claude', 'forge', 'config.json')
+  const sources = async () => (await send('/api/projects')).json().map((p: { source: string[] }) => p.source).flat()
+
+  it('adds and removes a project root, saves it, and rescans projects', async () => {
+    await start()
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [] })
+    expect(await sources()).not.toContain('scan')
+
+    const roots = join(tmp, 'roots')
+    const added = await send('/api/settings/roots', { method: 'POST', body: { action: 'add', dir: roots } })
+    expect(added.status).toBe(200)
+    expect(added.json()).toEqual({ projectRoots: [roots] })
+    expect(JSON.parse(await readFile(configFile(), 'utf8')).dashboard.projectRoots).toEqual([roots])
+    expect(JSON.parse(await readFile(configFile(), 'utf8')).store).toEqual({ backend: 'local', path: lib })
+    expect(await sources()).toContain('scan')
+
+    const removed = await send('/api/settings/roots', { method: 'POST', body: { action: 'remove', dir: roots } })
+    expect(removed.json()).toEqual({ projectRoots: [] })
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [] })
+    expect(await sources()).not.toContain('scan')
+  })
+
+  it('refuses a missing, relative or non-folder path and a bad body', async () => {
+    await start()
+    const post = (body: unknown) => send('/api/settings/roots', { method: 'POST', body })
+    expect((await post({ action: 'add', dir: join(tmp, 'nope') })).status).toBe(400)
+    expect((await post({ action: 'add', dir: 'relative/dir' })).status).toBe(400)
+    expect((await post({ action: 'add', dir: join(tmp, 'roots', 'secret.txt') })).status).toBe(400)
+    expect((await post({ action: 'rename', dir: tmp })).status).toBe(400)
+    await mkdir(join(home, 'code'))
+    expect((await post({ action: 'add', dir: '~/code' })).json()).toEqual({ projectRoots: [join(home, 'code')] })
+    await post({ action: 'remove', dir: join(home, 'code') })
+    expect((await post({ dir: tmp })).status).toBe(400)
+    expect((await send('/api/settings/roots')).status).toBe(405)
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [] })
+  })
+})
+
 describe('dashboard server: /files', () => {
   it('serves a diagram from a project in a folder with a space', async () => {
     await start()

@@ -73,7 +73,7 @@ function showBanner(text) {
 }
 
 // ---------- tabs ----------
-const TABS = ['floor', 'lessons', 'companions', 'help']
+const TABS = ['floor', 'lessons', 'companions', 'settings', 'help']
 let currentTab = 'floor'
 
 function showTab(name, focus = false) {
@@ -87,6 +87,7 @@ function showTab(name, focus = false) {
   }
   if (name === 'lessons') loadLessons().then(renderLessons)
   if (name === 'companions') renderCompanions()
+  if (name === 'settings') renderSettings()
   if (name === 'help') renderHelp()
 }
 for (const b of document.querySelectorAll('#tabs button')) {
@@ -683,6 +684,54 @@ function renderCompanions() {
   loadLatest()
 }
 
+// ---------- settings ----------
+/** Project folders: saved to ~/.claude/forge/config.json, the same list `forge projects roots` edits. */
+async function renderSettings() {
+  const root = clear($('tab-settings'))
+  const card = h('div', { class: 'card' }, h('h2', { text: 'Project folders' }),
+    hint('Forge looks up to 3 folder levels inside each of these for projects. Same list as forge projects roots.'))
+  const list = h('ul', { class: 'roots' })
+  const status = h('p', { class: 'muted', role: 'status' })
+  const input = h('input', { type: 'text', placeholder: 'C:/dev-Projects or ~/code', 'aria-label': 'Folder to add', spellcheck: 'false' })
+  const addBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Add folder' })
+  const form = h('form', { class: 'toolbar' }, input, addBtn)
+  card.append(list, form, status)
+  root.append(card)
+
+  const paint = roots => {
+    clear(list)
+    if (!roots.length) list.append(h('li', { class: 'muted', text: 'No folders yet. Only projects that ran /forge:scope are shown.' }))
+    for (const dir of roots) {
+      const rm = h('button', { class: 'btn', type: 'button', text: 'Remove', 'aria-label': `Remove ${dir}`, onclick: () => change('remove', dir) })
+      list.append(h('li', null, h('code', { text: dir }), rm))
+    }
+  }
+  const change = async (action, dir) => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true
+    status.className = 'muted'
+    status.textContent = action === 'add' ? 'Adding and looking for projects...' : 'Removing...'
+    try {
+      const r = await api('/api/settings/roots', { method: 'POST', body: { action, dir } })
+      paint(r.projectRoots)
+      if (action === 'add') input.value = ''
+      status.textContent = action === 'add' ? `Added ${dir}.` : `Removed ${dir}.`
+      await loadProjects()
+      renderFloor()
+    } catch (e) {
+      status.className = 'warn'
+      status.textContent = errText(e)
+    } finally {
+      for (const b of card.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    if (input.value.trim()) change('add', input.value.trim())
+  })
+
+  try { paint((await api('/api/settings')).projectRoots) } catch (e) { status.className = 'warn'; status.textContent = errText(e) }
+}
+
 let latestPromise = null // looked up once per page load; re-renders reuse it
 
 async function loadLatest() {
@@ -750,7 +799,8 @@ function renderHelp() {
       h('li', { text: 'Read each proposal: the source lessons side by side, and the merged lesson.' }),
       h('li', { text: 'Press Apply on the ones you agree with. The library is updated and pushed.' })),
     h('h3', { style: 'margin-top:14px', text: 'Not seeing a project?' }),
-    h('p', null, 'Run ', h('code', { text: 'forge projects roots add <folder>' }), ' to choose where Forge looks, or ',
+    h('p', null, 'Add the folder that holds it under Settings → Project folders (or run ',
+      h('code', { text: 'forge projects roots add <folder>' }), '), or run ',
       h('code', { text: 'forge projects add' }), ' inside the project. Then press Refresh.'),
     h('h3', { style: 'margin-top:14px', text: 'Start, stop, reopen' }),
     h('p', null, 'Stop in the header ends the dashboard server. The Forge Dashboard icon, or ', h('code', { text: 'forge dashboard' }),

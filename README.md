@@ -328,8 +328,11 @@ for you), and projects inside the folders listed in `~/.claude/forge/config.json
 "dashboard": { "projectRoots": ["C:/dev-Projects", "~/code"] }
 ```
 
+The dashboard's **Settings** tab edits that list too: add a folder (a full
+path, or one starting with `~`) or remove one, and the projects are found again
+straight away, with no restart. From the command line,
 `forge projects roots add <dir>`, `forge projects roots remove <dir>` and
-`forge projects roots list` edit that list for you.
+`forge projects roots list` do the same.
 
 #### Desktop icon
 
