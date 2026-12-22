@@ -1299,7 +1299,7 @@ const GLOSSARY = [
   ['Project lesson', 'A lesson kept inside one project\'s .claude/skills. /forge:harvest promotes it to the library.'],
   ['Near-duplicate', 'Two lessons whose text is very similar. They probably say the same rule twice.'],
   ['Optimise', 'Claude reads each near-duplicate group and proposes one merged lesson. Nothing changes until you press Apply.'],
-  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts.'],
+  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts. See the How Forge works tab.'],
   ['Size class', 'throwaway, tool or product. Sets how much ceremony each phase has.'],
   ['Escalation', 'A later phase found a problem in an earlier one and sent the work back to it.'],
   ['Companion skill', 'A plugin Forge works with. "BEHIND" means older than the version Forge was tested with.'],
@@ -1314,7 +1314,13 @@ function renderHelp() {
     : h('p', { class: 'muted', text: 'Nothing needs doing right now.' }))
 
   const how = h('div', { class: 'card' }, h('h2', { text: 'How to' }),
-    h('h3', { text: 'Tidy the library' }),
+    h('h3', { text: 'Find your way around' }),
+    h('ol', { class: 'todo' },
+      h('li', null, h('button', { type: 'button', class: 'btn', text: 'How Forge works', onclick: () => showTab('explainer', true) }),
+        ' Open the How Forge works tab.'),
+      h('li', null, h('button', { type: 'button', class: 'btn', text: 'Change library', onclick: () => showTab('settings', true) }),
+        ' Go to Settings → Lesson library.')),
+    h('h3', { style: 'margin-top:14px', text: 'Tidy the library' }),
     h('ol', { class: 'todo' },
       h('li', { text: 'Press Optimise in the header. The number on it is how many near-duplicate pairs there are.' }),
       h('li', { text: 'Wait while Claude reads each group. It only suggests; it changes nothing.' }),
