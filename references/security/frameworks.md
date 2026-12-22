@@ -20,7 +20,7 @@ It does not check process, contracts, or evidence, and it certifies nothing.
 | CVSS | v4.0, first.org/cvss/v4-0 | Each finding carries an estimated base score and vector, labelled `estimated` | per PR, full audit |
 | OWASP ASVS | 5.0.0, asvs.owasp.org | The coverage table has one row per chapter, at the project's target level | full audit |
 | STRIDE | Microsoft threat model categories | Check each trust boundary for the six threat types | threat model, full audit |
-| SLSA | v1.0, slsa.dev | The security skill states the target build level as a binding rule. Supply chain checks report against it | full audit; per PR when the supply chain boundary changes |
+| SLSA | v1.1, slsa.dev | The security skill states the target build level as a binding rule. Supply chain checks report against it | full audit; per PR when the supply chain boundary changes |
 | MITRE ATT&CK | Enterprise matrix, attack.mitre.org | Logging and detection checks name the techniques that a gap leaves unseen | full audit |
 
 ### OWASP Top 10:2025
@@ -56,13 +56,14 @@ None 0.0 · Low 0.1–3.9 · Medium 4.0–6.9 · High 7.0–8.9 · Critical 9.0�
 
 ## Compliance tier
 
-A regime turns on when the scope names it, or when a data fact in the scope or
-the code implies it. `/forge:build` proposes an implied regime with its reason,
-and the user confirms or removes it.
+A regime is active when the scope names it, or when a data fact implies it and
+the user keeps it. `/forge:build` proposes each implied regime with its reason,
+and the user keeps or removes it. A regime the user removed is not active. The
+project's `## Compliance in scope` section lists the active regimes.
 
 | Regime | Version and source | Turns on when | Checks that reach code |
 |---|---|---|---|
-| PCI DSS | v4.0, pcisecuritystandards.org | the scope names card payments, or code handles card data | never store or log card data; use a tokenised payment provider; keep card data out of this system's scope |
+| PCI DSS | v4.0.1, pcisecuritystandards.org | this system takes card payments (a hosted payment page included) or handles card data. Payment in another system that this one never sees does not turn it on | never store or log card data; use a tokenised payment provider; keep card data out of this system's scope |
 | GDPR | Regulation (EU) 2016/679, eur-lex.europa.eu | the system holds personal data of people in the EU or EEA | collect only the data a flow needs; record the lawful basis; give export and erasure paths; set retention; list the processors |
 | SOC 2 | AICPA Trust Services Criteria, aicpa-cima.com | B2B customers will run a vendor review, or the scope names it | control access; record changes; keep audit logs; encrypt data; keep an incident path |
 | ISO 27001 | ISO/IEC 27001:2022, iso.org | the scope names it | the Annex A controls that reach code: access, cryptography, logging, secure development, suppliers |
@@ -95,7 +96,11 @@ Not a certification: this review checks code, not process or evidence.
 ```
 
 - Write all ten rows. Mark a row `checked` only when the diff can touch that
-  category. Mark the other rows `n/a` with a reason.
+  category and you checked it. Mark it `gap` when the diff can touch it but you
+  did not check it, and say what was not checked. Mark the other rows `n/a` with
+  a reason. A `gap` in an OWASP row is not a finding.
+- In a `Compliance` line, `gap` means the diff breaks the rule. It always has a
+  `WARN` finding.
 - Add the LLM Top 10 rows when the project has LLM or MCP code.
 - Write one `Compliance` line per binding rule of each active regime that the
   diff can touch. Omit the compliance lines when no regime is active.
@@ -110,7 +115,11 @@ security-audit's `REPORT.md`, outside the repository.
 These add to the BLOCK, WARN, and SUGGEST rules in
 `references/review/reviewer.md`:
 
-- A compliance rule marked `gap` is a `WARN`. It never blocks a merge alone.
+- A compliance rule that the diff breaks is a `WARN` finding at the diff line
+  that breaks it, and it counts in the `DONE` line. This overrides the reviewer
+  rule that a broken binding rule is a `BLOCK`. Mark that rule `gap` in its
+  `Compliance` line. A compliance `gap` never blocks a merge alone.
+- A compliance rule that the diff does not touch gets no finding.
 - A finding with an estimated CVSS base score of 9.0 or higher is a `BLOCK`.
 
 ## Not applicable

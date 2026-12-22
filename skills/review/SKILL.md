@@ -80,8 +80,8 @@ forge review mark --verdict misaligned --intent misaligned --source "<intent sou
 
 Choose the reviewers with `references/review/panel.md`. A change to docs only
 needs no reviewer: say so, skip this stage, and go to stage 3. A change to
-lockfiles or CI files only gets the `security` reviewer when the `security`
-skill has the supply chain row, else no reviewer. Else:
+lockfiles only gets the `security` reviewer alone when the `security` skill has
+the supply chain row, else no reviewer. Else:
 
 - Start each reviewer as a subagent with the brief in
   `references/review/reviewer.md`. Start all of them in one message, so they
@@ -114,10 +114,13 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
 
 ## Stage 4 — Synthesis
 
-1. Deduplicate the findings across reviewers. Keep the most severe copy.
+1. Deduplicate the findings across reviewers. Keep the most severe copy, and
+   keep its `tags:` line when any copy has one.
 2. Check each `BLOCK`. Its `file:line` must be in the diff. Its rule must exist
    in the named skill, in `docs/forge/architecture.md` or `decisions.md`, or in
-   the lesson library (`forge lessons list --json`). When either check fails,
+   the lesson library (`forge lessons list --json`). For a `security` finding,
+   the verdict rules in `references/security/frameworks.md` are also a valid
+   rule (an estimated CVSS of 9.0 or higher). When either check fails,
    downgrade it to `SUGGEST` and say why.
 3. Print the summary block:
 
@@ -128,11 +131,15 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    BLOCK 1 · WARN 3 · SUGGEST 2
    ```
 
-   Then list each finding in reviewer format. Verdict: `pass` if no `BLOCK`, else `changes`.
+   Then list each finding in reviewer format, with its `tags:` line. After the
+   findings, copy the `security` reviewer's coverage block as it wrote it, and
+   the old-skill notice when it applies. Verdict: `pass` if no `BLOCK`, else `changes`.
 4. Write the findings to a temp JSON file. Write the report to a temp file: the
    step 3 summary, then each finding in reviewer format, as
    `BLOCK | WARN | SUGGEST — <file>:<line> — <what>`, then `rule:` and `fix:`
-   lines, each with its `file:line`. The findings file is an array:
+   lines (and `tags:` for a security finding), each with its `file:line`. Then
+   write the coverage block and the old-skill notice. The findings file is an
+   array:
 
    ```json
    [{ "severity": "WARN", "where": "src/api/invite.ts:42", "what": "...",

@@ -12,9 +12,10 @@ paths the branch changed. The skills are the project's generated skills in
   to `frontend`. When the project has no skill of that name, give the path to
   the other one.
 - A change to docs only needs no reviewer. Say so, and run stages 1, 3, and 4.
-- A change to lockfiles or CI files only gets the `security` reviewer alone
-  when the `security` skill has the supply chain row in `## Trust boundaries`.
-  Without that row, it needs no reviewer, as for docs.
+- A change to lockfiles only gets the `security` reviewer alone when the
+  `security` skill has the supply chain row in `## Trust boundaries`. This is an
+  exception to "Always include `qa`" below. Without that row, it needs no
+  reviewer, as for docs.
 
 ## 2. Add the fixed members
 
@@ -29,8 +30,10 @@ paths the branch changed. The skills are the project's generated skills in
   defaults are `tool: 2` and `product: 4`.
 - Under the cap, keep every matched skill.
 - Over the cap, keep `qa`, because it is always included. Then keep `security`
-  when it matched. Fill the rest with the skills that have the most changed
-  lines in their paths. `qa` and `security` count toward the cap.
+  when it matched a row other than the supply chain row. Fill the rest with the
+  skills that have the most changed lines in their paths. A `security` match on
+  the supply chain row alone ranks with them, by the changed lines in the
+  supply chain paths. `qa` and `security` count toward the cap.
 - Name each skill you dropped, and say that its paths were not reviewed by
   their owner.
 

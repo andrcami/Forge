@@ -33,6 +33,11 @@ When `state.json` has `origin: "adopted"`, build runs only from `/forge:adopt`.
 Follow "Adopt mode" below. A direct `/forge:build` on an adopted project says to
 run `/forge:adopt`, which resumes where it stopped. Then stop.
 
+A refresh of the `security` skill is the one exception, on built and adopted
+projects alike. When the user asks for it, or accepts the offer in a review,
+run only "Refresh an existing security skill" below. Do not scaffold, and do not
+change the other skills.
+
 Read `docs/forge/architecture.md` — it decides which skills exist. When UI is in
 scope, read `DESIGN.md` — it decides what the design-system skill says.
 
@@ -47,7 +52,7 @@ An output of the architecture decision, not a fixed list.
 | `frontend` | UI is in scope | `ui-ux-pro-max` (stack guidelines), `design-motion-principles` |
 | `design-system` | UI is in scope | the visual lead(s) named in `DESIGN.md`, `design-motion-principles`, `frontend-design` |
 | `qa` | class is not `throwaway` | `superpowers:test-driven-development`, `qa-tests`, `engineering:testing-strategy`, `webapp-testing` |
-| `security` | class is not `throwaway`, and server-side code exists or the scope names accounts, payments, or personal data; or any compliance regime is active | `security-audit` (guidance mode per PR, full audit before a `product`'s first release), `/security-review` |
+| `security` | class is not `throwaway`, and server-side code exists or the scope names accounts, payments, or personal data; or any compliance regime is active (for a `throwaway`, see the stop rule in "Generating the security skill") | `security-audit` (guidance mode per PR, full audit before a `product`'s first release), `/security-review` |
 | `devops` | deployed anywhere | — |
 | `gitflow` | always | — |
 | `context-memory` | always | — |
@@ -131,19 +136,23 @@ code does: the architecture already names the boundaries.
   `product`, add the full audit before the first release
 - **Frameworks** — the technical tier from `references/security/frameworks.md`,
   the ASVS target level, and the SLSA build level target
-- **Compliance in scope** — read the scope's compliance line and the
-  architecture. Turn on each regime the scope names. Propose each regime that
-  only a data fact implies, with its reason; the user confirms or removes it at
-  the build approval. Say which regimes are on and why. Write `None.` when no
-  regime applies
+- **Compliance in scope** — the regimes the user confirmed in the step below.
+  Say which regimes are on and why. Write `None.` when no regime applies
+
+**Confirm the regimes before you write the skill.** Read the scope's compliance
+line and the architecture. A regime the scope names is on. For each regime that
+only a data fact implies, write the regime and its reason, and ask the user to
+keep or remove it. Record each answer in the scope's compliance line. Only the
+regimes the scope names and the regimes the user keeps go in the skill.
+
+When the class is `throwaway` and a regime is named or proposed, stop before you
+generate any skill. Ask the user to reclassify the project or drop the regime.
+Example: a throwaway CSV tool that would hold card numbers conflicts with PCI
+DSS.
 
 A static site with no server and no accounts gets no `security` skill: it has no
 boundary to hold. An active compliance regime overrides this: a static site with
 an EU contact form gets a `security` skill for GDPR.
-
-When a regime is active and the class is `throwaway`, stop. Ask the user to
-reclassify the project or drop the regime. Example: a throwaway CSV tool that
-would hold card numbers conflicts with PCI DSS.
 
 ### Refresh an existing security skill
 

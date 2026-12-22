@@ -42,7 +42,7 @@ LLM or MCP code; ASVS, STRIDE, SLSA, and ATT&CK in the full audit.
 is active when the scope names it, or when the user confirmed a regime that a
 data fact implies. Write `None.` when no regime applies.>
 
-| Regime | Why it is on | Binding rules (each naming its `qa` test) |
+| Regime | Why it is on | Rules (each naming its `qa` test) |
 |---|---|---|
 | <e.g. GDPR> | <e.g. the scope: EU personal data> | <e.g. erasure deletes the patient and their bookings — `qa`: erasure removes every row> |
 
@@ -52,7 +52,8 @@ A PR that touches a boundary above gets a focused security review of its diff.
 Each finding carries a `tags:` line (CWE, OWASP category, estimated CVSS). The
 review ends with the coverage table and applies the verdict rules in
 `frameworks.md`: a compliance gap is a `WARN`; an estimated CVSS of 9.0 or
-higher is a `BLOCK`.
+higher is a `BLOCK`. A rule in `## Compliance in scope` is not a binding rule:
+breaking it is a `WARN`.
 
 <Name what is installed, with its fallback, from `<forge>/references/security/skills.md`:
 security-audit in guidance mode leads; else `/security-review`; else the
