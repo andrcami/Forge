@@ -146,6 +146,12 @@ For the library card, the user asked for both: switch library and sync now.
 }
 ```
 
+`skills[].step` is one of a closed set: a blueprint stage id, an `after` key
+(`review`, `harvest`), or one of the fixed extras `adopt` (side entry into the
+flow), `library` (`lessons`, `store`), `setup` (`setup`), `project-stages`
+(`stage`). The UI groups the All skills table by it and links each row to its
+panel or section.
+
 `runs[].kind`: `forge` (a `skills/<name>`), `companion` (a name in
 `companions.json`), `external` (a named skill Forge calls that it does not pin,
 such as `security-audit`, `engineering:testing-strategy`), `generated` (a concern
@@ -160,6 +166,7 @@ Fails when:
 - a stage in `references/blueprint.json` has no `steps` entry, or `steps` names a
   stage that does not exist;
 - a directory in `skills/` has no `skills` entry, or an entry names a missing skill;
+- a `skills[].step` is outside the closed set above;
 - a `runs` item of kind `forge` or `companion` names something that does not exist;
 - a `references` path does not exist;
 - a `concepts` id used in any entry is not defined in `concepts`.
@@ -192,6 +199,16 @@ Fails when:
   - Calls `initStore({ home, repo, path, local, force: true, log })` — the same
     code as `forge store init`. `force` keeps the old config as
     `config.json.bak`. No `create`, no `importFrom`, never `projectDir`.
+  - **Fix first (shared with the CLI):** `writeConfig` (`src/setup.ts`) today
+    writes `{ store }` only, which drops `dashboard.projectRoots` and any other
+    key in `config.json` — `forge store init --force` has the same bug. Change
+    it to read the existing file and replace only `store`, in one write. The
+    "already points somewhere else" comparison compares `store` only. Tests in
+    the setup suite cover both the CLI and the switch.
+  - The request is synchronous: clone and `ls-remote` run inside the POST and
+    the UI shows "Cloning…" until it answers. No job/polling.
+  - The old clone stays on disk. Nothing is deleted; the success message names
+    its folder.
   - Refused (409) while Optimise or Apply runs, or another switch runs.
   - On success: reload config, rebuild `sync`, `pushes` and the store (move
     them into one mutable holder created by a `useStore(config.store)` function
@@ -233,9 +250,10 @@ Accessibility: step boxes are buttons in a list with `aria-expanded` and
 Follows the existing tab keyboard pattern.
 
 **Settings → Library card** (above Project folders):
-- Current library: backend, path, link, source. When a project has its own
-  `.forge.json`, a note: "Projects with their own .forge.json keep their own
-  library."
+- Current library: backend, path, link, source (`machine` or `default`; the
+  dashboard reads only the machine config, so no `project` value). One static
+  note, always shown: "A project with its own .forge.json keeps its own
+  library." No project scan for `.forge.json`.
 - **Sync now** button → `/api/library/sync`; shows the result and time.
 - **Change library…** opens an inline form: radio Git repo / This machine only;
   repo field (`owner/name` or URL); folder field (defaults to
