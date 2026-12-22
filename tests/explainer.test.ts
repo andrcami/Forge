@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { FORGE_BLUEPRINT } from '../src/blueprint.js'
-import { EXPLAINER_FILE, EXTRA_STEPS, readCurated, type Curated, type StepText } from '../src/explainer.js'
+import { buildExplainer, EXPLAINER_FILE, EXTRA_STEPS, readCurated, type Curated, type StepText } from '../src/explainer.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const companions: string[] = JSON.parse(readFileSync(join(ROOT, 'references/companions.json'), 'utf8'))
@@ -105,5 +105,25 @@ describe('readCurated', () => {
   it('names the file when it is missing', async () => {
     const file = join(await mkdtemp(join(tmpdir(), 'forge-explainer-')), 'missing.json')
     await expect(readCurated(file)).rejects.toThrow(/missing\.json/)
+  })
+})
+
+describe('buildExplainer', () => {
+  it('lists the stages in order with their requirements', async () => {
+    const ex = await buildExplainer()
+    expect(ex.stages.map(s => s.id)).toEqual(['scope', 'architecture', 'design', 'build'])
+    expect(ex.stages.find(s => s.id === 'build')!.requires).toContainEqual({ stage: 'design', when: { hasUI: true } })
+  })
+
+  it('reads every skill with a description, and the companions with tags', async () => {
+    const ex = await buildExplainer()
+    expect(ex.skills).toHaveLength(readdirSync(join(ROOT, 'skills')).filter(d => existsSync(join(ROOT, 'skills', d, 'SKILL.md'))).length)
+    for (const s of ex.skills) expect(s.description.length, s.name).toBeGreaterThan(0)
+    expect(ex.companions.find(c => c.name === 'superpowers')!.tag).toMatch(/^v/)
+  })
+
+  it('names explainer.json when the root lacks it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'forge-explainer-'))
+    await expect(buildExplainer(root)).rejects.toThrow(/explainer\.json/)
   })
 })

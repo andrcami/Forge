@@ -17,6 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
+import { buildExplainer } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
 import { initStore } from '../setup.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
@@ -41,6 +42,8 @@ export interface DashboardDeps {
   pushIfAhead?: (path: string) => Promise<boolean>
   /** injected in tests; defaults to `forge store init` */
   initStore?: typeof initStore
+  /** injected in tests; the Forge repo folder the explainer reads, defaulting to this install */
+  explainerRoot?: string
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -233,6 +236,10 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     send(res, status, JSON.stringify(value), 'application/json; charset=utf-8')
   const notFound = (res: ServerResponse) => json(res, 404, { error: 'not found' })
 
+  /** Whether the library comes from this machine's config or is the default. */
+  const librarySource = () =>
+    access(join(deps.home, '.claude', 'forge', 'config.json')).then(() => 'machine' as const, () => 'default' as const)
+
   async function api(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? 'GET'
     const route = (m: string) => {
@@ -272,6 +279,17 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         companions: companions(),
         sync: sync.status(),
         optimiseAvailable: deps.runClaude !== null,
+      })
+    }
+
+    if (path === '/api/explainer') {
+      route('GET')
+      let explainer
+      try { explainer = await buildExplainer(deps.explainerRoot) } catch (e) { throw new HttpError(500, message(e)) }
+      const s = config.store
+      return json(res, 200, {
+        ...explainer,
+        library: { backend: s.backend, path: s.path, remote: s.remote ?? null, url: libraryUrl(s), source: await librarySource(), sync: sync.status() },
       })
     }
 
@@ -376,9 +394,8 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       }
       startSync()
       const s = config.store
-      const source = await access(join(deps.home, '.claude', 'forge', 'config.json')).then(() => 'machine', () => 'default')
       return json(res, 200, {
-        library: { backend: s.backend, path: s.path, remote: s.remote ?? null, url: libraryUrl(s), source },
+        library: { backend: s.backend, path: s.path, remote: s.remote ?? null, url: libraryUrl(s), source: await librarySource() },
       })
     }
 

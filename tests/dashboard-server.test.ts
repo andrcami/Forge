@@ -1017,4 +1017,24 @@ describe('dashboard server: switch library', () => {
     expect(JSON.parse(await readFile(configFile(), 'utf8')).dashboard.projectRoots).toEqual([roots])
     expect((await send('/api/overview')).json().store.path).toBe(next)
   })
+
+  describe('GET /api/explainer', () => {
+    it('answers the explainer with the library', async () => {
+      await start()
+      const r = await send('/api/explainer')
+      expect(r.status).toBe(200)
+      const body = r.json()
+      expect(body.stages.map((s: { id: string }) => s.id)).toContain('scope')
+      expect(body.library).toHaveProperty('url')
+      expect(body.library.source).toBe('machine')
+      expect(body.library.sync).toBeDefined()
+    })
+
+    it('answers 500 naming explainer.json when it is missing', async () => {
+      await start({ explainerRoot: join(tmp, 'nowhere') })
+      const r = await send('/api/explainer')
+      expect(r.status).toBe(500)
+      expect(r.json().error).toMatch(/explainer\.json/)
+    })
+  })
 })
