@@ -885,6 +885,8 @@ async function startOptimise() {
       ? `${plural(run.proposals.length, 'proposal')}. Nothing changes until you press Apply.`
       : 'No near-duplicate groups to review.'
     clear(results).append(...run.proposals.map(proposalCard))
+    // pairs Claude kept apart no longer count: refresh the badge and the checklist
+    loadOverview().then(renderFloor)
   }
   poll()
 }
