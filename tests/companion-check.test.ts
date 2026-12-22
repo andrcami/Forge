@@ -56,11 +56,13 @@ describe('companion check', () => {
   })
 
   it('finds skills in the project and user skill folders, and reads their frontmatter version', async () => {
+    // major.minor of the tested tag: a skill's frontmatter often gives no patch
+    const minor = tested('archify').replace(/^v/, '').split('.').slice(0, 2).join('.')
     expect(state('archify').state).toBe('missing')
-    await skill(join(home, '.claude/skills'), 'archify', 'version: "3.2"\n')
-    expect(state('archify')).toMatchObject({ state: 'behind', installed: '3.2' })
-    await skill(join(cwd, '.claude/skills'), 'archify', 'metadata:\n  version: "3.3"\n')
-    expect(state('archify')).toMatchObject({ state: 'current', installed: '3.3' })
+    await skill(join(home, '.claude/skills'), 'archify', 'version: "0.1"\n')
+    expect(state('archify')).toMatchObject({ state: 'behind', installed: '0.1' })
+    await skill(join(cwd, '.claude/skills'), 'archify', `metadata:\n  version: "${minor}"\n`)
+    expect(state('archify')).toMatchObject({ state: 'current', installed: minor })
     await skill(join(home, '.agents/skills'), 'design-motion-principles')
     expect(state('design-motion-principles').state).toBe('unknown')
   })
