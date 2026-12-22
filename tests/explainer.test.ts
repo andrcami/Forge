@@ -73,6 +73,23 @@ describe('references/explainer.json', () => {
     expect(Object.keys(curated.concerns).sort()).toEqual(templates)
   })
 
+  it('after keys are review and harvest', () => {
+    expect(Object.keys(curated.after).sort()).toEqual(['harvest', 'review'])
+  })
+
+  it('generated runs name real concern skills', () => {
+    // The concern skills build can write: the first column of the table in build/SKILL.md.
+    const build = readFileSync(join(ROOT, 'skills/build/SKILL.md'), 'utf8')
+    const table = build.slice(build.indexOf('| Concern skill |')).split(/\r?\n\r?\n/)[0]
+    const names = [...table.matchAll(/^\| `([a-z-]+)` \|/gm)].map(m => m[1])
+    expect(names).toContain('qa')
+    for (const [where, e] of entries()) {
+      for (const run of e.runs) {
+        if (run.kind === 'generated') expect(names, `${where}: generated ${run.name}`).toContain(run.name)
+      }
+    }
+  })
+
   it('the library loop has its five steps', () => {
     expect(curated.library.loop.map(s => s.id)).toEqual(['record', 'harvest', 'confirm', 'pull', 'tidy'])
   })

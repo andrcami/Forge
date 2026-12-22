@@ -35,7 +35,7 @@
       "purpose": "Set how the product looks, moves and speaks. Write the decision to DESIGN.md for the build step.",
       "expects": [
         "Give the fixed brand values, three adjectives and the real assets.",
-        "Pick one of the directions, or accept the recommendation.",
+        "Pick one of the directions, or accept the recommendation. A tool gets one direction with its reason.",
         "Approve DESIGN.md."
       ],
       "runs": [
@@ -57,8 +57,8 @@
       ],
       "runs": [
         { "kind": "forge", "name": "build" },
-        { "kind": "generated", "name": "qa", "why": "Holds the test layers and the flow-to-test map." },
-        { "kind": "generated", "name": "security", "why": "Holds the trust boundaries, when the project has any." },
+        { "kind": "generated", "name": "qa", "why": "Holds the test layers and the flow-to-test map. Written when the class is not throwaway." },
+        { "kind": "generated", "name": "security", "why": "Holds the trust boundaries. Written when the class is not throwaway, and the project has server-side code or the scope names accounts, payments or personal data." },
         { "kind": "generated", "name": "design-system", "why": "Holds the tokens and visual rules, when UI is in scope." },
         { "kind": "generated", "name": "gitflow", "why": "Holds the branch model and the gates before a PR." },
         { "kind": "generated", "name": "backend", "why": "Written when the project has server-side code." },
@@ -150,7 +150,7 @@
       "concepts": ["design-token", "visual-lead", "motion-lens"]
     },
     "gitflow": {
-      "purpose": "Holds the branch model and the gates before a PR. The gates are local tests, review, harvest and a docs sweep.",
+      "purpose": "Holds the branch model and the gates before a PR. A tool runs local tests, review, harvest and a docs sweep. A product also updates the memory, runs review agents and checks test coverage.",
       "runs": [
         { "kind": "forge", "name": "review" },
         { "kind": "forge", "name": "harvest" },
@@ -166,8 +166,8 @@
       { "id": "record", "text": "A step finds a rule worth keeping and writes a project lesson." },
       { "id": "harvest", "text": "/forge:harvest folds it into the owning skill; portable ones go to the library." },
       { "id": "confirm", "text": "A second independent project sees it: observed becomes confirmed." },
-      { "id": "pull", "text": "Every project pulls the library at the start of a phase." },
-      { "id": "tidy", "text": "Optimise merges near-duplicates; wrong lessons are retired." }
+      { "id": "pull", "text": "The git library pulls before each read, so every project sees the new lessons." },
+      { "id": "tidy", "text": "Optimise in the dashboard merges near-duplicates. /forge:lessons dedupe does the same with forge lessons merge. A person retires each wrong lesson." }
     ]
   },
   "skills": {
