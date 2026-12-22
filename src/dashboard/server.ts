@@ -70,6 +70,7 @@ class HttpError extends Error {
 
 interface OptimiseRun { done: number; total: number; finished: boolean; error: string | null; proposals: Proposal[] }
 
+const APPLY_RUNNING = 'an Apply is still running â€” try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
@@ -132,8 +133,15 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let boundPort = 0
   // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
   let syncing: Promise<void> = Promise.resolve()
+  // Everything that runs git on the clone (pulls and the push after Sync now) queues on `syncing`.
+  let pulling: Promise<void> | null = null // the pull that is running or queued, so Sync now can reuse it
   const startSync = () => {
-    syncing = sync.start().catch(() => { /* a failed pull is kept in sync.status() */ })
+    const pull: Promise<void> = syncing
+      .then(() => sync.start())
+      .catch(() => { /* a failed pull is kept in sync.status() */ })
+    syncing = pull
+    pulling = pull
+    void pull.then(() => { if (pulling === pull) pulling = null })
   }
   const makeStore = deps.createStore ?? createStore
   const pushes = config.store.backend === 'git' && !!config.store.remote
@@ -290,21 +298,27 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/library/sync') {
       route('POST')
-      if (applying) throw new HttpError(409, 'an Apply is still running — try again when it is done')
-      await syncing // never start a second git command while a pull is in flight
-      if (applying) throw new HttpError(409, 'an Apply is still running — try again when it is done')
-      startSync()
-      await syncing
-      let status = sync.status()
-      let pushed = false
-      if (pushes && status.state !== 'failed') {
-        try {
-          pushed = await (deps.pushIfAhead ?? pushIfAhead)(config.store.path)
-        } catch (e) {
-          status = { state: 'failed', at: status.at, error: message(e) }
+      if (applying) throw new HttpError(409, APPLY_RUNNING)
+      // A pull already in flight is reused, not repeated; the push then queues behind it.
+      if (!pulling) startSync()
+      const pull = pulling!
+      const prior = syncing
+      const job = (async () => {
+        await pull
+        await prior
+        let status = sync.status()
+        let pushed = false
+        if (pushes && status.state !== 'failed') {
+          try {
+            pushed = await (deps.pushIfAhead ?? pushIfAhead)(config.store.path)
+          } catch (e) {
+            status = { state: 'failed', at: status.at, error: message(e) }
+          }
         }
-      }
-      return json(res, 200, { ...status, pushed })
+        return { ...status, pushed }
+      })()
+      syncing = job.then(() => undefined, () => undefined)
+      return json(res, 200, await job)
     }
 
     if (path === '/api/optimise') {

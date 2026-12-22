@@ -857,10 +857,10 @@ describe('dashboard server: sync now', () => {
     JSON.stringify({ store: { backend: 'git', remote: 'o/n', path: lib } }))
 
   it('a local library answers done and pushed false', async () => {
-    await start()
+    await start({ sync: undefined })
     const res = await send('/api/library/sync', { method: 'POST' })
     expect(res.status).toBe(200)
-    expect(res.json()).toMatchObject({ state: 'pulling', pushed: false })
+    expect(res.json()).toMatchObject({ state: 'done', pushed: false })
   })
 
   it('a git library pulls, then pushes when ahead', async () => {
@@ -881,6 +881,16 @@ describe('dashboard server: sync now', () => {
     expect(res.json()).toMatchObject({ state: 'failed', error: 'push rejected', pushed: false })
   })
 
+  it('a failed pull skips the push', async () => {
+    await gitConfig()
+    let pushes = 0
+    const failing = { status: () => ({ state: 'failed' as const, at: 'x', error: 'offline' }), start: () => Promise.resolve() }
+    await start({ sync: failing, pushIfAhead: async () => { pushes++; return true } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.json()).toMatchObject({ state: 'failed', error: 'offline', pushed: false })
+    expect(pushes).toBe(0)
+  })
+
   it('waits for a pull already in flight instead of starting another', async () => {
     let release!: () => void
     let starts = 0
@@ -894,6 +904,7 @@ describe('dashboard server: sync now', () => {
     expect(starts).toBe(1)
     release()
     expect((await pending).status).toBe(200)
+    expect(starts).toBe(1)
   })
 
   it('is refused while an Apply is running', async () => {
