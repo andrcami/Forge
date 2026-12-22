@@ -165,6 +165,25 @@ describe('forge store init --local', () => {
     expect(config.store).toEqual({ backend: 'local', path: join(root, 'lib') })
     expect(await readdir(join(root, 'lib'))).toEqual(['a-lesson.md'])
   })
+
+  it('keeps dashboard.projectRoots when --force replaces the store', async () => {
+    const file = join(home, '.claude/forge/config.json')
+    await mkdir(join(home, '.claude/forge'), { recursive: true })
+    await writeFile(file, JSON.stringify({ store: { backend: 'local', path: join(root, 'a') }, dashboard: { projectRoots: ['/x'] } }))
+    expect(await run('store', 'init', '--local', '--path', 'b', '--force'), err.join()).toBe(0)
+    const config = JSON.parse(await readFile(file, 'utf8'))
+    expect(config.dashboard).toEqual({ projectRoots: ['/x'] })
+    expect(config.store.path).toBe(join(root, 'b'))
+    expect(await readdir(join(home, '.claude/forge'))).toContain('config.json.bak')
+  })
+
+  it('treats the same store with other keys as unchanged', async () => {
+    const file = join(home, '.claude/forge/config.json')
+    await mkdir(join(home, '.claude/forge'), { recursive: true })
+    await writeFile(file, JSON.stringify({ store: { backend: 'local', path: join(root, 'a') }, dashboard: { projectRoots: ['/x'] } }))
+    expect(await run('store', 'init', '--local', '--path', 'a'), err.join()).toBe(0)
+    expect(await readdir(join(home, '.claude/forge'))).not.toContain('config.json.bak')
+  })
 })
 
 describe('session-start check', () => {

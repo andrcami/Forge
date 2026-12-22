@@ -108,10 +108,12 @@ function portable(path: string, home: string): string {
 async function writeConfig(home: string, store: StoreConfig, force: boolean, log: (s: string) => void, projectDir?: string): Promise<string> {
   const file = projectDir ? join(projectDir, '.forge.json') : join(home, '.claude', 'forge', 'config.json')
   if (projectDir) store = { ...store, path: portable(store.path, home) }
-  const next = JSON.stringify({ store }, null, 2) + '\n'
+  let others: Record<string, unknown> = {}
   if (await exists(file)) {
     const current = await readFile(file, 'utf8')
-    if (JSON.stringify(JSON.parse(current)) === JSON.stringify({ store })) return file
+    others = JSON.parse(current)
+    // Same store means unchanged, whatever other keys (dashboard settings) sit beside it.
+    if (JSON.stringify(others.store) === JSON.stringify(store)) return file
     if (!force) {
       throw new Error(`${file} already points somewhere else:\n${current.trim()}\nRerun with --force to replace it (the old one is kept as config.json.bak).`)
     }
@@ -119,7 +121,7 @@ async function writeConfig(home: string, store: StoreConfig, force: boolean, log
     log(`previous config kept at ${file}.bak`)
   }
   await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, next)
+  await writeFile(file, JSON.stringify({ ...others, store }, null, 2) + '\n')
   return file
 }
 
