@@ -365,11 +365,12 @@ CI keeps it true: a pull request whose skills score differently fails until the
 table matches.
 
 <!-- skill-checks:start -->
-**10 of 10 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
+**11 of 11 skills pass** NVIDIA SkillEvaluator 1.0.1 (SkillSpector 2.13.4) Tier 1: schema, security, PII, secrets,
 licence, Unicode smuggling, code risk, link integrity and quality, with a quality score of 70 or more.
 
 | Skill | Verdict | Quality / 100 | Findings (critical / high / medium / low) |
 |---|---|---|---|
+| `adopt` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
 | `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |
