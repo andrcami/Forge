@@ -5,7 +5,8 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // @ts-expect-error — a plain .mjs hook, no type declarations
-import { check, choose, compare, refresh } from '../hooks/update-check.mjs'
+import { check, choose, compare, refresh, updateEnv } from '../hooks/update-check.mjs'
+import { readFileSync } from 'node:fs'
 
 const hook = join(__dirname, '..', 'hooks', 'update-check.mjs')
 let root: string, home: string, plugin: string
@@ -164,5 +165,20 @@ describe('update check', () => {
     const { hooks } = JSON.parse(await readFile(join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'))
     const entry = hooks.SessionStart.find((h: { matcher?: string }) => h.matcher === 'startup')
     expect(JSON.stringify(entry)).toMatch(/update-check\.mjs/)
+  })
+})
+
+describe('update shell env', () => {
+  it('turns off the current-folder exe lookup, without changing the env it copies', () => {
+    const base = { PATH: '/bin' }
+    expect(updateEnv(base)).toEqual({ PATH: '/bin', NoDefaultCurrentDirectoryInExePath: '1' })
+    expect(base).toEqual({ PATH: '/bin' })
+  })
+
+  it('every shell spawn in the hook uses it', () => {
+    const src = readFileSync(join(import.meta.dirname, '..', 'hooks', 'update-check.mjs'), 'utf8')
+    const shellSpawns = src.match(/spawn(Sync)?\([^\n]*shell: true[^\n]*/g) ?? []
+    expect(shellSpawns.length).toBe(2)
+    for (const s of shellSpawns) expect(s).toContain('env: updateEnv()')
   })
 })

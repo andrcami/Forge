@@ -30,8 +30,8 @@
   its entry. Checked by hand on Node 25: `execFile` never searched the current
   folder, but `shell: true` did (`cmd.exe` ran a planted `npm.exe` for
   `npm root -g` in `claude-bin.ts`); with the variable set it ran the real npm.
-  Open: `hooks/update-check.mjs` runs the auto-update with `shell: true` in the
-  project folder; fixing it needs a full eval run.
+  `hooks/update-check.mjs` passes it to both auto-update shells, which run in
+  the project folder. The hook change needs a full eval run.
 
 ## Next
 
