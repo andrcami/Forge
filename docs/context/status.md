@@ -4,24 +4,77 @@
 
 ## Current state
 
-Version 0.25.0 on branch `optional-context-mode`; `main` is at 0.24.2.
+- Forge 0.24.3: four core flows ship (new project phases, adopt, review and
+  harvest, lessons and dashboard). See `docs/forge/scope.md`.
+- The repo is adopted under Forge: scope, architecture and design are approved
+  as-built records; concern skills are in `.claude/skills/`.
+- CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
+  validation, skill checks.
 
 ## In flight
 
-- `optional-context-mode`: optional plugins (context-mode) in the README,
-  `/forge:setup` and the dashboard. Waiting on the full eval run before the PR.
+- `explainer-ux` — How Forge works tab as rail and sheet (DESIGN.md direction
+  B, rev 2): step rail, "For each branch of the plan" loop box, step sheet with
+  folds, line icons. Checked in Chrome (DESIGN.md review gate): both themes
+  at 1280, 900 and 390px; keyboard (Up, Down, Home, End, Enter on the rail);
+  measured contrast 4.96:1 or more for text in the tab; targets 32px or more,
+  44px under 700px; the chevron does not animate under reduced motion.
+  At 390px the tab bar and the All Forge skills tables still overflow the
+  page width; this branch does not change them.
+- `optional-context-mode` (0.25.0) — optional plugins: context-mode in the
+  README, `/forge:setup` step 11, `forge optional`, and an Install button on
+  the dashboard's Companions tab. Evals 28/28.
 
 ## Next
 
-- **Gap: the `clinic-booking` eval pattern is too narrow.** The qa-skill check
-  in `evals/projects/clinic-booking/expect.json` needs
-  `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
-  failed it: its guard row was "Clinic isolation — the app role cannot read or
-  reference another clinic's rows". Widen the pattern to also accept
-  `clinic isolation|another clinic`. A change to `evals/projects/` resets the
-  whole eval receipt, so do it in the next PR that runs the full set anyway.
-  Origin: eval run on `optional-context-mode`.
+Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
+
+1. **Windows test failures** — 3 tests fail on Windows, and a 4th is flaky
+   there; all pass in CI (Ubuntu):
+   - `tests/setup.test.ts` "clones an empty repo, seeds it, pushes, writes the
+     config, and the library works" — flaky: 5000ms timeout, then `EBUSY` on
+     rmdir of the temp clone.
+   - `tests/cli.test.ts` "writes all of a large --json output to a pipe before
+     it exits" — `spawn ...\bin\forge ENOENT` (a shell script cannot be spawned
+     directly on Windows).
+   - `tests/setup.test.ts` "creates a missing repo as private with --create" —
+     the `gh` stub path.
+   - `tests/setup.test.ts` "init --project writes a portable .forge.json" —
+     the path regex expects `/`.
+   - `tests/dashboard-server.test.ts` "one run at a time: a second optimise
+     while one runs is 409" — flaky in the full suite only (explainer-ux,
+     2026-12-23); passes alone.
+   Run: `npm test -- tests/cli.test.ts tests/setup.test.ts` (plain `npx vitest`
+   from a Git Bash `/c/...` path fails every file; PR #67).
+2. **No browser tests for the dashboard** — no Playwright config. Core flow
+   "Lessons and dashboard" is covered only at the server level. Add a
+   Playwright + axe suite (`references/qa/playwright.md`) that runs the
+   `design-system` review gate.
+3. **CI checks adopt could not run** — `npm run verify` (ran as its two parts),
+   `npm run eval:receipt`, `npx --yes @anthropic-ai/claude-code plugin validate
+   --strict .claude-plugin/plugin.json`, `npm ci`: refused by the adopt check
+   gate. CI runs them on the PR.
+4. **Register the main checkout** — `forge projects add` registered
+   `C:/dev-Projects/Forge-adopt`. After merge, run `forge projects add
+   C:/dev-Projects/Forge` and remove the worktree entry.
+5. **Worktree `node_modules` is a junction** — `C:/dev-Projects/Forge-adopt/node_modules`
+   links to the main checkout's `node_modules`. Before you remove the worktree,
+   remove the junction alone (`cmd /c rmdir node_modules`), never with a
+   recursive delete. Before an eval run in Docker here, replace it with an
+   empty folder (`run-evals` lesson).
+6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
+   style warning: its rule starts with "Before", not a command verb.
+7. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
+   `evals/projects/clinic-booking/expect.json` needs
+   `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
+   failed it: its guard row was "Clinic isolation — the app role cannot read or
+   reference another clinic's rows". Widen the pattern to also accept
+   `clinic isolation|another clinic`. A change to `evals/projects/` resets the
+   whole eval receipt, so do it in the next PR that runs the full set anyway.
+   Origin: eval run on `optional-context-mode`.
 
 ## Drift
 
-None recorded.
+- None found against D1–D9.
+- `DESIGN.md` listed four tabs; the code has six. Fixed in the as-built
+  `DESIGN.md` (`dashboard/app.js:80`).

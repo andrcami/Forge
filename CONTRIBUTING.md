@@ -21,6 +21,12 @@ npm run verify                      # typecheck + tests
 claude plugin validate --strict .claude-plugin/plugin.json
 ```
 
+Run single test files with `npm test -- tests/<name>.test.ts`, not `npx vitest`.
+On Windows the npm scripts go through `scripts/vitest.mjs`, which upper-cases
+the drive letter first. From a Git Bash `/c/...` path, or a VS Code terminal in
+`c:\...`, plain `npx vitest` fails every file with "Vitest failed to find the
+runner".
+
 If you changed anything in `skills/`, `references/`, `hooks/` or `evals/`, run
 the eval samples and commit the receipt they write:
 
