@@ -4,27 +4,23 @@
 
 ## Current state
 
-- Forge 0.24.4: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.1: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
 - How Forge works is a step rail and step sheet (DESIGN.md direction B, PR #69).
+- The dashboard fits a 390px screen on every tab (PR #70). Optional plugins
+  (context-mode) are in the README, `/forge:setup`, `forge optional` and the
+  Companions tab (PR #71).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `fix-390-overflow` — the dashboard fits a 390px screen on every tab: the tabs
-  wrap to two rows, the header is not sticky under 700px, tables stack one
-  block per row with each column name beside its value, and the footer's
-  library path wraps. Checked in Chrome (DESIGN.md review gate): page width
-  390px on all six tabs in both themes; column labels 5.61:1 (dark) and
-  6.06:1 (light); an empty cell hides with its label; arrow keys move across
-  the wrapped tabs with a visible focus ring; 900 and 1280px unchanged (real
-  tables, sticky header, one row of tabs); no new motion.
-- `optional-context-mode` (0.25.0) — optional plugins: context-mode in the
-  README, `/forge:setup` step 11, `forge optional`, and an Install button on
-  the dashboard's Companions tab. Evals 28/28.
+- `eval-pattern-pin` (0.25.1) — widens the `clinic-booking` qa pattern to
+  accept `clinic isolation|another clinic`, and adds the context-mode
+  marketplace at the pinned tag `v2.2.24` (commit `d1c6a98`). Needs a full
+  eval run.
 
 ## Next
 
@@ -65,15 +61,7 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
    empty folder (`run-evals` lesson).
 6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
-7. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
-   `evals/projects/clinic-booking/expect.json` needs
-   `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
-   failed it: its guard row was "Clinic isolation — the app role cannot read or
-   reference another clinic's rows". Widen the pattern to also accept
-   `clinic isolation|another clinic`. A change to `evals/projects/` resets the
-   whole eval receipt, so do it in the next PR that runs the full set anyway.
-   Origin: eval run on `optional-context-mode`.
-8. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+7. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
    - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
      test runs a real `claude plugin install`. Run `forge optional install
      context-mode` once by hand against a temp home folder.

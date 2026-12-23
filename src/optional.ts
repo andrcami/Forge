@@ -25,6 +25,8 @@ export interface OptionalPlugin {
   note?: string
   /** each step is the argument list of one `claude` call */
   install: string[][]
+  /** the release the marketplace step pins (`repo#tag`), and the commit the tag named when it was checked */
+  pin?: { tag: string; commit: string; checked: string }
 }
 
 export interface OptionalRow {
