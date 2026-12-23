@@ -1,6 +1,6 @@
 {
   "name": "forge",
-  "version": "0.24.4",
+  "version": "0.24.5",
   "description": "",
   "main": "index.js",
   "directories": {
@@ -15,7 +15,8 @@
     "eval:receipt": "tsx evals/src/receipt.ts check",
     "forge": "tsx src/cli.ts",
     "skills:readme": "tsx src/skill-results.ts",
-    "pins:check": "tsx src/pin-check.ts"
+    "pins:check": "tsx src/pin-check.ts",
+    "e2e": "playwright test"
   },
   "repository": {
     "type": "git",
@@ -31,6 +32,8 @@
   "homepage": "https://github.com/andrcami/Forge#readme",
   "private": "true",
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

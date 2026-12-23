@@ -4,3 +4,7 @@ dist/
 evals/.cache/
 plugin-evals/results/
 evals/docker/.env
+
+# Playwright output
+test-results/
+playwright-report/

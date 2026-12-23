@@ -52,14 +52,25 @@ and stays green.
 | New project phases | `tests/blueprint.test.ts`, `tests/cli.test.ts`; evals `scope-thin`, `bookclub-picks`, `clinic-booking`, `csv-dedupe`, `stock-holds`, `studio-membership`, `telehealth-billing`, `webhook-relay`, `bakery-landing` | covered |
 | Adopt an existing repo | `tests/adopt.test.ts`; evals `adopt-conflict`, `adopt-go-service`, `adopt-no-tests`, `adopt-resume` | covered |
 | Review and harvest | `tests/review.test.ts`, `tests/lesson-checkpoint.test.ts`; evals `review-*`, `harvest-*` | covered |
-| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered (server); browser e2e missing |
+| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion) |
 
 ## UI/UX checks
 
-No automated browser checks exist yet. Until they do, run the `design-system`
-skill's review gate by hand: both themes at 1280, 900 and 390px; keyboard path
-through tabs, board and Apply; contrast; reduced motion. A Playwright + axe
-suite for the dashboard is a follow-up in `docs/context/status.md`.
+`npm run e2e` runs the `design-system` review gate in a real browser (Playwright,
+`e2e/`; CI job `e2e`). `e2e/global-setup.ts` starts the dashboard against a
+temporary HOME, so a run never touches your library or running dashboard.
+Locally it uses your installed Chrome; CI installs Chromium.
+
+- `e2e/ux/layout.spec.ts` — no tab scrolls sideways, both themes at 1280, 900
+  and 390px; tabs wrap and tables stack under 700px.
+- `e2e/ux/a11y.spec.ts` — axe, WCAG 2.1 AA (contrast included), every tab, both
+  themes, at 1280 and 390px; the explainer with every fold open.
+- `e2e/ux/keyboard.spec.ts` — arrow keys on the tabs and the rail; folds.
+- `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
+  motion.
+
+Still by hand: the Floor board and Apply (they need a registered project and an
+Optimise run). Add a spec when a change touches them.
 
 ## Before the PR
 
@@ -75,7 +86,7 @@ suite for the dashboard is a follow-up in `docs/context/status.md`.
 ## Reference
 
 `references/qa/testing.md` (layers, scaling) · `references/qa/playwright.md`
-(e2e and UI/UX recipes, for the missing dashboard suite)
+(e2e and UI/UX recipes)
 
 ## Lessons
 

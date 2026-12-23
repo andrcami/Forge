@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.24.4: four core flows ship (new project phases, adopt, review and
+- Forge 0.24.5: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -14,18 +14,16 @@
 
 ## In flight
 
-- `fix-390-overflow` — the dashboard fits a 390px screen on every tab: the tabs
-  wrap to two rows, the header is not sticky under 700px, tables stack one
-  block per row with each column name beside its value, and the footer's
-  library path wraps. Checked in Chrome (DESIGN.md review gate): page width
-  390px on all six tabs in both themes; column labels 5.61:1 (dark) and
-  6.06:1 (light); an empty cell hides with its label; arrow keys move across
-  the wrapped tabs with a visible focus ring; 900 and 1280px unchanged (real
-  tables, sticky header, one row of tabs); no new motion.
+- `dashboard-e2e` — a Playwright + axe suite runs the `design-system` review gate
+  in a real browser (`npm run e2e`, CI job `e2e`): no tab scrolls sideways at
+  1280, 900 or 390px in either theme; axe finds no WCAG 2.1 AA violation on any
+  tab at 1280 and 390px in either theme; keyboard on the tabs, the rail and the
+  folds; reduced motion. The dashboard runs against a temporary HOME with a
+  long path. Locally it uses the installed Chrome; CI installs Chromium.
 
 ## Next
 
-Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
+Open follow-ups, in priority order.
 
 1. **Windows test failures** — 3 tests fail on Windows, and a 4th is flaky
    there; all pass in CI (Ubuntu):
@@ -43,23 +41,7 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
      while one runs is 409" — flaky in the full suite only (explainer-ux,
      2026-12-23); passes alone.
    Run: `npx vitest run tests/cli.test.ts tests/setup.test.ts`.
-2. **No browser tests for the dashboard** — no Playwright config. Core flow
-   "Lessons and dashboard" is covered only at the server level. Add a
-   Playwright + axe suite (`references/qa/playwright.md`) that runs the
-   `design-system` review gate.
-3. **CI checks adopt could not run** — `npm run verify` (ran as its two parts),
-   `npm run eval:receipt`, `npx --yes @anthropic-ai/claude-code plugin validate
-   --strict .claude-plugin/plugin.json`, `npm ci`: refused by the adopt check
-   gate. CI runs them on the PR.
-4. **Register the main checkout** — `forge projects add` registered
-   `C:/dev-Projects/Forge-adopt`. After merge, run `forge projects add
-   C:/dev-Projects/Forge` and remove the worktree entry.
-5. **Worktree `node_modules` is a junction** — `C:/dev-Projects/Forge-adopt/node_modules`
-   links to the main checkout's `node_modules`. Before you remove the worktree,
-   remove the junction alone (`cmd /c rmdir node_modules`), never with a
-   recursive delete. Before an eval run in Docker here, replace it with an
-   empty folder (`run-evals` lesson).
-6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
+2. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
 
 ## Drift
