@@ -71,10 +71,9 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
    `TestRejectsMissingKey` (`internal/handlers`) fails. Failed once in the
    eval-throwaway-regime full run, passed on rerun. Also accept the package
    path. Needs a full eval run.
-9. **Security framework minors (PR #61)** — the review-frameworks deferred
-   minors: re-check that the old-skill notice prints on a lockfile-only diff
-   after `5771d32`. The other two (stock-holds `None` regex, missing evals)
-   are fixed by PR #66 and eval-throwaway-regime.
+9. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
+   that the "predates the framework sections" notice prints when a
+   lockfile-only diff runs the `security` reviewer, after `5771d32`.
 
 ## Drift
 
