@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   skills:
-    uses: NVIDIA/SkillEvaluator/.github/workflows/evaluate-skills.yml@c9369a7811bde083b550f2ac488222e8c388d7fd
+    uses: NVIDIA/SkillEvaluator/.github/workflows/evaluate-skills.yml@54511aaf6cc45d29ba01c19478c536e8de55355c
     with:
       image: ghcr.io/nvidia/skillevaluator-tier1@sha256:fbff256df8f760019539d442b7cb533d7ec50efab37f4482b7b670e2e4b4189a
       paths: skills
@@ -28,8 +28,8 @@ jobs:
     needs: skills
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
