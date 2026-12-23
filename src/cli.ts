@@ -77,6 +77,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
+import { guardExeLookup } from './child-env.js'
 import { adoptDir, adoptSettings, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
 import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
@@ -602,6 +603,8 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
 }
 
 export async function main(argv: string[], io: CliIO): Promise<number> {
+  // before any child process: no bare-name program comes from the current folder (see child-env.ts)
+  guardExeLookup()
   try {
     // `chat-style` takes its choice where other groups take a subcommand
     if (argv[0] === 'chat-style') {

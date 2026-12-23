@@ -22,6 +22,7 @@ import { promisify } from 'node:util'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { withNoCwdExe } from './child-env.js'
 import type { PluginPin } from '../evals/src/check.js'
 
 export interface PinUse { pin: PluginPin; samples: string[] }
@@ -47,7 +48,7 @@ const lsRemoteArgs = (repo: string, flags: string[], patterns: string[]) =>
   ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns]
 
 export const gitLsRemote: LsRemote = (repo, flags, patterns = []) =>
-  execFileSync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })
+  execFileSync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000, env: withNoCwdExe() })
 
 /** The same as LsRemote, without blocking the event loop (for the dashboard server). */
 export type LsRemoteAsync = (repo: string, flags: string[], patterns?: string[]) => Promise<string>
@@ -55,7 +56,7 @@ export type LsRemoteAsync = (repo: string, flags: string[], patterns?: string[])
 const execFileAsync = promisify(execFile)
 
 export const gitLsRemoteAsync: LsRemoteAsync = async (repo, flags, patterns = []) =>
-  (await execFileAsync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })).stdout
+  (await execFileAsync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000, env: withNoCwdExe() })).stdout
 
 /** Every pin the samples use, one entry per repo and commit, with the samples that use it. */
 export async function collectPins(root: string): Promise<PinUse[]> {

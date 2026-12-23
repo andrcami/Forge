@@ -23,6 +23,15 @@
 - `optional-context-mode` (0.25.0) — optional plugins: context-mode in the
   README, `/forge:setup` step 11, `forge optional`, and an Install button on
   the dashboard's Companions tab. Evals 28/28.
+- `spawn-no-cwd-exe` (0.25.3) — Windows: no program Forge starts by bare name
+  comes from the current folder. `forge` sets `NoDefaultCurrentDirectoryInExePath`
+  in `process.env` before any command (`src/child-env.ts`), the judge and
+  `pin-check` pass it in their own env, and the dashboard launcher sets it at
+  its entry. Checked by hand on Node 25: `execFile` never searched the current
+  folder, but `shell: true` did (`cmd.exe` ran a planted `npm.exe` for
+  `npm root -g` in `claude-bin.ts`); with the variable set it ran the real npm.
+  Open: `hooks/update-check.mjs` runs the auto-update with `shell: true` in the
+  project folder; fixing it needs a full eval run.
 
 ## Next
 
