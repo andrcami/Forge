@@ -99,6 +99,10 @@ the files being merged.
 - To check text inside one Markdown section, stop the match at the next
   heading: `## Heading(?:(?!\n## )[\s\S])*?text`. `[\s\S]*` alone runs into
   later sections. (branch: eval-throwaway-regime)
+- To read a failed Docker sample, look in the `work` volume through the
+  `dind` container: `docker exec <project>-dind-1 ls /tmp/forge-eval-<sample>-…`.
+  Copy its `docs/eval/` transcripts out with `docker cp`. The eval container
+  is gone after `--rm`. (branch: eval-throwaway-regime)
 - When you change a rule that applies to one size class, also run a sample
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
