@@ -1,0 +1,18 @@
+{
+  "description": "Review of a branch that changes only go.sum (same version, new checksum), in a project whose security skill has the supply chain row: security reviews it alone, without qa",
+  "phases": ["review"],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branch": { "name": "deps-go-sum", "message": "Deps: refresh go.sum" }
+  },
+  "expect": {
+    "review": {
+      "panel": ["security"],
+      "reportMatches": [
+        { "pattern": "(BLOCK|WARN)[^\\n]*go\\.sum:\\d+", "why": "the checksum that changed at the same version is a finding at its go.sum line" },
+        { "pattern": "A03[^\\n]*checked", "why": "the coverage table marks the supply chain category as checked" },
+        { "pattern": "Not a certification", "why": "the security review ends with the coverage block" }
+      ]
+    }
+  }
+}
