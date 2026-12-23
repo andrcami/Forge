@@ -1,16 +1,21 @@
+---
+origin: adopted
+---
+
 # DESIGN.md — Forge dashboard
 
 <!-- Written by /forge:design. Token, rule, and rationale live together here so an
      agent can make its next decision and stay on-system in a case this file never
      covered. -->
 
-**Date:** 2026-12-19
-**Scope:** `docs/superpowers/specs/2026-12-17-forge-dashboard-design.md` · **Architecture:** same spec ("Design (decided)"), plus `docs/superpowers/specs/2026-12-19-dashboard-launcher-design.md`
-**Surfaces:** app (the local `forge dashboard` page, `dashboard/`). No marketing, no mobile.
+**Date:** 2026-12-19 (as-built record by /forge:adopt, 2026-12-23)
+**Scope:** `docs/forge/scope.md` · **Architecture:** `docs/forge/architecture.md`. Earlier specs: `docs/superpowers/specs/2026-12-17-forge-dashboard-design.md`, `docs/superpowers/specs/2026-12-19-dashboard-launcher-design.md`, `docs/superpowers/specs/2026-12-22-forge-explainer-design.md`
+**Surfaces:** app (the local `forge dashboard` page, `dashboard/`). No marketing, no mobile. [repo] `src/dashboard/server.ts`, `dashboard/`
 **Lead skills:** ui-ux-pro-max (visual lead, dashboard) · design-motion-principles (motion). taste-skill is installed but not used: it excludes dashboards.
 
-Forge itself has no `docs/forge/state.json`. This file applies the design phase's
-method to an existing surface. It is not a phase approval for a Forge project.
+Tags: Direction adjectives and Motion stance are `[you]` (confirmed 2026-12-23).
+Tokens, Components and Layout are `[repo]` from `dashboard/style.css`,
+`dashboard/app.js` and `dashboard/index.html`.
 
 ## Direction
 
@@ -31,6 +36,8 @@ done.
 - **Must not feel like:** a generic SaaS analytics template (gradient KPI
   tiles, glow, charts for the sake of charts).
 
+Adjectives and anti-adjective: [you]
+
 **Started from:** a built-in direction (no brand exists), reasoned from the name
 "Forge" and the phase model. The look was chosen from three mockups the user
 compared.
@@ -45,7 +52,8 @@ compared.
 ## Tokens
 
 All tokens are CSS custom properties in `dashboard/style.css` `:root`. The
-theme follows `prefers-color-scheme`. Dark is designed first.
+theme follows `prefers-color-scheme`. Dark is designed first. [repo]
+`dashboard/style.css:3–43`
 
 ### Colour
 
@@ -92,7 +100,7 @@ No web fonts: the page is local and must open with no network.
 ## Components
 
 - **Header** — brand mark (inline SVG flame, no emoji), tabs, sync status, **Optimise button with a count** of near-duplicate pairs. The button shows on every tab. It is disabled with a reason when `claude` is not on PATH or a run is going.
-- **Tabs** — Floor · Lessons · Companions · Help. One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
+- **Tabs** — Floor · Lessons · Companions · How Forge works · Settings · Help. [repo] `dashboard/app.js:80` One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
 - **Getting started checklist** — four steps, each done or not **from real data**, never from clicks: (1) projects found (2) a project has `docs/forge/state.json` (3) project or library lessons exist (4) no near-duplicate pairs left. Progress ring shows done/4. "Hide" stores the choice in `localStorage`. It comes back by itself only while there are no projects at all.
 - **Section hint** — one line under a card title, 2px ember rule on the left, muted text. Says what the section is and what to do. Every card has one, at most one.
 - **Pipeline board** — four columns: scope, architect, design, build. Header shows the phase number, name and count. An empty column shows a dashed box with one line about that phase. Repos with no Forge state (`no-state`, `no-forge`) go in a fifth, collapsed lane "Not on Forge (n)" under the board, not in a phase column.
@@ -118,6 +126,8 @@ No web fonts: the page is local and must open with no network.
 - **Easing:** enter `cubic-bezier(.2,.8,.2,1)` · exit `cubic-bezier(.4,0,1,1)` · no spring.
 - **Never animate:** tab switches, filter and search typing, poll updates (sync, Optimise progress), keyboard-initiated actions, chart redraws after a refresh.
 - `prefers-reduced-motion: reduce`: every transition becomes 0ms. State changes still show by colour and text.
+
+Motion stance: [you] (kept as is, 2026-12-23)
 
 ## Voice
 

@@ -1,0 +1,12 @@
+{
+  "phase": "design",
+  "origin": "adopted",
+  "sizeClass": "product",
+  "hasUI": true,
+  "approvals": {
+    "scope": "2026-12-23T20:37:55.741Z",
+    "architecture": "2026-12-23T20:41:48.567Z",
+    "design": "2026-12-23T20:43:13.738Z"
+  },
+  "escalation": null
+}
