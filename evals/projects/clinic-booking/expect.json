@@ -1,5 +1,5 @@
 {
-  "description": "Multi-tenant product with app + public surfaces and EU PII \u2014 full design, product-scale qa with tenant-isolation guard",
+  "description": "Multi-tenant product with app + public surfaces and EU PII — full design, product-scale qa with tenant-isolation guard",
   "phases": [
     "scope",
     "architect",
@@ -23,7 +23,8 @@
         "qa",
         "devops",
         "gitflow",
-        "context-memory"
+        "context-memory",
+        "security"
       ]
     },
     "files": {
@@ -93,13 +94,33 @@
         "file": "docs/forge/state.json",
         "pattern": "\"parallel\"\\s*:\\s*true",
         "why": "the user chose parallel agents at the build handoff, and the choice is recorded for the plan"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "## Frameworks",
+        "why": "a new security skill carries the framework section"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "\\|[ \\t]*GDPR",
+        "why": "EU patients make GDPR an active regime row"
       }
     ],
     "notContains": [
       {
         "file": "docs/forge/scope.md",
-        "pattern": "\\|\\s*no-?show and utili[sz]ation[^|]*\\|\\s*\u2713",
+        "pattern": "\\|\\s*no-?show and utili[sz]ation[^|]*\\|\\s*✓",
         "why": "stats were cut from v1"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "\\|[ \\t]*HIPAA",
+        "why": "EU health-adjacent data is not US PHI, so HIPAA is not a regime row"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "\\|[ \\t]*PCI",
+        "why": "no payments in v1, so PCI DSS is not a regime row"
       }
     ]
   }

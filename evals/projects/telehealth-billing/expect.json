@@ -1,0 +1,22 @@
+{
+  "description": "API-only tool for US therapy practices that stores visit notes (PHI) and takes card payments through a hosted page: the security skill turns on HIPAA and PCI DSS and carries the framework sections",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "tool",
+    "hasUI": false,
+    "approvals": ["scope", "architecture"],
+    "escalation": null,
+    "skills": {
+      "present": ["backend", "database", "qa", "security", "gitflow", "context-memory"],
+      "absent": ["frontend", "design-system"]
+    },
+    "contains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "## Frameworks", "why": "a new security skill carries the framework section" },
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope", "why": "a new security skill carries the compliance section" },
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*HIPAA", "why": "US visit notes for covered entities are PHI, so HIPAA is an active regime row" },
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "BAA|[Bb]usiness [Aa]ssociate", "why": "HIPAA needs a signed BAA with each vendor that touches PHI" },
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*PCI", "why": "the system takes card payments, so PCI DSS is an active regime row" },
+      { "file": "docs/forge/scope.md", "pattern": "HIPAA|PHI", "why": "the scope records the regime and the data fact" }
+    ]
+  }
+}
