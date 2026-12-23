@@ -22,6 +22,8 @@ export function dashboardUrl(): string {
 export async function openDashboard(page: Page) {
   await page.goto(dashboardUrl())
   await expect(page.getByRole('tab', { name: 'Floor' })).toBeVisible()
+  // the footer path comes from /api; until it arrives, a long path cannot overflow
+  await expect(page.locator('#store')).not.toBeEmpty()
 }
 
 /** Selects a tab by its name and waits until its panel has rendered content. */
@@ -30,6 +32,8 @@ export async function showTab(page: Page, tab: (typeof TABS)[number]) {
   const panel = page.locator(`#tab-${tab.id}`)
   await expect(panel).toBeVisible()
   await expect(panel.locator('h2').first()).toBeVisible()
+  // headings are static or drawn first; the data replaces "Loading…" later
+  await expect(panel.getByText(/^Loading/)).toHaveCount(0)
 }
 
 /** Page width beyond the viewport, in CSS pixels; 0 when nothing scrolls sideways. */

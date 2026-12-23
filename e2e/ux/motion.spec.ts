@@ -9,16 +9,20 @@ test('the fold chevron animates with motion allowed', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await openDashboard(page)
   await showTab(page, TABS[3])
-  expect(await page.locator(chevron).first().evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0.16s')
+  await expect(page.locator(chevron).first()).toHaveCSS('transition-duration', '0.16s')
 })
 
 test('nothing animates under reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openDashboard(page)
   await showTab(page, TABS[3])
-  expect(await page.locator(chevron).first().evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
-  const animated = await page.evaluate(() => [...document.querySelectorAll('body *')]
-    .filter(el => { const cs = getComputedStyle(el); return cs.animationName !== 'none' && cs.animationDuration !== '0s' })
-    .map(el => el.tagName.toLowerCase() + '.' + [...el.classList].join('.')))
+  await expect(page.locator(chevron).first()).toHaveCSS('transition-duration', '0s')
+  // any element with an animation or a transition longer than 0s, on any property
+  const animated = await page.evaluate(() => {
+    const moves = (d: string) => d.split(',').some(t => parseFloat(t) > 0)
+    return [...document.querySelectorAll('body *')]
+      .filter(el => { const cs = getComputedStyle(el); return (cs.animationName !== 'none' && moves(cs.animationDuration)) || moves(cs.transitionDuration) })
+      .map(el => el.tagName.toLowerCase() + '.' + [...el.classList].join('.'))
+  })
   expect(animated).toEqual([])
 })

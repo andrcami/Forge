@@ -39,10 +39,11 @@ binding decisions (`docs/forge/architecture.md`), and `DESIGN.md`. Size class:
 | Unit / integration | vitest (node) | `tests/*.test.ts` | `npm run verify` |
 | Behavioural (model-run) | eval harness in Claude Code | `evals/projects/*` | `npm run eval` (see `run-evals` skill) |
 | Plugin evals | `claude plugin eval` | `plugin-evals/*` | see `plugin-evals/` |
-| E2E (dashboard UI) | none | — | missing |
+| E2E (dashboard UI) | Playwright + axe | `e2e/**/*.spec.ts` | `npm run e2e` |
 
 Confirm every path above is inside its runner's include glob
-(`vitest.config.ts`: `tests/**/*.test.ts`). A directory outside it never runs
+(`vitest.config.ts`: `tests/**/*.test.ts`; `playwright.config.ts`:
+`testDir: './e2e'`). A directory outside it never runs
 and stays green.
 
 ## Flow-to-test map

@@ -26,15 +26,22 @@ export default async function globalSetup() {
   })
   let log = ''
   const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the dashboard did not start in 30s:\n${log}`)), 30_000)
+    // on a failed start, stop the server and remove the temporary HOME before rejecting
+    const fail = (message: string) => {
+      clearTimeout(timer)
+      child.kill()
+      rm(tmp, { recursive: true, force: true, maxRetries: 5 }).finally(() => reject(new Error(message)))
+    }
+    const timer = setTimeout(() => fail(`the dashboard did not start in 30s:\n${log}`), 30_000)
     const read = (b: Buffer) => {
       log += b.toString()
       const m = log.match(/Forge dashboard: (http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+)/)
-      if (m) { clearTimeout(timer); resolve(m[1]) }
+      if (m) { clearTimeout(timer); child.off('exit', early); resolve(m[1]) }
     }
+    const early = (code: number | null) => fail(`the dashboard exited with ${code}:\n${log}`)
     child.stdout.on('data', read)
     child.stderr.on('data', read)
-    child.once('exit', code => { clearTimeout(timer); reject(new Error(`the dashboard exited with ${code}:\n${log}`)) })
+    child.once('exit', early)
   })
   process.env.FORGE_DASHBOARD_URL = url
 

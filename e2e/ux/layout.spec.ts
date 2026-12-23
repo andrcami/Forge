@@ -10,7 +10,7 @@ for (const theme of THEMES) {
       await openDashboard(page)
       for (const tab of TABS) {
         await showTab(page, tab)
-        expect(await sidewaysOverflow(page), `${tab.name} is wider than ${width}px`).toBe(0)
+        await expect.poll(() => sidewaysOverflow(page), { message: `${tab.name} is wider than ${width}px` }).toBe(0)
       }
     })
   }
@@ -33,7 +33,7 @@ test('under 700px tables stack, each value beside its column name', async ({ pag
   await showTab(page, TABS[3]) // How Forge works
   const cell = page.locator('#tab-explainer .table-wrap td[data-label="What it does"]').first()
   await expect(cell).toBeVisible()
-  expect(await cell.evaluate(td => getComputedStyle(td).display)).toBe('grid')
+  await expect(cell).toHaveCSS('display', 'grid')
   expect(await cell.evaluate(td => getComputedStyle(td, '::before').content)).toBe('"What it does"')
 })
 
@@ -41,6 +41,6 @@ test('at 1280px tables stay tables and the header stays on screen', async ({ pag
   await page.setViewportSize({ width: 1280, height: 900 })
   await openDashboard(page)
   await showTab(page, TABS[3])
-  expect(await page.locator('#tab-explainer table').first().evaluate(t => getComputedStyle(t).display)).toBe('table')
-  expect(await page.locator('body > header').evaluate(h => getComputedStyle(h).position)).toBe('sticky')
+  await expect(page.locator('#tab-explainer table').first()).toHaveCSS('display', 'table')
+  await expect(page.locator('body > header')).toHaveCSS('position', 'sticky')
 })
