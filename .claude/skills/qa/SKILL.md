@@ -39,10 +39,11 @@ binding decisions (`docs/forge/architecture.md`), and `DESIGN.md`. Size class:
 | Unit / integration | vitest (node) | `tests/*.test.ts` | `npm run verify` |
 | Behavioural (model-run) | eval harness in Claude Code | `evals/projects/*` | `npm run eval` (see `run-evals` skill) |
 | Plugin evals | `claude plugin eval` | `plugin-evals/*` | see `plugin-evals/` |
-| E2E (dashboard UI) | none | — | missing |
+| E2E (dashboard UI) | Playwright + axe | `e2e/**/*.spec.ts` | `npm run e2e` |
 
 Confirm every path above is inside its runner's include glob
-(`vitest.config.ts`: `tests/**/*.test.ts`). A directory outside it never runs
+(`vitest.config.ts`: `tests/**/*.test.ts`; `playwright.config.ts`:
+`testDir: './e2e'`). A directory outside it never runs
 and stays green.
 
 ## Flow-to-test map
@@ -52,14 +53,25 @@ and stays green.
 | New project phases | `tests/blueprint.test.ts`, `tests/cli.test.ts`; evals `scope-thin`, `bookclub-picks`, `clinic-booking`, `csv-dedupe`, `stock-holds`, `studio-membership`, `telehealth-billing`, `webhook-relay`, `bakery-landing` | covered |
 | Adopt an existing repo | `tests/adopt.test.ts`; evals `adopt-conflict`, `adopt-go-service`, `adopt-no-tests`, `adopt-resume` | covered |
 | Review and harvest | `tests/review.test.ts`, `tests/lesson-checkpoint.test.ts`; evals `review-*`, `harvest-*` | covered |
-| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered (server); browser e2e missing |
+| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion) |
 
 ## UI/UX checks
 
-No automated browser checks exist yet. Until they do, run the `design-system`
-skill's review gate by hand: both themes at 1280, 900 and 390px; keyboard path
-through tabs, board and Apply; contrast; reduced motion. A Playwright + axe
-suite for the dashboard is a follow-up in `docs/context/status.md`.
+`npm run e2e` runs the `design-system` review gate in a real browser (Playwright,
+`e2e/`; CI job `e2e`). `e2e/global-setup.ts` starts the dashboard against a
+temporary HOME, so a run never touches your library or running dashboard.
+Locally it uses your installed Chrome; CI installs Chromium.
+
+- `e2e/ux/layout.spec.ts` — no tab scrolls sideways, both themes at 1280, 900
+  and 390px; tabs wrap and tables stack under 700px.
+- `e2e/ux/a11y.spec.ts` — axe, WCAG 2.1 AA (contrast included), every tab, both
+  themes, at 1280 and 390px; the explainer with every fold open.
+- `e2e/ux/keyboard.spec.ts` — arrow keys on the tabs and the rail; folds.
+- `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
+  motion.
+
+Still by hand: the Floor board and Apply (they need a registered project and an
+Optimise run). Add a spec when a change touches them.
 
 ## Before the PR
 
@@ -75,12 +87,14 @@ suite for the dashboard is a follow-up in `docs/context/status.md`.
 ## Reference
 
 `references/qa/testing.md` (layers, scaling) · `references/qa/playwright.md`
-(e2e and UI/UX recipes, for the missing dashboard suite)
+(e2e and UI/UX recipes)
 
 ## Lessons
 
 <!-- Filled by forge-harvest. Each line: the rule, then a one-clause source.
      Prune stale lines in the same pass as you add new ones. -->
+
+- Wait for the loaded data, not a static heading, before a layout or axe check: tab headings render before `/api` data (dashboard-e2e review).
 
 Rules (confirmed in the library):
 

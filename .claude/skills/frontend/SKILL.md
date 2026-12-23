@@ -32,6 +32,7 @@ Settled by the architecture decision (`docs/forge/architecture.md`) and
 
 - Run it: `npm run forge -- dashboard` (opens `http://127.0.0.1:<port>/?t=<token>`)
 - Dashboard tests: `npx vitest run tests/dashboard-*.test.ts tests/explainer.test.ts tests/icons.test.ts`
+- Browser checks (the design-system review gate): `npm run e2e` (Playwright, `e2e/`)
 - Full check: `npm run verify`
 
 ## Reference
