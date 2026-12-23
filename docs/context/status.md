@@ -22,7 +22,11 @@
 
 Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
 
-1. **Windows test failures** — 3 tests fail on Windows, pass in CI (Ubuntu):
+1. **Windows test failures** — 3 tests fail on Windows, and a 4th is flaky
+   there; all pass in CI (Ubuntu):
+   - `tests/setup.test.ts` "clones an empty repo, seeds it, pushes, writes the
+     config, and the library works" — flaky: 5000ms timeout, then `EBUSY` on
+     rmdir of the temp clone.
    - `tests/cli.test.ts` "writes all of a large --json output to a pipe before
      it exits" — `spawn ...\bin\forge ENOENT` (a shell script cannot be spawned
      directly on Windows).
