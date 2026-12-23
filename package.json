@@ -7,9 +7,9 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "node scripts/vitest.mjs run",
     "typecheck": "tsc --noEmit",
-    "verify": "tsc --noEmit && vitest run",
+    "verify": "tsc --noEmit && node scripts/vitest.mjs run",
     "eval": "tsx evals/src/run.ts",
     "eval:check": "tsx evals/src/run.ts check",
     "eval:receipt": "tsx evals/src/receipt.ts check",
