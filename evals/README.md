@@ -37,7 +37,8 @@ tool. It approves two kinds and denies every other prompt:
   rule does not match, while they stay in the workspace. Denied: `$`
   expansions, subshells, loops, heredocs, redirects to files, a part that only
   sets a variable, paths outside the workspace (read-only programs such as
-  `cat` and `ls` may also read the plugin directories), `cd` out of the
+  `cat` and `ls` may also read the plugin directories, and `node` may run a
+  script from them, such as Archify's CLI), `cd` out of the
   workspace, and assignments to `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and the
   like. `docker` is not approved: tests start their containers through the
   project's own commands. These checks are best effort, not a sandbox (`npm`,

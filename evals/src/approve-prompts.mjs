@@ -25,8 +25,9 @@
  *   input redirects, output redirects to a file); a part that only sets a
  *   variable; a path that is a home path, or absolute or `..`-relative outside
  *   the workspace (read-only programs may also read the other roots, the
- *   plugin's own files); cd out of the workspace; and assignments to variables
- *   that change what runs (PATH, NODE_OPTIONS, LD_*, GIT_*, ...).
+ *   plugin's own files, and node may run a script from them); cd out of the
+ *   workspace; and assignments to variables that change what runs (PATH,
+ *   NODE_OPTIONS, LD_*, GIT_*, ...).
  *
  *   These are best-effort checks on argv, not a sandbox: npm, npx and node run
  *   any code they are given. They keep a run from wandering by accident; the
@@ -172,7 +173,11 @@ export function refusal(command, { workspace, programs, roots = [] }) {
     // relative paths below are read from the workspace, which is only sound while cd stays inside it
     if (program === 'cd' && (!args[0] || !under(own[0], resolve(workspace, args[0]))))
       return 'it changes to a directory outside the workspace'
-    const bad = args.find(w => outside(w, workspace, READ_ONLY.has(program) ? readable : own))
+    // node may run a script from a plugin's own files (Archify's CLI, for one):
+    // the script is the first word that is not an option. Every other word,
+    // its arguments included, stays in the workspace.
+    const script = program === 'node' ? args.findIndex(w => !w.startsWith('-')) : -1
+    const bad = args.find((w, i) => outside(w, workspace, READ_ONLY.has(program) || i === script ? readable : own))
     if (bad) return `${bad} is outside the workspace`
   }
   return null
