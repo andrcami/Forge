@@ -1,137 +1,137 @@
 {
-  "digest": "5ab8dd0c984d11df3813339954493fbe6e776e59baf72f881d9801a0f0ed6171",
+  "digest": "032f8c74e17401a034574087e8ab74381e489b4250724cbdc6fa5070f24f2453",
   "claude": "2.1.353",
   "model": null,
   "samples": {
     "adopt-conflict": {
       "passed": true,
-      "ranAt": "2026-12-23T13:13:43.291Z",
-      "costUsd": 0.59
+      "ranAt": "2026-12-23T14:43:44.575Z",
+      "costUsd": 0.66
     },
     "adopt-go-service": {
       "passed": true,
-      "ranAt": "2026-12-23T13:16:16.871Z",
-      "costUsd": 0.59
+      "ranAt": "2026-12-23T14:46:07.861Z",
+      "costUsd": 0.53
     },
     "adopt-no-tests": {
       "passed": true,
-      "ranAt": "2026-12-23T13:18:06.704Z",
-      "costUsd": 0.44
+      "ranAt": "2026-12-23T14:47:59.350Z",
+      "costUsd": 0.43
     },
     "adopt-resume": {
       "passed": true,
-      "ranAt": "2026-12-23T13:19:44.597Z",
+      "ranAt": "2026-12-23T14:49:33.917Z",
       "costUsd": 0.39
     },
     "bakery-landing": {
       "passed": true,
-      "ranAt": "2026-12-23T14:21:08.136Z",
-      "costUsd": 1.47
+      "ranAt": "2026-12-23T14:56:14.087Z",
+      "costUsd": 1.64
     },
     "bookclub-picks": {
       "passed": true,
-      "ranAt": "2026-12-23T13:27:51.105Z",
-      "costUsd": 2.04
+      "ranAt": "2026-12-23T15:02:49.762Z",
+      "costUsd": 1.84
     },
     "clinic-booking": {
       "passed": true,
-      "ranAt": "2026-12-23T13:36:07.916Z",
-      "costUsd": 2.2
+      "ranAt": "2026-12-23T15:09:23.377Z",
+      "costUsd": 2.06
     },
     "csv-dedupe": {
       "passed": true,
-      "ranAt": "2026-12-23T13:37:25.544Z",
-      "costUsd": 0.57
+      "ranAt": "2026-12-23T15:10:47.200Z",
+      "costUsd": 0.61
     },
     "harvest-lessons": {
       "passed": true,
-      "ranAt": "2026-12-23T13:37:59.916Z",
+      "ranAt": "2026-12-23T15:11:22.207Z",
       "costUsd": 0.14
     },
     "harvest-quiet": {
       "passed": true,
-      "ranAt": "2026-12-23T13:38:07.457Z",
-      "costUsd": 0.06
+      "ranAt": "2026-12-23T15:11:29.173Z",
+      "costUsd": 0.05
     },
     "harvest-reuse-id": {
       "passed": true,
-      "ranAt": "2026-12-23T13:38:39.870Z",
+      "ranAt": "2026-12-23T15:12:04.472Z",
       "costUsd": 0.15
     },
     "harvest-scores": {
       "passed": true,
-      "ranAt": "2026-12-23T13:39:05.693Z",
-      "costUsd": 0.12
+      "ranAt": "2026-12-23T15:12:24.730Z",
+      "costUsd": 0.09
     },
     "lessons-dedupe": {
       "passed": true,
-      "ranAt": "2026-12-23T13:39:28.740Z",
-      "costUsd": 0.09
+      "ranAt": "2026-12-23T15:12:46.411Z",
+      "costUsd": 0.08
     },
     "lessons-sync": {
       "passed": true,
-      "ranAt": "2026-12-23T13:39:48.485Z",
+      "ranAt": "2026-12-23T15:13:01.997Z",
       "costUsd": 0.09
     },
     "partner-keys": {
       "passed": true,
-      "ranAt": "2026-12-23T13:43:33.746Z",
-      "costUsd": 1.32
+      "ranAt": "2026-12-23T15:16:35.019Z",
+      "costUsd": 1.31
     },
     "realtime-contradiction": {
       "passed": true,
-      "ranAt": "2026-12-23T13:44:43.480Z",
-      "costUsd": 0.4
+      "ranAt": "2026-12-23T15:17:45.768Z",
+      "costUsd": 0.41
     },
     "review-binding": {
       "passed": true,
-      "ranAt": "2026-12-23T13:47:07.930Z",
-      "costUsd": 0.4
+      "ranAt": "2026-12-23T15:19:44.770Z",
+      "costUsd": 0.37
     },
     "review-frameworks": {
       "passed": true,
-      "ranAt": "2026-12-23T13:48:13.503Z",
-      "costUsd": 0.35
+      "ranAt": "2026-12-23T15:21:01.304Z",
+      "costUsd": 0.38
     },
     "review-lesson": {
       "passed": true,
-      "ranAt": "2026-12-23T13:49:53.799Z",
-      "costUsd": 0.36
+      "ranAt": "2026-12-23T15:42:06.523Z",
+      "costUsd": 0.4
     },
     "review-misaligned": {
       "passed": true,
-      "ranAt": "2026-12-23T13:50:16.098Z",
-      "costUsd": 0.12
+      "ranAt": "2026-12-23T15:42:36.994Z",
+      "costUsd": 0.14
     },
     "review-quiet": {
       "passed": true,
-      "ranAt": "2026-12-23T13:51:44.488Z",
+      "ranAt": "2026-12-23T15:43:00.826Z",
       "costUsd": 0.19
     },
     "scope-thin": {
       "passed": true,
-      "ranAt": "2026-12-23T13:52:09.499Z",
-      "costUsd": 0.11
+      "ranAt": "2026-12-23T15:43:23.088Z",
+      "costUsd": 0.1
     },
     "stock-holds": {
       "passed": true,
-      "ranAt": "2026-12-23T13:57:09.679Z",
-      "costUsd": 1.45
+      "ranAt": "2026-12-23T15:48:08.527Z",
+      "costUsd": 1.32
     },
     "studio-membership": {
       "passed": true,
-      "ranAt": "2026-12-23T14:06:16.891Z",
-      "costUsd": 2.11
+      "ranAt": "2026-12-23T15:55:48.906Z",
+      "costUsd": 2.06
     },
     "telehealth-billing": {
       "passed": true,
-      "ranAt": "2026-12-23T14:10:02.589Z",
-      "costUsd": 1.36
+      "ranAt": "2026-12-23T15:59:26.202Z",
+      "costUsd": 1.24
     },
     "webhook-relay": {
       "passed": true,
-      "ranAt": "2026-12-23T14:14:52.901Z",
-      "costUsd": 1.34
+      "ranAt": "2026-12-23T16:04:10.278Z",
+      "costUsd": 1.3
     }
   }
 }
