@@ -140,7 +140,7 @@ No web fonts: the page is local and must open with no network.
 
 - Single column of cards, max width 1280px, centred. Page padding 24px.
 - Floor order: checklist (when shown) → pipeline board → row of three (library 1.4fr · status 1fr · companions 1fr) → project detail when a card is selected.
-- **Breakpoints:** ≥1100px as above. 700–1099px: board becomes 2×2, the row of three stacks to 1 + 2. <700px: board is one column per phase stacked, cards full width, header tabs scroll sideways.
+- **Breakpoints:** ≥1100px as above. 700–1099px: board becomes 2×2, the row of three stacks to 1 + 2. <700px: board is one column per phase stacked, cards full width; the header tabs wrap to a second row (no tab hidden off-screen) and the header scrolls with the page; tables stack one block per row, each value beside its column name; nothing is wider than the screen.
 - Density: medium. A board column shows up to 6 cards and then "+n more".
 - **How Forge works:** ≥1100px rail 310px + sheet, side by side, the rail sticky while the sheet scrolls. 700–1099px: rail 260px. <700px: the rail stacks above the sheet; selecting a step scrolls to the sheet (instant under reduced motion).
 

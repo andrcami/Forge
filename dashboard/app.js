@@ -753,8 +753,8 @@ function renderCompanions() {
       h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
       h('td', null, needsUpdate(r) ? h('code', { text: r.update }) : null)))
   }
-  card.append(h('div', { class: 'table-wrap' }, h('table', null,
-    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { text: t })))),
+  card.append(tableWrap(h('table', null,
+    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   root.append(card)
   root.append(optionalCard(o))
@@ -792,8 +792,8 @@ function optionalCard(o) {
         h('pre', { text: run.error || run.output }))))
     }
   }
-  card.append(h('div', { class: 'table-wrap' }, h('table', null,
-    h('thead', null, h('tr', null, ['Plugin', 'What it does', 'State', 'Add'].map(t => h('th', { text: t })))),
+  card.append(tableWrap(h('table', null,
+    h('thead', null, h('tr', null, ['Plugin', 'What it does', 'State', 'Add'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   if (!o.installAvailable && rows.some(r => r.state !== 'installed')) {
     card.append(h('p', { class: 'muted small', text: 'The claude CLI was not found, so the dashboard cannot install. Copy the command into a terminal.' }))
@@ -814,6 +814,27 @@ async function installOptional(name) {
   await loadOverview()
   if (currentTab === 'companions') renderCompanions()
   else if (currentTab === 'floor') renderFloor()
+}
+
+/**
+ * Wraps a table for every width: it scrolls sideways when wide, and under 700px
+ * the stylesheet stacks each row, so each cell gets its column name as data-label.
+ * The ARIA roles keep the table semantics that display: block removes in some browsers.
+ */
+function tableWrap(table) {
+  const heads = [...table.tHead.rows[0].cells].map(c => c.textContent)
+  table.setAttribute('role', 'table')
+  for (const row of table.querySelectorAll('tr')) {
+    row.setAttribute('role', 'row')
+    let col = 0
+    for (const cell of row.cells) {
+      if (cell.tagName === 'TD') { cell.setAttribute('role', 'cell'); if (heads[col]) cell.dataset.label = heads[col] }
+      else cell.setAttribute('role', cell.scope === 'rowgroup' ? 'rowheader' : 'columnheader')
+      col += cell.colSpan
+    }
+  }
+  for (const g of table.querySelectorAll('thead, tbody')) g.setAttribute('role', 'rowgroup')
+  return h('div', { class: 'table-wrap' }, table)
 }
 
 // ---------- how Forge works ----------
@@ -1118,10 +1139,10 @@ function skillsCard(x) {
       h('td', null, h('a', { href: `https://github.com/${c.repo}`, target: '_blank', rel: 'noopener', text: c.repo }))))))
   return h('div', { class: 'card' },
     h('h2', { text: 'All Forge skills' }),
-    h('div', { class: 'table-wrap' }, table),
+    tableWrap(table),
     h('h2', { class: 'sub-h', text: 'Companion skills' }),
     hint('Forge is tested with these plugins at the tag shown. The Companions tab shows what you have installed.'),
-    h('div', { class: 'table-wrap' }, compTable))
+    tableWrap(compTable))
 }
 
 function conceptsCard(x) {
