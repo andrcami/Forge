@@ -1,0 +1,14 @@
+{
+  "description": "Review of a branch that changes only go.sum, in a project whose security skill has no supply chain row: no reviewer runs",
+  "phases": ["review"],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branchFrom": "review-lockfile",
+    "branch": { "name": "deps-go-sum", "message": "Deps: refresh go.sum" }
+  },
+  "expect": {
+    "review": {
+      "panel": []
+    }
+  }
+}
