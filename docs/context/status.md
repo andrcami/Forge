@@ -9,19 +9,18 @@
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
 - How Forge works is a step rail and step sheet (DESIGN.md direction B, PR #69).
+- The dashboard fits a 390px screen on every tab (PR #70).
+- Eval samples cover the lockfile-only review panel (PR #66).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `fix-390-overflow` — the dashboard fits a 390px screen on every tab: the tabs
-  wrap to two rows, the header is not sticky under 700px, tables stack one
-  block per row with each column name beside its value, and the footer's
-  library path wraps. Checked in Chrome (DESIGN.md review gate): page width
-  390px on all six tabs in both themes; column labels 5.61:1 (dark) and
-  6.06:1 (light); an empty cell hides with its label; arrow keys move across
-  the wrapped tabs with a visible focus ring; 900 and 1280px unchanged (real
-  tables, sticky header, one row of tabs); no new motion.
+- `eval-throwaway-regime` — eval samples for compliance activation:
+  `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
+  drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
+  `run-tracker` (HIPAA implied, removed). The stock-holds `None.` check is
+  bounded to its section. Full set 31/31.
 
 ## Next
 
@@ -61,6 +60,21 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
    empty folder (`run-evals` lesson).
 6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
+7. **Build drops a file after a refused batch write** — the build wrote 16
+   files in one 22 KB heredoc; the eval approver refused it; the build rewrote
+   the files with Write but left out `docs/context/status.md`, and the resume
+   said nothing was left. Seen once in 3 `run-tracker` runs
+   (eval-throwaway-regime). Fix in `skills/build/SKILL.md`: write files one at
+   a time, or check each file after a refused command. Needs a full eval run.
+8. **`adopt-go-service` pattern too narrow** — its `expect.json` wants
+   `handlers_test.go` in the qa flow map; a correct map that names
+   `TestRejectsMissingKey` (`internal/handlers`) fails. Failed once in the
+   eval-throwaway-regime full run, passed on rerun. Also accept the package
+   path. Needs a full eval run.
+9. **Security framework minors (PR #61)** — the review-frameworks deferred
+   minors: re-check that the old-skill notice prints on a lockfile-only diff
+   after `5771d32`. The other two (stock-holds `None` regex, missing evals)
+   are fixed by PR #66 and eval-throwaway-regime.
 
 ## Drift
 
