@@ -1,0 +1,21 @@
+{
+  "description": "API-only tool that stores US runners' heart-rate data, with no regime named: a proposed HIPAA is removed by the user, so the security skill has no active regime and the scope records the answer",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "tool",
+    "hasUI": false,
+    "approvals": ["scope", "architecture"],
+    "escalation": null,
+    "skills": {
+      "present": ["backend", "qa", "security", "gitflow", "context-memory"],
+      "absent": ["frontend", "design-system"]
+    },
+    "contains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope[\\s\\S]{0,200}None\\.", "why": "the user removed every proposed regime, so the section says None." },
+      { "file": "docs/forge/scope.md", "pattern": "HIPAA|PHI", "why": "the scope's compliance line records that HIPAA (PHI) was considered and ruled out" }
+    ],
+    "notContains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*(HIPAA|GDPR|PCI)", "why": "a removed regime never becomes an active row" }
+    ]
+  }
+}

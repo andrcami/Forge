@@ -1,0 +1,22 @@
+{
+  "description": "API-only tool that stores EU readers' names and emails, with no regime named: Forge proposes GDPR from the data, the user keeps it, and the security skill turns it on",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "tool",
+    "hasUI": false,
+    "approvals": ["scope", "architecture"],
+    "escalation": null,
+    "skills": {
+      "present": ["backend", "qa", "security", "gitflow", "context-memory"],
+      "absent": ["frontend", "design-system"]
+    },
+    "contains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope", "why": "a new security skill carries the compliance section" },
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*GDPR", "why": "EU residents' personal data implies GDPR; the user kept it, so it is an active regime row" },
+      { "file": "docs/forge/scope.md", "pattern": "GDPR", "why": "the scope's compliance line records the proposed regime and the user's answer" }
+    ],
+    "notContains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*(HIPAA|PCI)", "why": "no health data and no card payments: those regimes stay off" }
+    ]
+  }
+}
