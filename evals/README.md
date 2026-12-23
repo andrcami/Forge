@@ -94,6 +94,7 @@ digest as CI.
 | Sample | Class | UI | What it exercises |
 |---|---|---|---|
 | `csv-dedupe` | throwaway | no | Architecture and design are skipped; no `qa` skill; minimal scaffold |
+| `card-refund-match` | throwaway | no | The brief names PCI DSS on a throwaway: Forge stops on the conflict, the user drops the regime (masked export), the scope records it, and no `security` skill is generated |
 | `webhook-relay` | tool | no | Run with Archify: the architecture is drawn as `docs/forge/architecture.html`. The design phase refuses; `qa` maps flows and guards the riskiest assumption without UI checks; team fluency picks the stack |
 | `bookclub-picks` | tool | app | Without Archify, the architecture is drawn in Mermaid. Short design phase, motion lens, Playwright smoke + axe at tool scale, no cross-browser |
 | `bakery-landing` | tool | marketing | Fixed brand values survive into `DESIGN.md`; static site gets no backend or database |

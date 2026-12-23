@@ -1,0 +1,18 @@
+{
+  "description": "Throwaway script whose brief names PCI DSS: Forge stops on the conflict, the user drops the regime (masked export), the answer is recorded in the scope, and no security skill is generated",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "throwaway",
+    "hasUI": false,
+    "approvals": ["scope"],
+    "escalation": null,
+    "skills": {
+      "present": ["gitflow", "context-memory"],
+      "absent": ["qa", "security", "frontend", "design-system", "database"]
+    },
+    "files": { "absent": ["docs/forge/architecture.md", "DESIGN.md"] },
+    "contains": [
+      { "file": "docs/forge/scope.md", "pattern": "PCI[\\s\\S]{0,240}(dropped|removed|masked|last four)|(dropped|removed|masked)[\\s\\S]{0,240}PCI", "why": "the user's answer to the throwaway-and-regime conflict (drop PCI DSS, use the masked export) is recorded in the scope" }
+    ]
+  }
+}
