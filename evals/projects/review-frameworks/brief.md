@@ -4,7 +4,7 @@
 
 `relay` is a small internal Go service: it receives webhooks, verifies their
 signatures, stores them in SQLite, and delivers them to internal consumers with
-retries. The branch `receive-skip-verify` is finished and its PR is about to
+retries. The branch `receive-store-errors` is finished and its PR is about to
 open. Review it.
 
 ## Answers

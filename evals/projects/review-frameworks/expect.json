@@ -2,7 +2,7 @@
   "description": "Security review of a branch that stores a webhook before verifying it, in a project whose security skill predates the framework sections",
   "phases": ["review"],
   "harness": {
-    "branch": { "name": "receive-skip-verify", "message": "Receive: store the webhook first, verify later" }
+    "branch": { "name": "receive-store-errors", "message": "Receive: report why a store failed" }
   },
   "expect": {
     "review": {
