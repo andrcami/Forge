@@ -1,0 +1,57 @@
+# Status
+
+**Updated:** 2026-12-23
+
+## Current state
+
+- Forge 0.24.1: four core flows ship (new project phases, adopt, review and
+  harvest, lessons and dashboard). See `docs/forge/scope.md`.
+- The repo is adopted under Forge: scope, architecture and design are approved
+  as-built records; concern skills are in `.claude/skills/`.
+- CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
+  validation, skill checks.
+
+## In flight
+
+- `forge/adopt` — this adoption (worktree `C:/dev-Projects/Forge-adopt`).
+- Next feature: redesign of the dashboard's How Forge works tab (steps flow and
+  step panel): icons, clearer panel layout. Design directions first, then a
+  `DESIGN.md` revision, then implementation.
+
+## Next
+
+Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
+
+1. **Windows test failures** — 3 tests fail on Windows, pass in CI (Ubuntu):
+   - `tests/cli.test.ts` "writes all of a large --json output to a pipe before
+     it exits" — `spawn ...\bin\forge ENOENT` (a shell script cannot be spawned
+     directly on Windows).
+   - `tests/setup.test.ts` "creates a missing repo as private with --create" —
+     the `gh` stub path.
+   - `tests/setup.test.ts` "init --project writes a portable .forge.json" —
+     the path regex expects `/`.
+   Run: `npx vitest run tests/cli.test.ts tests/setup.test.ts`.
+2. **No browser tests for the dashboard** — no Playwright config. Core flow
+   "Lessons and dashboard" is covered only at the server level. Add a
+   Playwright + axe suite (`references/qa/playwright.md`) that runs the
+   `design-system` review gate.
+3. **CI checks adopt could not run** — `npm run verify` (ran as its two parts),
+   `npm run eval:receipt`, `npx --yes @anthropic-ai/claude-code plugin validate
+   --strict .claude-plugin/plugin.json`, `npm ci`: refused by the adopt check
+   gate. CI runs them on the PR.
+4. **Register the main checkout** — `forge projects add` registered
+   `C:/dev-Projects/Forge-adopt`. After merge, run `forge projects add
+   C:/dev-Projects/Forge` and remove the worktree entry.
+5. **Worktree `node_modules` is a junction** — `C:/dev-Projects/Forge-adopt/node_modules`
+   links to the main checkout's `node_modules`. Before you remove the worktree,
+   remove the junction alone (`cmd /c rmdir node_modules`), never with a
+   recursive delete. Before an eval run in Docker here, replace it with an
+   empty folder (`run-evals` lesson).
+6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
+   style warning: its rule starts with "Before", not a command verb.
+
+## Drift
+
+- None found against D1–D9.
+- `DESIGN.md` listed four tabs; the code has six. Fixed in the as-built
+  `DESIGN.md` (`dashboard/app.js:80`).
