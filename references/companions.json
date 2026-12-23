@@ -21,8 +21,8 @@
       "name": "taste-skill",
       "repo": "leonxlnx/taste-skill",
       "kind": "plugin",
-      "tag": "v2.5.1",
-      "commit": "f6b76575f949707b4e3c37cd86cb44b0b98643e8",
+      "tag": "v2.6.0",
+      "commit": "7de35f0ae302b709f3d3e402d637288bd0298632",
       "update": "/plugin marketplace update taste-skill, then /plugin update taste-skill@taste-skill"
     },
     {
@@ -39,8 +39,8 @@
       "repo": "tt-a1i/archify",
       "kind": "skill",
       "skill": "archify",
-      "tag": "v3.3.5",
-      "commit": "9045d28304f325409b5170198633bb653fc203b9",
+      "tag": "v3.4.0",
+      "commit": "50e924bcff4a9c89feb831b3ba94539e9cd84f72",
       "update": "npx skills@1.9.0 add tt-a1i/archify --skill archify"
     }
   ]

@@ -98,6 +98,18 @@ the files being merged.
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
   skill. (PR #44)
+- A pin-move PR can stay open while `main` releases new versions. Then its
+  version bump in `.claude-plugin/plugin.json` conflicts with `main`. Merge
+  `origin/main` into the pin-move branch before the full run. Set the version
+  to the next patch after the version on `main` in `plugin.json`,
+  `package.json` and `package-lock.json`
+  (`npm version <x.y.z> --no-git-tag-version`). (PR #41)
+- When a sample fails because a phase took a fallback path, read
+  `permission_denials` in the transcript of that phase in `docs/eval/`. The
+  eval approver can refuse a command, and then the phase takes another path.
+  In Docker, the workspace stays in the `<project>_work` volume after the
+  run. Read it with
+  `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
 - In a new worktree, copy `evals/docker/.env` from the main checkout before
   you run the evals in Docker. Git ignores the file, so a new worktree does
   not have it, and the eval container does not start. (PR #59)
