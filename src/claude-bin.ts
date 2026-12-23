@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 export interface ClaudeBinDeps {
   platform: NodeJS.Platform
@@ -43,6 +43,15 @@ export function resolveClaudeBin(deps: ClaudeBinDeps): string {
   if (root) candidates.push(join(root, ...PACKAGE_EXE))
   if (deps.env.APPDATA) candidates.push(join(deps.env.APPDATA, 'npm', 'node_modules', ...PACKAGE_EXE))
   return candidates.find(c => deps.exists(c)) ?? 'claude.exe'
+}
+
+/** True when `bin` names a file that exists, directly or on PATH. */
+export function binExists(bin: string, deps: ClaudeBinDeps): boolean {
+  if (isAbsolute(bin)) return deps.exists(bin)
+  const path = deps.env.PATH ?? deps.env.Path ?? ''
+  return path.split(deps.platform === 'win32' ? ';' : ':')
+    .filter(Boolean)
+    .some(dir => deps.exists(join(dir, bin)))
 }
 
 function quiet<T>(f: () => T, fallback: T): T {

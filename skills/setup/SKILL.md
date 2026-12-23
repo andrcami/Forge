@@ -155,8 +155,23 @@ Check whether this system's app-list file exists:
 - macOS: `~/Applications/Forge Dashboard.app`
 - Linux: `~/.local/share/applications/forge-dashboard.desktop`
 
-If it exists, stop here. If not, ask once: "Add a Forge Dashboard icon to your
+If it exists, go to step 11. If not, ask once: "Add a Forge Dashboard icon to your
 desktop and app list?"
 
 - **Yes:** run `forge dashboard shortcut`.
-- **No, or no answer:** skip.
+- **No, or no answer:** skip. Go to step 11.
+
+## 11. Optional plugins
+
+Run `forge optional`. It lists plugins that help in a Forge session but that
+Forge does not need. If each one says `installed`, stop here.
+
+For each one that is not installed, tell the user what it does (the line under
+its name), and that its hooks apply in every Claude Code session, not only
+Forge projects. Then ask once: "Install <name>?"
+
+- **Yes:** run `forge optional install <name>`. Show its output. Tell the user
+  to start a new Claude Code session to load it. If it fails, show the error
+  and the command it prints, so the user can run it.
+- **No, or no answer:** skip. Tell them the dashboard's Companions tab can
+  install it later.

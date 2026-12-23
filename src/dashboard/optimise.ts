@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../claude-bin.js'
+import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../claude-bin.js'
 import { styleWarnings, validateLesson, type Lesson } from '../lesson.js'
 import { SIMILAR_MIN, similarPairs, type SimilarPair } from '../similarity.js'
 import { withoutKeptApart } from './kept-apart.js'
@@ -23,15 +23,6 @@ export type RunClaude = (prompt: string) => Promise<string>
 const DEFAULT_TIMEOUT_MS = 120_000
 /** Overridden by FORGE_OPTIMISE_MODEL. */
 const DEFAULT_MODEL = 'sonnet'
-
-/** True when `bin` names a file that exists, directly or on PATH. */
-function binExists(bin: string, deps: ClaudeBinDeps): boolean {
-  if (isAbsolute(bin)) return deps.exists(bin)
-  const path = deps.env.PATH ?? deps.env.Path ?? ''
-  return path.split(deps.platform === 'win32' ? ';' : ':')
-    .filter(Boolean)
-    .some(dir => deps.exists(join(dir, bin)))
-}
 
 /**
  * A runner for `claude -p`, or null when the binary cannot be found. The CLI

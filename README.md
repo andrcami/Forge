@@ -116,6 +116,29 @@ Install it by following the graphify skill's own instructions. The graph is
 built through the skill (`/graphify`) and written to `graphify-out/`. Generated
 `CLAUDE.md` files mention the graph only when it was built.
 
+### Optional plugins
+
+These help in a Forge session, but Forge does not need them and its evals run
+without them. They are listed in `references/optional-plugins.json`.
+
+- [context-mode](https://github.com/mksglu/context-mode) keeps long command
+  output (test runs, diffs, logs) out of the context window. Commands run in a
+  sandbox and only a summary comes back, so long sessions compact less. Its
+  hooks apply in every Claude Code session on the machine, not only Forge
+  projects.
+
+`forge optional` shows which ones are installed. To install one, run
+`forge optional install context-mode`, press **Install** on the dashboard's
+Companions tab, or run the command yourself:
+
+```
+claude plugin marketplace add mksglu/context-mode && claude plugin install context-mode@context-mode
+```
+
+Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
+once, when it is not installed. Forge does not check its version: it updates
+through its own `/ctx-upgrade`.
+
 ### Architecture diagrams
 
 The architecture phase draws the chosen modules and the contracts between them.

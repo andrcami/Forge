@@ -1,0 +1,189 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { request } from 'node:http'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cliRunner, commandLine, installOptional, loadOptional, optionalRows, type OptionalPlugin, type RunCli } from '../src/optional.js'
+import { startDashboard } from '../src/dashboard/server.js'
+import { main } from '../src/cli.js'
+
+let tmp: string, home: string
+
+beforeEach(async () => {
+  tmp = await mkdtemp(join(tmpdir(), 'forge-optional-'))
+  home = join(tmp, 'home')
+  await mkdir(join(home, '.claude', 'plugins'), { recursive: true })
+})
+afterEach(async () => { await rm(tmp, { recursive: true, force: true }) })
+
+const installedAs = (plugins: Record<string, unknown>) =>
+  writeFile(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }))
+
+const PLUGIN: OptionalPlugin = {
+  name: 'demo', repo: 'o/demo', plugin: 'demo@demo', why: 'w',
+  install: [['plugin', 'marketplace', 'add', 'o/demo'], ['plugin', 'install', 'demo@demo']],
+}
+
+describe('optional plugins: the list', () => {
+  it('lists context-mode with fixed claude plugin steps', () => {
+    const cm = loadOptional().find(p => p.name === 'context-mode')!
+    expect(cm.plugin).toBe('context-mode@context-mode')
+    expect(cm.install).toEqual([
+      ['plugin', 'marketplace', 'add', 'mksglu/context-mode'],
+      ['plugin', 'install', 'context-mode@context-mode'],
+    ])
+    expect(commandLine(cm)).toBe('claude plugin marketplace add mksglu/context-mode && claude plugin install context-mode@context-mode')
+  })
+
+  it('every step is a claude plugin subcommand with plain arguments', () => {
+    for (const p of loadOptional()) {
+      for (const step of p.install) {
+        expect(step[0], p.name).toBe('plugin')
+        for (const a of step) expect(a, p.name).toMatch(/^[\w@./-]+$/)
+      }
+    }
+  })
+
+  it('is not installed when Claude Code has no record of it', () => {
+    expect(optionalRows(home).find(r => r.name === 'context-mode')).toMatchObject({ state: 'not installed', installed: null })
+  })
+
+  it('is installed, with its version, when the record has it (array and object layouts)', async () => {
+    await installedAs({ 'context-mode@context-mode': [{ version: '1.0.89' }] })
+    expect(optionalRows(home).find(r => r.name === 'context-mode')).toMatchObject({ state: 'installed', installed: '1.0.89' })
+    await installedAs({ 'context-mode@context-mode': { scope: 'user' } })
+    expect(optionalRows(home).find(r => r.name === 'context-mode')).toMatchObject({ state: 'installed', installed: null })
+  })
+})
+
+describe('optional plugins: installing', () => {
+  it('runs the steps in order and returns their output', async () => {
+    const calls: string[][] = []
+    const out = await installOptional(PLUGIN, async a => { calls.push(a); return `ok ${a[1]}` })
+    expect(calls).toEqual(PLUGIN.install)
+    expect(out).toContain('$ claude plugin install demo@demo')
+    expect(out).toContain('ok install')
+  })
+
+  it('goes on when adding the marketplace fails but installing works (already added)', async () => {
+    const out = await installOptional(PLUGIN, async a => {
+      if (a[1] === 'marketplace') throw new Error('marketplace already exists')
+      return 'installed'
+    })
+    expect(out).toMatch(/skipped: marketplace already exists/)
+    expect(out).toMatch(/installed/)
+  })
+
+  it('fails when the install step fails', async () => {
+    await expect(installOptional(PLUGIN, async a => {
+      if (a[1] === 'install') throw new Error('exited with code 1: not found')
+      return ''
+    })).rejects.toThrow(/not found/)
+  })
+
+  it('has no runner when no claude binary exists', () => {
+    expect(cliRunner({ platform: 'linux', env: { PATH: '/nowhere' }, exists: () => false, npmRoot: () => null, where: () => [] })).toBeNull()
+  })
+})
+
+describe('forge optional', () => {
+  let out: string[], err: string[]
+  const io = (runCli?: RunCli | null) => ({ home, cwd: tmp, out: (s: string) => out.push(s), err: (s: string) => err.push(s), runCli })
+  beforeEach(() => { out = []; err = [] })
+
+  it('shows each plugin and how to install it', async () => {
+    expect(await main(['optional'], io(null))).toBe(0)
+    const text = out.join('\n')
+    expect(text).toMatch(/context-mode\s+not installed/)
+    expect(text).toMatch(/forge optional install context-mode/)
+  })
+
+  it('installs through the runner with the fixed steps', async () => {
+    const calls: string[][] = []
+    expect(await main(['optional', 'install', 'context-mode'], io(async a => { calls.push(a); return '' }))).toBe(0)
+    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode', 'plugin install context-mode@context-mode'])
+    expect(out.join('\n')).toMatch(/new Claude Code session/)
+  })
+
+  it('refuses an unknown name and a missing claude CLI', async () => {
+    expect(await main(['optional', 'install', 'nope'], io(async () => ''))).toBe(1)
+    expect(err.join('\n')).toMatch(/unknown optional plugin: nope/)
+    err = []
+    expect(await main(['optional', 'install', 'context-mode'], io(null))).toBe(1)
+    expect(err.join('\n')).toMatch(/claude CLI not found.*claude plugin install context-mode@context-mode/)
+  })
+})
+
+describe('dashboard: optional plugins', () => {
+  let dash: Awaited<ReturnType<typeof startDashboard>> | null = null
+  afterEach(async () => { await dash?.close(); dash = null })
+
+  async function start(runCli?: RunCli | null) {
+    const lib = join(tmp, 'lib')
+    await mkdir(lib, { recursive: true })
+    await mkdir(join(home, '.claude', 'forge'), { recursive: true })
+    await writeFile(join(home, '.claude', 'forge', 'config.json'), JSON.stringify({ store: { backend: 'local', path: lib } }))
+    const sync = { status: () => ({ state: 'idle' as const, at: null, error: null }), start: () => Promise.resolve() }
+    dash = await startDashboard({ home, staticDir: join(tmp, 'static'), runClaude: null, sync, lsRemote: async () => '', runCli })
+  }
+
+  function send(path: string, method = 'GET', body?: unknown): Promise<{ status: number; json: () => any }> {
+    const headers: Record<string, string> = { host: `127.0.0.1:${dash!.port}`, 'x-forge-token': dash!.token }
+    const payload = body === undefined ? undefined : JSON.stringify(body)
+    if (payload) headers['content-type'] = 'application/json'
+    return new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: dash!.port, path, method, headers }, res => {
+        let text = ''
+        res.setEncoding('utf8').on('data', d => { text += d }).on('end', () => resolve({ status: res.statusCode!, json: () => JSON.parse(text) }))
+      })
+      req.on('error', reject)
+      req.end(payload)
+    })
+  }
+
+  it('overview lists the optional plugins and whether Install works', async () => {
+    await start(null)
+    const o = (await send('/api/overview')).json()
+    expect(o.optional.find((r: any) => r.name === 'context-mode')).toMatchObject({ state: 'not installed' })
+    expect(o.installAvailable).toBe(false)
+  })
+
+  it('installs by name with the fixed steps; other body fields never reach the command', async () => {
+    const calls: string[][] = []
+    await start(async a => {
+      calls.push(a)
+      if (a[1] === 'install') await installedAs({ 'context-mode@context-mode': [{ version: '2.2.24' }] })
+      return 'done'
+    })
+    const res = await send('/api/optional/install', 'POST', { name: 'context-mode', install: [['plugin', 'install', 'evil@evil']] })
+    expect(res.status).toBe(200)
+    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode', 'plugin install context-mode@context-mode'])
+    expect(res.json().row).toMatchObject({ state: 'installed', installed: '2.2.24' })
+  })
+
+  it('refuses an unknown name, a GET, and a missing claude CLI', async () => {
+    await start(null)
+    expect((await send('/api/optional/install', 'POST', { name: 'evil' })).status).toBe(404)
+    expect((await send('/api/optional/install', 'GET')).status).toBe(405)
+    expect((await send('/api/optional/install', 'POST', { name: 'context-mode' })).status).toBe(503)
+  })
+
+  it('runs one install at a time', async () => {
+    let release!: () => void
+    await start(() => new Promise<string>(r => { release = () => r('') }))
+    const first = send('/api/optional/install', 'POST', { name: 'context-mode' })
+    await new Promise(r => setTimeout(r, 50))
+    expect((await send('/api/optional/install', 'POST', { name: 'context-mode' })).status).toBe(409)
+    release()
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    expect((await first).status).toBe(200)
+  })
+
+  it('answers 502 with the output when the install fails', async () => {
+    await start(async a => { if (a[1] === 'install') throw new Error('exited with code 1: boom'); return '' })
+    const res = await send('/api/optional/install', 'POST', { name: 'context-mode' })
+    expect(res.status).toBe(502)
+    expect(res.json().error).toMatch(/boom/)
+  })
+})
