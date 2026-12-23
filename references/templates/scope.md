@@ -62,5 +62,7 @@ dislike; what real imagery exists. Captured here, decided in DESIGN.md.>
 - **Budget:**
 - **Team:**
 - **Deadline:**
-- **Compliance / regulated data:**
+- **Compliance / regulated data:** <regimes named, or none> — <data facts:
+  card payments, EU personal data, US health data (PHI), B2B vendor review, US
+  federal; or none>
 - **Systems that must be integrated:**

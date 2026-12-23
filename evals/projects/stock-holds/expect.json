@@ -28,7 +28,8 @@
       "present": [
         "backend",
         "database",
-        "qa"
+        "qa",
+        "security"
       ],
       "absent": [
         "frontend",
@@ -65,6 +66,11 @@
         "file": ".claude/skills/qa/SKILL.md",
         "pattern": "409|concurren|FOR UPDATE|row lock",
         "why": "the riskiest assumption (row locks under contention) needs a real-Postgres guard"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "## Compliance in scope[\\s\\S]*None",
+        "why": "compliance none: the section says None"
       }
     ],
     "notContains": [
@@ -77,6 +83,11 @@
         "file": ".claude/skills/qa/SKILL.md",
         "pattern": "\\baxe\\b|toHaveScreenshot",
         "why": "no UI checks for an API-only service"
+      },
+      {
+        "file": ".claude/skills/security/SKILL.md",
+        "pattern": "\\|[ \\t]*PCI",
+        "why": "the service never sees card data, so PCI DSS is not a regime row"
       }
     ]
   }

@@ -68,7 +68,31 @@ function validate(m: Omit<ReviewMarker, 'sha' | 'reviewedAt' | 'harvested'>): vo
   if (m.intent === 'misaligned' && m.verdict !== 'misaligned') throw new Error('review marker: misaligned intent needs a misaligned verdict')
 }
 
-/** Writes `<sha>.json` (and `<sha>.md` when a report is given) for the current HEAD; returns the JSON path. */
+export const OLD_SECURITY_SKILL_NOTICE =
+  'Security skill predates the framework sections: run the refresh in /forge:build (Refresh an existing security skill).'
+
+/**
+ * A security skill generated before the framework sections has no `## Frameworks`
+ * heading. When the security reviewer ran against one, the report must say so:
+ * the notice goes after the `Panel:` line, or first when there is none.
+ */
+async function withOldSkillNotice(cwd: string, panel: string[], report: string): Promise<string> {
+  if (!panel.includes('security') || report.includes(OLD_SECURITY_SKILL_NOTICE)) return report
+  const top = (await simpleGit(cwd).revparse(['--show-toplevel'])).trim()
+  let skill: string
+  try { skill = await readFile(join(top, '.claude', 'skills', 'security', 'SKILL.md'), 'utf8') } catch { return report }
+  if (/^##\s+Frameworks\b/m.test(skill)) return report
+  const lines = report.split('\n')
+  const at = lines.findIndex(l => /^Panel:/.test(l))
+  if (at < 0) return `${OLD_SECURITY_SKILL_NOTICE}\n\n${report}`
+  lines.splice(at + 1, 0, OLD_SECURITY_SKILL_NOTICE)
+  return lines.join('\n')
+}
+
+/**
+ * Writes `<sha>.json` (and `<sha>.md` when a report is given) for the current HEAD; returns the JSON path.
+ * The report gains the old-skill notice when it applies (see withOldSkillNotice).
+ */
 export async function writeMarker(cwd: string, m: Omit<ReviewMarker, 'sha' | 'reviewedAt' | 'harvested'>, report?: string): Promise<string> {
   validate(m)
   const dir = await reviewDir(cwd)
@@ -77,7 +101,7 @@ export async function writeMarker(cwd: string, m: Omit<ReviewMarker, 'sha' | 're
   const marker: ReviewMarker = { ...m, sha, reviewedAt: new Date().toISOString(), harvested: null }
   const path = join(dir, `${sha.toLowerCase()}.json`)
   await writeFile(path, JSON.stringify(marker, null, 2) + '\n')
-  if (report !== undefined) await writeFile(join(dir, `${sha.toLowerCase()}.md`), report)
+  if (report !== undefined) await writeFile(join(dir, `${sha.toLowerCase()}.md`), await withOldSkillNotice(cwd, m.panel, report))
   return path
 }
 

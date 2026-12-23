@@ -5,6 +5,7 @@
       "purpose": "Pin down the problem, the users and the first release. Every later step decides from this document.",
       "expects": [
         "Answer the interview questions, one at a time.",
+        "Say which compliance regimes apply, and answer the data questions: card payments, EU personal data, US health data.",
         "Confirm the size class.",
         "Approve docs/forge/scope.md."
       ],
@@ -99,8 +100,8 @@
         { "kind": "external", "name": "security-audit", "why": "The security reviewer uses its guidance mode first." },
         { "kind": "external", "name": "security-review", "why": "The security reviewer uses it when security-audit is not installed." }
       ],
-      "references": ["references/review/panel.md", "references/review/reviewer.md", "references/security/skills.md"],
-      "concepts": ["review-panel", "finding-severity", "review-hold", "escalation"]
+      "references": ["references/review/panel.md", "references/review/reviewer.md", "references/security/skills.md", "references/security/frameworks.md"],
+      "concepts": ["review-panel", "finding-severity", "review-hold", "escalation", "coverage-table"]
     },
     "harvest": {
       "purpose": "Fold what the branch taught back into the skill that owns it. Send portable lessons to the library.",
@@ -118,13 +119,13 @@
   },
   "concerns": {
     "security": {
-      "purpose": "Lists each trust boundary of the project with its rule. A change that crosses a boundary gets a focused security review before its PR.",
+      "purpose": "Lists each trust boundary of the project with its rule, and the compliance regimes that apply. A change that crosses a boundary gets a security review before its PR. Each finding carries a CWE id, an OWASP category and an estimated CVSS score, and the review ends with a coverage table.",
       "runs": [
         { "kind": "external", "name": "security-audit", "why": "Guidance mode for each PR. Full audit mode before the first release of a product." },
         { "kind": "external", "name": "security-review", "why": "The fallback when security-audit is not installed." }
       ],
-      "references": ["references/security/skills.md", "references/templates/security-skill.md"],
-      "concepts": ["trust-boundary", "cwe"]
+      "references": ["references/security/frameworks.md", "references/security/skills.md", "references/templates/security-skill.md"],
+      "concepts": ["trust-boundary", "cwe", "owasp-top-10", "cvss", "coverage-table", "compliance-regime"]
     },
     "qa": {
       "purpose": "Names the test layers, the commands and the test for each core flow. The plan picks its tests from this map.",
@@ -197,7 +198,11 @@
     "concern-skill": "A skill that build writes into the project for one concern, such as qa or security. It holds the rules and lessons for that concern.",
     "flow-to-test-map": "A table in the qa skill. Each core flow from the scope has a row with the e2e spec that covers it.",
     "trust-boundary": "A place where input from a less-trusted side reaches code that acts on it. Examples are logins, uploads, webhooks and LLM input.",
-    "cwe": "Common Weakness Enumeration: a public catalog of software weakness types. Each type has a number, such as CWE-89 for SQL injection.",
+    "cwe": "Common Weakness Enumeration: a public catalog of software weakness types. Each type has a number, such as CWE-89 for SQL injection. Each security finding carries its CWE id.",
+    "owasp-top-10": "The ten most important web application risk categories, such as A01 Broken Access Control. Each security finding carries its category. Projects with LLM or MCP code also use the OWASP Top 10 for LLM Applications.",
+    "cvss": "Common Vulnerability Scoring System: a score from 0 to 10 for how bad a weakness is. Forge gives an estimated score, labelled as an estimate. An estimated score of 9.0 or higher is a BLOCK.",
+    "coverage-table": "The table at the end of a security review. It has one row per OWASP Top 10 category, and says what the review checked and where the gaps are. It is not a certification.",
+    "compliance-regime": "A rule set such as GDPR, HIPAA, PCI DSS or SOC 2. Scope asks which regimes apply and asks about the data, such as card payments or EU personal data. Build turns on the checks only for the regimes that apply.",
     "review-panel": "The concern skills that review a branch. Forge picks them from the changed paths. qa is always on the panel.",
     "finding-severity": "BLOCK stops the PR. WARN and SUGGEST do not. A BLOCK needs a file:line in the diff and a named rule.",
     "review-hold": "A check before a PR opens. It reads the review verdict for the current commit.",

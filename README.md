@@ -388,11 +388,11 @@ licence, Unicode smuggling, code risk, link integrity and quality, with a qualit
 |---|---|---|---|
 | `adopt` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
 | `architect` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
-| `build` | ✅ pass | 89.0 (B) | 0 / 0 / 5 / 9 |
+| `build` | ✅ pass | 86.8 (B) | 0 / 0 / 6 / 9 |
 | `design` | ✅ pass | 87.2 (B) | 0 / 0 / 4 / 9 |
 | `harvest` | ✅ pass | 91.5 (A) | 0 / 0 / 4 / 6 |
 | `lessons` | ✅ pass | 84.8 (B) | 0 / 0 / 4 / 10 |
-| `review` | ✅ pass | 89.0 (B) | 0 / 0 / 7 / 8 |
+| `review` | ✅ pass | 89.0 (B) | 0 / 0 / 9 / 8 |
 | `scope` | ✅ pass | 89.0 (B) | 0 / 0 / 4 / 8 |
 | `setup` | ✅ pass | 90.2 (A) | 0 / 0 / 6 / 7 |
 | `stage` | ✅ pass | 87.2 (B) | 0 / 0 / 5 / 9 |

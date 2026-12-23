@@ -94,6 +94,8 @@ the files being merged.
 - Eval `contains` and `notContains` patterns compile with the `i` flag only.
   `^` and `$` match only at the start and end of the file. To match at the
   start of a line, use `(^|\n)`. (branch: forge-adopt)
+- Write `[ \t]` in an eval pattern that must stay on one line. `\s` also
+  matches a line break. (branch: security-frameworks)
 - When you change a rule that applies to one size class, also run a sample
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
@@ -110,9 +112,17 @@ the files being merged.
   In Docker, the workspace stays in the `<project>_work` volume after the
   run. Read it with
   `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
+- Before you merge, rebase or check out in a worktree that you did not make,
+  look for the work of another session. Look for `MERGE_HEAD` in the git
+  folder of that worktree, staged changes, recent writes to its index, and
+  test or eval processes that run from its path. If you find them, do not
+  change the worktree. Wait for that session to push. (PR #59)
 - In a new worktree, copy `evals/docker/.env` from the main checkout before
   you run the evals in Docker. Git ignores the file, so a new worktree does
   not have it, and the eval container does not start. (PR #59)
+- When a sample needs the review panel to run, check that stage 1 can pass.
+  In review-frameworks, the commit message stated the defect, so review
+  stopped as `misaligned` and no panel ran. (branch: security-frameworks)
 - An eval run on the host makes a `forge-eval-<sample>-*` folder in the
   temp folder for each sample. The run does not remove the folder. Each
   folder can be up to 900 MB, and after many runs they can fill the disk.

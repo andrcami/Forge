@@ -52,7 +52,13 @@ and `docs/forge/architecture.md` (binding decisions). Give one verdict:
 - `aligned`;
 - `partial`: list what is missing;
 - `misaligned`: the branch builds a non-goal, contradicts a binding decision,
-  or does something other than its intent.
+  or builds a different feature than its intent.
+
+`misaligned` is about what the branch is for. A defect in how the branch does
+its intent is not `misaligned`, even when the defect breaks a v1 flow or a rule
+in a concern skill: for example, a handler that stores a request before it
+checks the signature. Give `aligned` or `partial`, and let the panel report the
+defect as a `BLOCK`, so the concern skill that owns the rule reviews it.
 
 **On `misaligned`, stop.** Do not start the panel. Name the non-goal, decision,
 or intent that the branch breaks. When the conflict is with a document, not
@@ -79,8 +85,9 @@ forge review mark --verdict misaligned --intent misaligned --source "<intent sou
 ## Stage 2 — The panel
 
 Choose the reviewers with `references/review/panel.md`. A change to docs only
-or to lockfiles only needs no reviewer: say so, skip this stage, and go to
-stage 3. Else:
+needs no reviewer: say so, skip this stage, and go to stage 3. A change to
+lockfiles only gets the `security` reviewer alone when the `security` skill has
+the supply chain row, else no reviewer. Else:
 
 - Start each reviewer as a subagent with the brief in
   `references/review/reviewer.md`. Start all of them in one message, so they
@@ -89,7 +96,12 @@ stage 3. Else:
   binding decisions it enforces.
 - The `security` reviewer uses the first path that is present:
   `security-audit` in guidance mode, then `/security-review`, then the built-in
-  checklist in `references/security/skills.md`. Say which path ran.
+  checklist in `references/security/skills.md`. Say which path ran. It tags
+  each finding and writes the coverage table per
+  `references/security/frameworks.md`.
+- When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, run
+  the `security` reviewer with the technical tier anyway. Stage 4 adds the
+  old-skill notice (see stage 4).
 
 ## Stage 3 — Tests at the boundary
 
@@ -107,10 +119,13 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
 
 ## Stage 4 — Synthesis
 
-1. Deduplicate the findings across reviewers. Keep the most severe copy.
+1. Deduplicate the findings across reviewers. Keep the most severe copy, and
+   keep its `tags:` line when any copy has one.
 2. Check each `BLOCK`. Its `file:line` must be in the diff. Its rule must exist
    in the named skill, in `docs/forge/architecture.md` or `decisions.md`, or in
-   the lesson library (`forge lessons list --json`). When either check fails,
+   the lesson library (`forge lessons list --json`). For a `security` finding,
+   the verdict rules in `references/security/frameworks.md` are also a valid
+   rule (an estimated CVSS of 9.0 or higher). When either check fails,
    downgrade it to `SUGGEST` and say why.
 3. Print the summary block:
 
@@ -121,11 +136,20 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    BLOCK 1 · WARN 3 · SUGGEST 2
    ```
 
-   Then list each finding in reviewer format. Verdict: `pass` if no `BLOCK`, else `changes`.
+   When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, say
+   in your reply that the security skill predates the framework sections and
+   that the refresh in /forge:build updates it. `forge review mark` adds the
+   same notice to the saved report, so do not write it there yourself.
+
+   Then list each finding in reviewer format, with its `tags:` line. After the
+   findings, copy the `security` reviewer's coverage block as it wrote it.
+   Verdict: `pass` if no `BLOCK`, else `changes`.
 4. Write the findings to a temp JSON file. Write the report to a temp file: the
    step 3 summary, then each finding in reviewer format, as
    `BLOCK | WARN | SUGGEST — <file>:<line> — <what>`, then `rule:` and `fix:`
-   lines, each with its `file:line`. The findings file is an array:
+   lines (and `tags:` for a security finding), each with its `file:line`. Then
+   write the coverage block. The findings file is an
+   array:
 
    ```json
    [{ "severity": "WARN", "where": "src/api/invite.ts:42", "what": "...",

@@ -56,7 +56,12 @@ Cover, in roughly this order:
 10. **Brand and feel** — only when a surface has UI: existing brand assets, three
     adjectives, products whose feel they like or dislike. Capture, do not design
 11. **Constraints** — budget, team size and fluency, deadline, compliance, systems
-    that must be integrated
+    that must be integrated. For compliance, ask which regimes apply. Then ask
+    the data questions, because a regime can apply even when nobody names it:
+    card payments? personal data of EU residents? US health data (PHI)? B2B
+    customers who run vendor reviews? US federal customers? Record the regimes
+    and the data facts, or `none`. The `security` skill turns its compliance
+    checks on from this line (`references/security/frameworks.md`)
 
 Stop asking once the answers stop changing what would be built.
 

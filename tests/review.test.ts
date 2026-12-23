@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { allMarkers, headSha, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
+import { allMarkers, headSha, OLD_SECURITY_SKILL_NOTICE, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
 
 let dir: string
 const dirs: string[] = []
@@ -50,6 +50,45 @@ describe('review marker', () => {
     expect(m!.reviewedAt).toMatch(/^\d{4}-\d\d-\d\dT/)
     expect(await readFile(path.replace(/\.json$/, '.md'), 'utf8')).toBe('# report')
     expect(await readMarker(dir, sha)).toEqual(m)
+  })
+
+  describe('old-skill notice', () => {
+    const skill = async (body: string) => {
+      await mkdir(join(dir, '.claude', 'skills', 'security'), { recursive: true })
+      await writeFile(join(dir, '.claude', 'skills', 'security', 'SKILL.md'), body)
+    }
+    const written = async (panel: string[], report = 'Intent: aligned\nPanel:  security\nBLOCK 0') => {
+      const path = await writeMarker(dir, base({ panel }), report)
+      return readFile(path.replace(/\.json$/, '.md'), 'utf8')
+    }
+
+    it('adds the notice after Panel: when the security skill has no Frameworks section', async () => {
+      await skill('# Security standard\n\n## Trust boundaries\n')
+      const md = await written(['qa', 'security'])
+      expect(md).toBe(`Intent: aligned\nPanel:  security\n${OLD_SECURITY_SKILL_NOTICE}\nBLOCK 0`)
+    })
+
+    it('puts the notice first when the report has no Panel: line', async () => {
+      await skill('# Security standard\n')
+      expect(await written(['security'], '# report')).toBe(`${OLD_SECURITY_SKILL_NOTICE}\n\n# report`)
+    })
+
+    it('leaves the report alone when the skill has a Frameworks section', async () => {
+      await skill('# Security standard\n\n## Frameworks\n\n- OWASP Top 10\n')
+      expect(await written(['security'])).toBe('Intent: aligned\nPanel:  security\nBLOCK 0')
+    })
+
+    it('leaves the report alone when security is not on the panel, or there is no security skill', async () => {
+      expect(await written(['security'])).toBe('Intent: aligned\nPanel:  security\nBLOCK 0')
+      await skill('# Security standard\n')
+      expect(await written(['backend', 'qa'])).toBe('Intent: aligned\nPanel:  security\nBLOCK 0')
+    })
+
+    it('does not add the notice twice', async () => {
+      await skill('# Security standard\n')
+      const report = `Panel:  security\n${OLD_SECURITY_SKILL_NOTICE}\n`
+      expect(await written(['security'], report)).toBe(report)
+    })
   })
 
   it('keeps the marker outside the work tree, under the git common dir', async () => {
