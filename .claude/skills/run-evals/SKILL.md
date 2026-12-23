@@ -103,6 +103,9 @@ the files being merged.
   `dind` container: `docker exec <project>-dind-1 ls /tmp/forge-eval-<sample>-…`.
   Copy its `docs/eval/` transcripts out with `docker cp`. The eval container
   is gone after `--rm`. (branch: eval-throwaway-regime)
+- After a flaky sample fails, run only that sample again against the same
+  files. The receipt keeps the passes recorded against the same files, so the
+  full set does not run again. (branch: eval-throwaway-regime)
 - When you change a rule that applies to one size class, also run a sample
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
