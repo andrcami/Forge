@@ -122,7 +122,9 @@ describe('forge store init — git URL', () => {
   })
 })
 
-describe('forge store init — GitHub slug via gh', () => {
+// The fake gh is an extension-less shell script on PATH. On Windows Forge runs gh.exe (see
+// ghCommand), which finds the real GitHub CLI instead, so these tests would call GitHub.
+describe.skipIf(process.platform === 'win32')('forge store init — GitHub slug via gh', () => {
   beforeEach(async () => {
     // A fake gh: repos live under $root/remotes/<owner>/<name>.git
     const bin = join(root, 'bin')
@@ -254,7 +256,7 @@ describe('per-project library', () => {
 
     out = []
     await inProject('store', 'info')
-    expect(out.join('\n')).toMatch(/config:\s+project — .*clinic\/\.forge\.json/)
+    expect(out.join('\n')).toMatch(/config:\s+project — .*clinic[\\/]\.forge\.json/)
   })
 
   it('on a new machine, init --project clones what the committed file names', async () => {

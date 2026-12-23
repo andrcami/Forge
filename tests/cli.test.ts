@@ -279,9 +279,13 @@ describe('bin/forge', () => {
       await writeFile(join(lib, `l-${i}.md`), serializeLesson(lesson({ id: `l-${i}`, body: `Do thing ${i}. ${'x'.repeat(200)}` })))
     }
     await config({ backend: 'local', path: lib })
+    // bin/forge is a sh script, which Windows cannot spawn; there, run the node process it starts
+    const [cmd, args] = process.platform === 'win32'
+      ? [process.execPath, ['--import', 'tsx', join(__dirname, '..', 'src', 'cli.ts')]]
+      : [join(__dirname, '..', 'bin', 'forge'), []]
     const stdout = await new Promise<string>((res, rej) =>
-      execFile(join(__dirname, '..', 'bin', 'forge'), ['lessons', 'list', '--json'],
-        { env: { ...process.env, HOME: home }, maxBuffer: 1 << 24 }, (e, o) => e ? rej(e) : res(o)))
+      execFile(cmd, [...args, 'lessons', 'list', '--json'],
+        { env: { ...process.env, HOME: home, USERPROFILE: home }, maxBuffer: 1 << 24 }, (e, o) => e ? rej(e) : res(o)))
     expect(stdout.length).toBeGreaterThan(65536)
     expect(JSON.parse(stdout)).toHaveLength(300)
   }, 30000)
