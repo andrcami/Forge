@@ -1,0 +1,113 @@
+/**
+ * Optional plugins: ones that help in a Forge session but that Forge does not
+ * need (references/optional-plugins.json). Shared by `forge optional` and the
+ * dashboard. There is no tested version to compare against: a row says only
+ * whether the plugin is installed, and how to install it.
+ *
+ * Installing runs the steps the reference file fixes, through the claude CLI
+ * with no shell, so nothing a caller sends ends up on a command line.
+ */
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+export interface OptionalPlugin {
+  name: string
+  repo: string
+  /** `name@marketplace`, as Claude Code records it */
+  plugin: string
+  why: string
+  note?: string
+  /** each step is the argument list of one `claude` call */
+  install: string[][]
+}
+
+export interface OptionalRow {
+  name: string; repo: string; plugin: string; why: string; note?: string
+  state: 'installed' | 'not installed'
+  /** the installed version, when Claude Code records one */
+  installed: string | null
+  /** the install steps as one command line, for people who run it themselves */
+  command: string
+}
+
+/** Runs `claude` with these arguments and resolves with its output; rejects on a non-zero exit. */
+export type RunCli = (args: string[]) => Promise<string>
+
+const readJson = (file: string): any => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
+
+export function loadOptional(root: string = ROOT): OptionalPlugin[] {
+  return readJson(join(root, 'references', 'optional-plugins.json'))?.plugins ?? []
+}
+
+/** `name@marketplace` → installed version (or '' when unrecorded), from Claude Code's record. Handles both layouts. */
+function installedPlugins(home: string): Map<string, string> {
+  const rec = readJson(join(home, '.claude', 'plugins', 'installed_plugins.json'))
+  const out = new Map<string, string>()
+  for (const [key, v] of Object.entries<any>(rec?.plugins ?? {})) {
+    const entries = (Array.isArray(v) ? v : [v]).filter(e => e && typeof e === 'object')
+    if (entries.length) out.set(key, String(entries[0].version ?? ''))
+  }
+  return out
+}
+
+export const commandLine = (p: OptionalPlugin) => p.install.map(step => ['claude', ...step].join(' ')).join(' && ')
+
+/** Each optional plugin and whether it is installed on this machine. Local files only. */
+export function optionalRows(home: string = homedir(), root: string = ROOT): OptionalRow[] {
+  const installed = installedPlugins(home)
+  return loadOptional(root).map(p => {
+    const version = installed.get(p.plugin)
+    return {
+      name: p.name, repo: p.repo, plugin: p.plugin, why: p.why, ...(p.note ? { note: p.note } : {}),
+      state: version === undefined ? 'not installed' : 'installed',
+      installed: version || null,
+      command: commandLine(p),
+    }
+  })
+}
+
+/**
+ * Runs one plugin's install steps in order, and returns their output. Stops at
+ * the first failing step. Adding a marketplace that is already added fails in
+ * some Claude Code versions; that step's failure is ignored when the install
+ * step after it succeeds.
+ */
+export async function installOptional(p: OptionalPlugin, run: RunCli): Promise<string> {
+  const out: string[] = []
+  for (const [i, step] of p.install.entries()) {
+    const line = `$ claude ${step.join(' ')}`
+    try {
+      out.push(line, (await run(step)).trim())
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      const isMarketplaceAdd = step[0] === 'plugin' && step[1] === 'marketplace' && step[2] === 'add'
+      if (isMarketplaceAdd && i < p.install.length - 1) { out.push(line, `(skipped: ${msg.trim()})`); continue }
+      throw new Error([...out, line, msg.trim()].filter(Boolean).join('\n'))
+    }
+  }
+  return out.filter(Boolean).join('\n')
+}
+
+/** The real `claude` runner, or null when no claude binary is found. Two minutes a step. */
+export function cliRunner(deps: ClaudeBinDeps = systemDeps, spawnFn: typeof spawn = spawn, timeoutMs = 120_000): RunCli | null {
+  const bin = resolveClaudeBin(deps)
+  if (!binExists(bin, deps)) return null
+  return args => new Promise<string>((resolve, reject) => {
+    const child = spawnFn(bin, args, { cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    let stdout = '', stderr = '', settled = false
+    const finish = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f() } }
+    const timer = setTimeout(() => { child.kill(); finish(() => reject(new Error(`claude timed out after ${Math.round(timeoutMs / 1000)}s`))) }, timeoutMs)
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => { stdout += d })
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => { stderr += d })
+    child.on('error', err => finish(() => reject(err)))
+    child.on('close', code => finish(() => code === 0
+      ? resolve(stdout)
+      : reject(new Error(`exited with code ${code}: ${(stderr || stdout).trim().slice(-500)}`))))
+  })
+}

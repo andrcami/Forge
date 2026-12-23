@@ -24,6 +24,7 @@
  *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
+ *   forge optional [--json] | optional install <name>   (plugins that help but Forge does not need)
  *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
  *   forge flow next [--json]               (the stage to run next)
  *   forge flow check                       (validate docs/forge/blueprint.json)
@@ -64,6 +65,7 @@ import { initStore } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
+import { cliRunner, installOptional, loadOptional, optionalRows, type RunCli } from './optional.js'
 import { gitLsRemote, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
@@ -117,6 +119,8 @@ export interface CliIO {
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
   judge?: JudgeRunner
+  /** for `forge optional install`: runs `claude` with fixed arguments; null means no claude binary (tests inject a fake) */
+  runCli?: RunCli | null
 }
 
 /**
@@ -187,6 +191,8 @@ const USAGE = `usage:
   forge projects roots list
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
+  forge optional [--json]
+  forge optional install <name>
   forge flow [--json | --mermaid]
   forge flow next [--json]
   forge flow check
@@ -619,6 +625,35 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       return 0
     }
 
+    if (argv[0] === 'optional') {
+      if (argv[1] === 'install') {
+        const name = argv[2]
+        const plugin = loadOptional().find(p => p.name === name)
+        if (!plugin) {
+          io.err(`unknown optional plugin: ${name ?? '(none)'}; known: ${loadOptional().map(p => p.name).join(', ')}`)
+          return 1
+        }
+        const run = io.runCli === undefined ? cliRunner() : io.runCli
+        if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
+        try {
+          io.out(await installOptional(plugin, run))
+        } catch (e) {
+          io.err(e instanceof Error ? e.message : String(e))
+          return 1
+        }
+        io.out(`${name} installed. Start a new Claude Code session to load it.`)
+        return 0
+      }
+      const rows = optionalRows(io.home)
+      if (parseArgs(argv.slice(1)).bools.has('--json')) { io.out(JSON.stringify(rows, null, 2)); return 0 }
+      for (const r of rows) {
+        io.out(`${r.name.padEnd(26)} ${r.state === 'installed' ? `installed ${r.installed ?? ''}`.trim() : 'not installed'}`)
+        io.out(`  ${r.why}`)
+        if (r.state !== 'installed') io.out(`  install: forge optional install ${r.name}   (or: ${r.command})`)
+      }
+      return 0
+    }
+
     if (argv[0] === 'flow' || argv[0] === 'gate' || argv[0] === 'approve' || argv[0] === 'score' || argv[0] === 'scores' || argv[0] === 'review' || argv[0] === 'adopt') return await flowCommand(argv, io)
 
     if (argv[0] === 'dashboard' && argv[1] === 'shortcut') {
@@ -682,7 +717,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       }
       let dash: Awaited<ReturnType<typeof startDashboard>>
       try {
-        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
+        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), runCli: io.runCli === undefined ? cliRunner() : io.runCli }, port)
         try {
           await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
         } catch (e) { await dash.close().catch(() => {}); throw e }
