@@ -15,7 +15,10 @@
 
 - `explainer-ux` — How Forge works tab as rail and sheet (DESIGN.md direction
   B, rev 2): step rail, "For each branch of the plan" loop box, step sheet with
-  folds, line icons. Checked in Chrome: both themes at 1280, 900 and 390px.
+  folds, line icons. Checked in Chrome (DESIGN.md review gate): both themes
+  at 1280, 900 and 390px; keyboard (Up, Down, Home, End, Enter on the rail);
+  measured contrast 4.96:1 or more for text in the tab; targets 32px or more,
+  44px under 700px; the chevron does not animate under reduced motion.
   At 390px the tab bar and the All Forge skills tables still overflow the
   page width; this branch does not change them.
 
@@ -35,6 +38,9 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
      the `gh` stub path.
    - `tests/setup.test.ts` "init --project writes a portable .forge.json" —
      the path regex expects `/`.
+   - `tests/dashboard-server.test.ts` "one run at a time: a second optimise
+     while one runs is 409" — flaky in the full suite only (explainer-ux,
+     2026-12-23); passes alone.
    Run: `npx vitest run tests/cli.test.ts tests/setup.test.ts`.
 2. **No browser tests for the dashboard** — no Playwright config. Core flow
    "Lessons and dashboard" is covered only at the server level. Add a

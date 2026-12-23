@@ -863,7 +863,7 @@ function flowCard(x) {
   ]
   const loop = h('section', { class: 'loop-box', 'aria-labelledby': 'loop-h' },
     h('div', { class: 'loop-title' }, icon('loop'),
-      h('div', null, h('b', { id: 'loop-h', text: 'For each branch of the plan' }), h('small', { text: 'These four steps repeat for every branch.' })),
+      h('div', null, h('b', { id: 'loop-h', text: 'For each branch of the plan' }), h('small', { text: `These ${loopItems.length} steps repeat for every branch.` })),
       h('span', { class: 'times', text: '× each branch' })),
     h('ol', { class: 'rail', 'aria-label': 'Steps that repeat for each branch, in order' },
       loopItems.map(([id, title, sub]) => h('li', null, railButton(id, title, sub)))),

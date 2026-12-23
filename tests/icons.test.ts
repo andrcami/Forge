@@ -40,3 +40,23 @@ describe("launcher icons", () => {
     expect(found).toBe(true);
   });
 });
+
+describe("dashboard icon sprite", () => {
+  const dash = join(__dirname, "..", "dashboard");
+  const app = readFileSync(join(dash, "app.js"), "utf8");
+  const html = readFileSync(join(dash, "index.html"), "utf8");
+  const symbols = new Set([...html.matchAll(/<symbol id="i-([a-z-]+)"/g)].map(m => m[1]));
+
+  it("has a symbol for each icon name app.js uses", () => {
+    const used = new Set([...app.matchAll(/\bicon\('([a-z-]+)'/g)].map(m => m[1]));
+    const steps = app.match(/const STEP_ICONS = new Set\(\[([^\]]*)\]\)/);
+    expect(steps).not.toBeNull();
+    for (const m of steps![1].matchAll(/'([a-z-]+)'/g)) used.add(m[1]);
+    used.add("stage"); // stepIcon's fallback
+    const kinds = app.match(/const KINDS = \[([\s\S]*?)\n\]/);
+    expect(kinds).not.toBeNull();
+    for (const m of kinds![1].matchAll(/\['([a-z-]+)'/g)) used.add(m[1]);
+    expect(used.size).toBeGreaterThan(10);
+    expect([...used].filter(n => !symbols.has(n))).toEqual([]);
+  });
+});

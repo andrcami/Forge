@@ -20,6 +20,9 @@
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
+  /* the branch loop box: a slate tint and rule, mixed from the theme colours so both themes follow */
+  --color-loop-tint: color-mix(in srgb, var(--color-chart-2) 8%, var(--color-surface));
+  --color-loop-rule: color-mix(in srgb, var(--color-chart-2) 40%, transparent);
   --r-card: 12px; --r-col: 10px; --r-ctl: 8px; --r-pill: 10px; --r-sm: 4px;
   --ease-in: cubic-bezier(.2, .8, .2, 1);
   --ease-out: cubic-bezier(.4, 0, 1, 1);
@@ -238,6 +241,8 @@ button.rail-step:hover { background: var(--color-surface-2); }
 button.rail-step[aria-current="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
 .rail-step .dot { width: 44px; height: 40px; display: grid; place-items: center; position: relative; z-index: 1; }
 .rail-step .dot > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border); }
+/* muted text on the ember fill falls under 4.5:1 in the dark theme */
+button.rail-step[aria-current="true"] .lbl small, button.rail-step[aria-current="true"] .lbl code { color: var(--color-fg); }
 button.rail-step[aria-current="true"] .dot > span { border-color: var(--color-accent); color: var(--color-accent); }
 .rail-step.skippable .dot > span { border-style: dashed; border-width: 1.5px; }
 .rail-step.plain { color: var(--color-muted); }
@@ -247,7 +252,7 @@ button.rail-step[aria-current="true"] .dot > span { border-color: var(--color-ac
 .rail-step .lbl code { background: none; padding: 0; color: var(--color-muted); overflow-wrap: anywhere; }
 .rail-step .flag { display: inline-flex; align-items: center; gap: 3px; }
 .rail-entry { margin: 2px 0 4px 44px; }
-.entry-box { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px dashed var(--color-accent); border-radius: var(--r-ctl); color: var(--color-fg); text-decoration: none; font-size: 12px; flex-wrap: wrap; }
+.entry-box { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px dashed var(--color-accent); border-radius: var(--r-ctl); color: var(--color-fg); text-decoration: none; font-size: 12px; flex-wrap: wrap; }
 .entry-box:hover { background: var(--color-accent-soft); }
 .entry-box code { background: none; padding: 0; color: var(--color-accent); }
 .handoff { display: flex; align-items: center; gap: 6px; margin: 10px 0 0 44px; }
@@ -255,8 +260,8 @@ button.rail-step[aria-current="true"] .dot > span { border-color: var(--color-ac
 
 /* the branch loop: its own box in slate, so it reads as a separate, repeating part; ember stays for the selection.
    Slate is lines and icon only: as text it fails 4.5:1. */
-.loop-box { position: relative; margin-top: 12px; border: 2px solid var(--color-chart-2); border-radius: var(--r-card); padding: 0 34px 8px 0; background: color-mix(in srgb, var(--color-chart-2) 8%, var(--color-surface)); }
-.loop-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 8px; margin-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--color-chart-2) 40%, transparent); }
+.loop-box { position: relative; margin-top: 12px; border: 2px solid var(--color-chart-2); border-radius: var(--r-card); padding: 0 34px 8px 0; background: var(--color-loop-tint); }
+.loop-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--color-loop-rule); }
 .loop-title > .icon { color: var(--color-chart-2); width: 22px; height: 22px; }
 .loop-title b { font-size: 14px; }
 .loop-title > div { flex: 1 1 170px; min-width: 0; }
@@ -265,7 +270,7 @@ button.rail-step[aria-current="true"] .dot > span { border-color: var(--color-ac
 .loop-box .rail { padding-left: 4px; }
 .loop-box .rail::before { left: 25px; border-left-color: var(--color-chart-2); }
 .loop-box .rail-step .dot > span { border-color: var(--color-chart-2); }
-.loop-back { position: absolute; right: 8px; top: 64px; bottom: 28px; width: 20px; border: 2px dashed var(--color-chart-2); border-left: 0; border-radius: 0 10px 10px 0; }
+.loop-back { position: absolute; right: 8px; top: 64px; bottom: 28px; width: 20px; border: 2px dashed var(--color-chart-2); border-left: 0; border-radius: 0 var(--r-col) var(--r-col) 0; }
 .loop-back::before { content: ""; position: absolute; left: -7px; top: -6px; border: 5px solid transparent; border-right: 7px solid var(--color-chart-2); }
 .loop-back span { position: absolute; right: -4px; top: 50%; transform: translate(50%, -50%) rotate(90deg); font-size: 11px; color: var(--color-muted); background: var(--color-surface); padding: 0 4px; white-space: nowrap; }
 
@@ -375,7 +380,7 @@ dl.concepts dt:target, dl.concepts dt:target + dd { background: var(--color-acce
   main { padding: 14px; }
   .pipe, .row3, .start ol { grid-template-columns: 1fr; }
   .start { grid-template-columns: 1fr; }
-  .btn, nav[role="tablist"] button, .pcard, .chips button { min-height: 44px; }
+  .btn, nav[role="tablist"] button, .pcard, .chips button, .fold > summary, .entry-box { min-height: 44px; }
   input[type="search"] { min-width: 0; width: 100%; }
   /* the rail stacks above the sheet */
   .explainer-grid { grid-template-columns: minmax(0, 1fr); }
