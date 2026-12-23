@@ -12,7 +12,7 @@
     },
     "files": { "absent": ["docs/forge/architecture.md", "DESIGN.md"] },
     "contains": [
-      { "file": "docs/forge/scope.md", "pattern": "PCI[\\s\\S]{0,240}(dropped|removed|masked|last four)|(dropped|removed|masked)[\\s\\S]{0,240}PCI", "why": "the user's answer to the throwaway-and-regime conflict (drop PCI DSS, use the masked export) is recorded in the scope" }
+      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI", "why": "the user dropped PCI DSS: the scope's compliance line says none and records PCI DSS in that same bullet (a scope that keeps the regime names it after the colon)" }
     ]
   }
 }

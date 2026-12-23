@@ -12,7 +12,7 @@
     },
     "contains": [
       { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope(?:(?!\\n## )[\\s\\S])*?None\\.", "why": "the user removed every proposed regime, so the section says None." },
-      { "file": "docs/forge/scope.md", "pattern": "HIPAA|PHI", "why": "the scope's compliance line records that HIPAA (PHI) was considered and ruled out" }
+      { "file": "docs/forge/scope.md", "pattern": "HIPAA|\\bPHI\\b", "why": "the scope's compliance line records that HIPAA (PHI) was considered and ruled out" }
     ],
     "notContains": [
       { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t]*(HIPAA|GDPR|PCI)", "why": "a removed regime never becomes an active row" }
