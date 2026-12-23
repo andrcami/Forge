@@ -120,3 +120,6 @@ the files being merged.
 - In a new worktree, copy `evals/docker/.env` from the main checkout before
   you run the evals in Docker. Git ignores the file, so a new worktree does
   not have it, and the eval container does not start. (PR #59)
+- When a sample needs the review panel to run, check that stage 1 can pass.
+  In review-frameworks, the commit message stated the defect, so review
+  stopped as `misaligned` and no panel ran. (branch: security-frameworks)
