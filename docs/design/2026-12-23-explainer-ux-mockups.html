@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Forge works — three directions</title>
+<style>
+/* Tokens copied from dashboard/style.css :root. data-theme overrides prefers-color-scheme for the comparison. */
+:root {
+  --color-bg: #f4f3f0; --color-surface: #ffffff; --color-surface-2: #ebe9e4; --color-fg: #1d1c1a;
+  --color-muted: #66625b; --color-accent: #b4530f; --color-accent-soft: #f6dcc6; --color-on-accent: #ffffff;
+  --color-border: #dedad2; --color-danger: #b3261e; --color-success: #1b7a3a; --color-chart-2: #7d8bab; --color-chart-3: #bdb7ab;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+  --r-card: 12px; --r-ctl: 8px; --r-pill: 10px; --r-sm: 4px;
+  --ease-in: cubic-bezier(.2, .8, .2, 1);
+}
+:root[data-theme="dark"] {
+  --color-bg: #16161a; --color-surface: #1f1f25; --color-surface-2: #26262d; --color-fg: #ececf0;
+  --color-muted: #9696a2; --color-accent: #f08a3c; --color-accent-soft: rgba(240, 138, 60, .15); --color-on-accent: #1a1208;
+  --color-border: #33333b; --color-danger: #ff8a80; --color-success: #6fd08c; --color-chart-2: #8e9ab8; --color-chart-3: #55555f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); color: var(--color-fg); font: 14px/1.5 var(--font); }
+h2 { font-size: 14px; line-height: 1.4; font-weight: 600; margin: 0 0 10px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+code { font: 12px/1.45 var(--mono); background: var(--color-surface-2); padding: 1px 5px; border-radius: var(--r-sm); }
+.muted { color: var(--color-muted); } .small { font-size: 12px; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+button { font: inherit; color: inherit; }
+.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon.sm { width: 14px; height: 14px; }
+.icon.lg { width: 22px; height: 22px; }
+
+/* page chrome for the comparison */
+.top { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center; padding: 10px 24px; background: var(--color-bg); border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+.top b { font-size: 15px; }
+.top nav { display: flex; gap: 6px; }
+.top a, .top button.theme { padding: 5px 10px; border-radius: var(--r-ctl); border: 1px solid var(--color-border); background: var(--color-surface); text-decoration: none; color: var(--color-fg); cursor: pointer; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; gap: 28px; }
+.dir-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.dir-head h1 { font-size: 18px; margin: 0; }
+.dir-head .rec { font-size: 12px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; }
+.dir-note { margin: 0 0 12px; max-width: 900px; }
+.card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-card); padding: 16px 18px; }
+.hint { border-left: 2px solid var(--color-accent); padding-left: 10px; color: var(--color-muted); margin: 0 0 14px; font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1; padding: 4px 8px; border-radius: var(--r-pill); border: 1px solid var(--color-border); white-space: nowrap; }
+.pill.gate { border-color: var(--color-accent); color: var(--color-accent); }
+.pill.opt { border-style: dashed; color: var(--color-muted); }
+.kind { display: inline-flex; align-items: center; gap: 6px; font: 12px/1.3 var(--mono); padding: 3px 8px; border-radius: var(--r-pill); border: 1px solid var(--color-border); background: var(--color-surface-2); }
+.kind.k-external { border-style: dashed; background: transparent; }
+.kind .tag { color: var(--color-muted); }
+.kind.k-forge .icon { color: var(--color-accent); }
+.kind.k-generated .icon { color: var(--color-success); }
+.verdict { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.verdict div { font-size: 13px; }
+.verdict b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted); }
+
+/* ============ A · Station line ============ */
+.a-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+.a-flow > li { position: relative; }
+.a-flow > li + li::before { content: ""; position: absolute; left: -24px; top: 38px; width: 20px; border-top: 2px solid var(--color-border); }
+.a-flow > li.cond::before { border-top-style: dashed; }
+.a-flow .cond-label { position: absolute; left: -30px; top: 14px; font-size: 11px; color: var(--color-muted); width: 40px; text-align: center; line-height: 1.1; }
+.station { width: 100%; text-align: left; display: grid; grid-template-columns: 40px 1fr; gap: 4px 10px; align-items: center; padding: 12px; border-radius: var(--r-ctl); border: 1px solid var(--color-border); background: var(--color-surface-2); cursor: pointer; transition: border-color 120ms var(--ease-in); min-height: 76px; }
+.station:hover { border-color: var(--color-muted); }
+.station[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.station .tile { grid-row: span 2; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border); color: var(--color-fg); }
+.station[aria-expanded="true"] .tile { color: var(--color-accent); border-color: var(--color-accent); }
+.station .t { font-weight: 600; display: flex; align-items: baseline; gap: 6px; }
+.station .t .n { font: 600 11px var(--mono); color: var(--color-muted); }
+.station .c { font: 12px var(--mono); color: var(--color-muted); }
+.station .badges { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.station.optional { border-style: dashed; }
+.station:disabled { cursor: default; opacity: .75; }
+.a-lane-title { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; color: var(--color-muted); font-size: 12px; }
+.a-lane-title::after { content: ""; flex: 1; border-top: 1px dashed var(--color-border); }
+.a-panel { margin-top: 18px; border: 1px solid var(--color-accent); border-radius: var(--r-card); background: var(--color-surface); }
+.a-panel .head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+.a-panel .head .tile { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: var(--color-accent); border: 1px solid var(--color-accent); }
+.a-panel .head h2 { margin: 0; font-size: 16px; }
+.a-panel .purpose { padding: 12px 18px 0; margin: 0; font-size: 15px; max-width: 760px; }
+.a-cols { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 0; padding: 14px 0 4px; }
+.a-cols > section { padding: 4px 18px 12px; }
+.a-cols > section + section { border-left: 1px solid var(--color-border); }
+.sec-h { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); margin: 0 0 10px; }
+.sec-h .icon { color: var(--color-fg); }
+ol.do { margin: 0; padding: 0; list-style: none; counter-reset: d; display: grid; gap: 8px; }
+ol.do li { counter-increment: d; display: grid; grid-template-columns: 22px 1fr; gap: 8px; }
+ol.do li::before { content: counter(d); width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--color-border); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+ol.do li.approve::before { content: ""; border-color: var(--color-accent); background: var(--color-accent-soft) no-repeat center / 14px; }
+ol.do li.approve { color: var(--color-fg); font-weight: 600; }
+.runs-g { display: grid; gap: 10px; }
+.runs-g h4 { margin: 0 0 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-muted); font-weight: 600; }
+.runs-g ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.runs-g li { display: grid; gap: 2px; }
+.runs-g li .why { font-size: 12px; color: var(--color-muted); }
+.doc { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-ctl); background: var(--color-surface-2); }
+.doc .icon { color: var(--color-accent); }
+.doc small { display: block; color: var(--color-muted); }
+.next { margin-top: 10px; font-size: 13px; display: flex; align-items: center; gap: 6px; color: var(--color-muted); }
+.a-foot { display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--color-border); background: var(--color-surface-2); border-radius: 0 0 var(--r-card) var(--r-card); }
+.a-foot details summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.a-foot details[open] { flex-basis: 100%; }
+.a-foot details > div { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.tagl { font-size: 12px; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--color-border); color: var(--color-fg); text-decoration: none; background: var(--color-surface); }
+.a-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--color-muted); align-items: center; }
+
+/* ============ B · Rail and sheet ============ */
+.b-wrap { display: grid; grid-template-columns: 310px 1fr; gap: 18px; align-items: start; }
+.rail { list-style: none; margin: 0; padding: 0; position: relative; }
+.rail::before { content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px; border-left: 2px solid var(--color-border); }
+.rail li { position: relative; }
+.rail button { width: 100%; display: grid; grid-template-columns: 44px 1fr; gap: 0 10px; align-items: center; text-align: left; background: none; border: 1px solid transparent; border-radius: var(--r-ctl); padding: 6px 8px 6px 0; cursor: pointer; }
+.rail button:hover { background: var(--color-surface-2); }
+.rail button[aria-current="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
+.rail .dot { width: 44px; height: 44px; display: grid; place-items: center; position: relative; z-index: 1; }
+.rail .dot span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border); }
+.rail button[aria-current="true"] .dot span { border-color: var(--color-accent); color: var(--color-accent); }
+.rail .optional .dot span { border-style: dashed; }
+.rail .lbl b { display: block; }
+.rail .lbl small { color: var(--color-muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rail .group { margin: 8px 0 4px 44px; font-size: 12px; color: var(--color-muted); display: flex; align-items: center; gap: 6px; }
+.rail-sec { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); display: flex; align-items: center; gap: 6px; }
+/* the branch loop: its own box in slate (chart-2), so it reads as a separate, repeating part; ember stays for the selection */
+.loop-box { position: relative; margin-top: 14px; border: 2px solid var(--color-chart-2); border-radius: var(--r-card); padding: 0 34px 10px 0; background: color-mix(in srgb, var(--color-chart-2) 8%, var(--color-surface)); }
+.loop-box .loop-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; margin-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--color-chart-2) 40%, transparent); }
+.loop-box .loop-head .icon { color: var(--color-chart-2); width: 22px; height: 22px; }
+.loop-box .loop-head b { font-size: 14px; }
+.loop-box .loop-head small { display: block; color: var(--color-muted); font-size: 12px; font-weight: 400; }
+.loop-box .loop-head .times { margin-left: auto; font: 600 12px var(--mono); color: var(--color-fg); border: 1px solid var(--color-chart-2); border-radius: var(--r-pill); padding: 2px 8px; white-space: nowrap; }
+.loop-box .rail { padding: 0 0 0 4px; }
+.loop-box .rail::before { left: 25px; border-left-color: var(--color-chart-2); }
+.loop-back { position: absolute; right: 8px; top: 62px; bottom: 30px; width: 20px; border: 2px dashed var(--color-chart-2); border-left: 0; border-radius: 0 10px 10px 0; }
+.loop-back::before { content: ""; position: absolute; left: -7px; top: -6px; border: 5px solid transparent; border-right: 7px solid var(--color-chart-2); }
+.loop-back span { position: absolute; right: -4px; top: 50%; transform: translate(50%, -50%) rotate(90deg); font-size: 11px; color: var(--color-muted); background: var(--color-surface); padding: 0 4px; white-space: nowrap; }
+.handoff { margin: 10px 0 0 44px; font-size: 12px; color: var(--color-muted); display: flex; align-items: center; gap: 6px; }
+.rail .entry { margin: 2px 0 6px 44px; font-size: 12px; }
+.sheet { border: 1px solid var(--color-border); border-radius: var(--r-card); background: var(--color-surface); padding: 18px; }
+.sheet .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sheet .head h2 { margin: 0; font-size: 18px; }
+.sheet .purpose { font-size: 15px; margin: 8px 0 14px; max-width: 720px; }
+.glance { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.glance span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 10px; border-radius: var(--r-ctl); border: 1px solid var(--color-border); background: var(--color-surface-2); }
+.acc { border-top: 1px solid var(--color-border); }
+.acc summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px 0; font-weight: 600; }
+.acc summary::-webkit-details-marker { display: none; }
+.acc summary .count { margin-left: auto; font-size: 12px; color: var(--color-muted); font-weight: 400; }
+.acc summary .chev { transition: transform 160ms var(--ease-in); }
+.acc[open] summary .chev { transform: rotate(90deg); }
+.acc > div { padding: 0 0 14px 26px; }
+.b-runs { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.b-runs li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: baseline; }
+
+/* ============ C · Documents on the line ============ */
+.c-flow { display: flex; align-items: stretch; gap: 0; overflow-x: auto; padding-bottom: 6px; }
+.c-st { flex: 1 1 0; min-width: 150px; }
+.c-st button { width: 100%; height: 100%; text-align: left; padding: 12px; border-radius: var(--r-ctl); border: 1px solid var(--color-border); background: var(--color-surface-2); cursor: pointer; display: grid; gap: 6px; }
+.c-st button[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.c-st.optional button { border-style: dashed; }
+.c-st .top-row { display: flex; align-items: center; gap: 8px; }
+.c-st .top-row .icon { color: var(--color-accent); }
+.c-doc { flex: 0 0 auto; display: grid; place-items: center; padding: 0 6px; }
+.c-doc span { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font: 11px var(--mono); color: var(--color-muted); }
+.c-doc .icon { color: var(--color-fg); }
+.c-doc .ln { width: 36px; border-top: 2px solid var(--color-border); }
+.c-doc.cond .ln { border-top-style: dashed; }
+.c-order { margin-top: 18px; display: grid; grid-template-columns: 200px 1fr 220px; gap: 14px; align-items: start; }
+.c-col { border: 1px solid var(--color-border); border-radius: var(--r-card); padding: 14px; background: var(--color-surface); }
+.c-col.mid { border-color: var(--color-accent); }
+.c-col h3 { display: flex; align-items: center; gap: 8px; }
+.c-lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+.c-lane h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); }
+.c-lane ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.c-lane.forge ul { list-style: none; padding: 0; }
+
+.compare { width: 100%; border-collapse: collapse; font-size: 13px; }
+.compare th, .compare td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+.compare th { color: var(--color-muted); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0ms !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-scope" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
+    <symbol id="i-architecture" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 4.5 9-4.5" opacity=".55"/></symbol>
+    <symbol id="i-design" viewBox="0 0 24 24"><path d="M12 19 19 12l3 3-7 7-3-3Z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z"/><path d="m2 2 7.6 7.6"/><circle cx="11" cy="11" r="2"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path d="m15 12-8.5 8.5a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15 22 10.6"/><path d="m20.9 11.7-1.3-1.3c-.6-.6-.9-1.3-.9-2.1V7.1l-2.3-2.3a5.7 5.7 0 0 0-4-1.7H9.9l.9.8a6.2 6.2 0 0 1 1.9 4.4v1.6l2 2h2.4c.8 0 1.5.3 2.1.9l1.2 1.1"/></symbol>
+    <symbol id="i-implement" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="m8.5 11 2 2 3.5-3.5"/></symbol>
+    <symbol id="i-harvest" viewBox="0 0 24 24"><path d="M12 20V10"/><path d="M12 10c0-3.3 2.7-6 6-6 0 3.3-2.7 6-6 6Z"/><path d="M12 13c0-2.8-2.2-5-5-5 0 2.8 2.2 5 5 5Z"/><path d="M5 20h14"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3.5-2.5 2.5L13 8.5"/></symbol>
+    <symbol id="i-adopt" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+    <symbol id="i-approve" viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M3 21v-1a6 6 0 0 1 9-5.2"/><path d="m16 19 2 2 4-4"/></symbol>
+    <symbol id="i-optional" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 1 0 18" /><path d="M12 21a9 9 0 0 1 0-18" stroke-dasharray="2.5 3"/></symbol>
+    <symbol id="i-forge" viewBox="0 0 24 24"><path d="M12 3c1 3 5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.2 2-4 0 1.6.8 2.8 2 3 0-3 0-5.5 1-8Z"/></symbol>
+    <symbol id="i-companion" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0V7Z"/><path d="M12 17v5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7Z"/></symbol>
+    <symbol id="i-generated" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M14 3v5h5"/><path d="M19 8v3"/><path d="m18.4 14.6 2 2L15 22h-2v-2l5.4-5.4Z"/></symbol>
+    <symbol id="i-you" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-runs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+    <symbol id="i-concept" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2Z"/></symbol>
+    <symbol id="i-depends" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 2l3 3-3 3"/><path d="M3 11V9a4 4 0 0 1 4-4h13"/><path d="M7 22l-3-3 3-3"/><path d="M21 13v2a4 4 0 0 1-4 4H4"/></symbol>
+  </defs>
+</svg>
+
+<div class="top">
+  <b>How Forge works — three directions</b>
+  <nav aria-label="Directions"><a href="#dir-a">A · Station line</a><a href="#dir-b">B · Rail and sheet</a><a href="#dir-c">C · Documents on the line</a><a href="#compare">Compare</a></nav>
+  <button type="button" class="theme" id="theme">Switch to dark</button>
+  <span class="small muted">Select Scope, Design or Review in any direction. Real text from references/explainer.json.</span>
+</div>
+
+<main>
+  <section id="dir-a">
+    <div class="dir-head"><h1>A · Station line</h1></div>
+    <p class="dir-note muted">Keeps today's left-to-right floor. Each station gets a step icon, its number and plain badges with icons. The panel answers three questions in order — what you do, what Forge runs, what you get — and moves the long lists (references, concepts, dependencies) into a footer that opens on demand. The chip colour legend goes away: each skill group carries its own icon and name.</p>
+    <div class="card"><h2>The steps</h2><p class="hint">A project runs these steps in order. Each step reads the documents the earlier steps wrote. Select a step to see what runs in it.</p><div id="a-root"></div></div>
+  </section>
+
+  <section id="dir-b">
+    <div class="dir-head"><h1>B · Rail and sheet</h1><span class="rec">Chosen · rev 2</span></div>
+    <p class="dir-note muted">Rev 2: the branch loop is its own boxed section in slate, with a "× each branch" marker and a "next branch" return arrow, under a "Once per project" group. A vertical rail on the left lists every step. The selected step opens a sheet on the right with an at-a-glance row and sections that fold. The flow and its detail are on screen together, so no scrolling between them.</p>
+    <div class="card"><h2>The steps</h2><p class="hint">A project runs these steps in order. Select a step to see what runs in it.</p><div id="b-root"></div></div>
+  </section>
+
+  <section id="dir-c">
+    <div class="dir-head"><h1>C · Documents on the line</h1></div>
+    <p class="dir-note muted">The flow shows the documents that pass between stations, so "each step reads what the earlier steps wrote" is drawn, not told. The panel is a work order: what comes in, the station (you and Forge side by side), what goes out.</p>
+    <div class="card"><h2>The steps</h2><p class="hint">Each step reads the documents the earlier steps wrote, and writes its own. Select a step.</p><div id="c-root"></div></div>
+  </section>
+
+  <section id="compare" class="card">
+    <h2>Compare</h2>
+    <table class="compare">
+      <thead><tr><th></th><th>A · Station line</th><th>B · Rail and sheet</th><th>C · Documents on the line</th></tr></thead>
+      <tbody>
+        <tr><th>Built on</th><td>Today's board, made readable: icons, numbers, three questions</td><td>Master–detail, flow and detail side by side</td><td>The documents as the thing that moves</td></tr>
+        <tr><th>Detail panel</th><td>You do · Forge runs · You get, footer for the rest</td><td>At-a-glance row, folding sections</td><td>In · Station (you / Forge) · Out</td></tr>
+        <tr><th>Where it loses</th><td>Panel is still below the flow: on a short screen you scroll to it (kept: smooth scroll to it, none with reduced motion)</td><td>Looks like a generic stepper (library lesson <code>booking-flow-not-generic-stepper</code>); loses the left-to-right floor that the Floor tab uses; folded sections hide content</td><td>Widest: the doc nodes need room, so under ~1100px it scrolls sideways; build's outputs (several skills) do not fit one document node</td></tr>
+        <tr><th>Change size</th><td>Small: same structure in <code>app.js</code>, new icon set, panel regrouped</td><td>Medium: new layout and keyboard model for the rail</td><td>Medium: new flow drawing, needs outputs per stage (data exists)</td></tr>
+        <tr><th>Assets needed</th><td>~20 line icons (inline SVG, drawn here)</td><td>Same icons</td><td>Same icons + document glyph</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const STEPS = [
+  { id: 'scope', n: 1, title: 'Scope', cmd: '/forge:scope', approve: true, data: true,
+    purpose: 'Pin down the problem, the users and the first release. Every later step decides from this document.',
+    expects: ['Answer the interview questions, one at a time.', 'Say which compliance regimes apply, and answer the data questions: card payments, EU personal data, US health data.', 'Confirm the size class.', 'Approve docs/forge/scope.md.'],
+    runs: [['forge', 'scope'], ['external', 'product-management:product-brainstorming', 'Sharpens a vague problem before the interview, when it is installed.'], ['external', 'product-management:write-spec', 'Drafts specs for each flow after approval, for a product, when it is installed.']],
+    out: ['docs/forge/scope.md'], reads: [], next: 'Architecture',
+    refs: ['references/templates/scope.md', 'references/scorers/scope'], concepts: ['Size class', 'Riskiest assumption', 'Non goals', 'Scorer', 'Approval gate', 'Escalation'] },
+  { id: 'architecture', n: 2, title: 'Architecture', cmd: '/forge:architect', approve: true, optional: true, data: false, out: ['docs/forge/architecture.md'] },
+  { id: 'design', n: 3, title: 'Design', cmd: '/forge:design', approve: true, optional: true, cond: 'only with UI', data: true,
+    purpose: 'Set how the product looks, moves and speaks. Write the decision to DESIGN.md for the build step.',
+    expects: ['Give the fixed brand values, three adjectives and the real assets.', 'Pick one of the directions, or accept the recommendation. A tool gets one direction with its reason.', 'Approve DESIGN.md.'],
+    runs: [['forge', 'design'], ['companion', 'ui-ux-pro-max', 'Leads app screens, dashboards and design tokens.', 'v2.15.0'], ['companion', 'taste-skill', 'Leads landing pages and other public pages.', 'v2.6.0'], ['companion', 'design-motion-principles', 'Sets the motion lens, durations and easing.', 'v2.1.1'], ['external', 'frontend-design', 'Gives general frontend direction when no lead is installed.'], ['forge', 'store', 'Loads design-system and frontend lessons from the library.']],
+    out: ['DESIGN.md'], reads: ['docs/forge/scope.md', 'docs/forge/architecture.md'], next: 'Build', depends: 'Scope, Architecture', skipped: 'a throwaway skips the design phase; the scope puts no user-facing UI in scope.',
+    refs: ['references/design/skills.md', 'references/templates/design.md', 'references/scorers/design'], concepts: ['Visual lead', 'Motion lens', 'Design token', 'Scorer', 'Approval gate', 'Escalation'] },
+  { id: 'build', n: 4, title: 'Build', cmd: '/forge:build', data: false, out: ['.claude/skills/*', 'CLAUDE.md', 'plan'] },
+]
+const LANE = [
+  { id: 'implement', title: 'Implement', cmd: 'one plan task', data: false },
+  { id: 'review', title: 'Review', cmd: '/forge:review', data: true,
+    purpose: 'Check a branch against its intent and the binding decisions before its PR. The concern skills review the diff as a panel.',
+    expects: ['Run /forge:review before you open a PR.', 'Confirm or reject each finding.', 'Commit the fixes, then run the review again.'],
+    runs: [['forge', 'review'], ['generated', 'qa', 'Always on the panel. Checks the tests at each boundary.'], ['generated', 'security', 'Joins the panel when a changed path crosses a trust boundary.'], ['external', 'security-audit', 'The security reviewer uses its guidance mode first.'], ['external', 'security-review', 'The security reviewer uses it when security-audit is not installed.']],
+    out: ['review marker for HEAD'], reads: ['docs/forge/scope.md', 'docs/forge/architecture.md', '.claude/skills/*'], next: 'Harvest',
+    refs: ['references/review/panel.md', 'references/review/reviewer.md', 'references/security/skills.md', 'references/security/frameworks.md'], concepts: ['Review panel', 'Finding severity', 'Review hold', 'Escalation', 'Coverage table'] },
+  { id: 'harvest', title: 'Harvest', cmd: '/forge:harvest', data: false },
+  { id: 'pr', title: 'Pull request', cmd: 'open the PR', data: false },
+]
+const KINDS = { forge: ['Forge skill', 'Ships with Forge.'], companion: ['Companion', 'Tested with Forge at a pinned tag.'], external: ['Other skill', 'Used when installed. Forge works without it.'], generated: ['Written for you', '/forge:build writes it into your project.'] }
+const all = () => STEPS.concat(LANE)
+const ic = (id, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const kindChip = r => `<span class="kind k-${r[0]}">${ic(r[0], 'sm')}<span class="visually-hidden"></span>${esc(r[0] === 'forge' ? 'forge:' + r[1] : r[1])}${r[3] ? ` <span class="tag">${r[3]}</span>` : ''}</span>`
+const badges = s => (s.approve ? `<span class="pill gate">${ic('approve', 'sm')}You approve</span>` : '') + (s.optional ? `<span class="pill opt">${ic('optional', 'sm')}${s.cond ? esc(s.cond[0].toUpperCase() + s.cond.slice(1)) : 'Can be skipped'}</span>` : '')
+const sel = { a: 'scope', b: 'scope', c: 'scope' }
+
+/* ---------- A ---------- */
+function renderA() {
+  const station = s => `<button type="button" class="station${s.optional ? ' optional' : ''}" aria-expanded="${sel.a === s.id}" ${s.data ? `data-a="${s.id}"` : 'disabled title="Mockup: select Scope, Design or Review"'}>
+      <span class="tile">${ic(s.id, 'lg')}</span><span class="t">${s.n ? `<span class="n">${s.n}</span>` : ''}${esc(s.title)}</span><span class="c">${esc(s.cmd)}</span>
+      ${badges(s) ? `<span class="badges">${badges(s)}</span>` : ''}</button>`
+  const flow = (list, lane) => `<ol class="a-flow">${list.map(s => `<li class="${s.optional ? 'cond' : ''}">${s.cond ? `<span class="cond-label">${esc(s.cond)}</span>` : ''}${station(s)}</li>`).join('')}</ol>`
+  const s = all().find(x => x.id === sel.a)
+  const groups = ['forge', 'companion', 'generated', 'external'].map(k => [k, s.runs.filter(r => r[0] === k)]).filter(g => g[1].length)
+  const last = s.expects.length - 1
+  const panel = `<div class="a-panel" role="region" aria-label="${esc(s.title)} step">
+    <div class="head"><span class="tile">${ic(s.id, 'lg')}</span><h2>${esc(s.title)}</h2><code>${esc(s.cmd)}</code>${badges(s)}</div>
+    <p class="purpose">${esc(s.purpose)}</p>
+    <div class="a-cols">
+      <section><h3 class="sec-h">${ic('you', 'sm')}You do</h3><ol class="do">${s.expects.map((e, i) => `<li class="${s.approve && i === last ? 'approve' : ''}">${esc(e)}</li>`).join('')}</ol></section>
+      <section><h3 class="sec-h">${ic('runs', 'sm')}Forge runs</h3><div class="runs-g">${groups.map(([k, rs]) => `<div><h4>${ic(k, 'sm')}${KINDS[k][0]} <span class="muted" style="font-weight:400">· ${KINDS[k][1]}</span></h4><ul>${rs.map(r => `<li>${kindChip(r)}${r[2] ? `<span class="why">${esc(r[2])}</span>` : ''}</li>`).join('')}</ul></div>`).join('')}</div></section>
+      <section><h3 class="sec-h">${ic('doc', 'sm')}You get</h3>${s.out.map(o => `<div class="doc">${ic('doc')}<div><code>${esc(o)}</code><small>${s.approve ? 'Approved by you' : 'Written by Forge'}</small></div></div>`).join('')}
+        <p class="next">${ic('next', 'sm')}Read next by <b>${esc(s.next)}</b></p></section>
+    </div>
+    <div class="a-foot">
+      ${s.depends ? `<details><summary>${ic('depends', 'sm')}Depends on</summary><div><span class="tagl">${esc(s.depends)}</span><span class="small muted">Skipped when: ${esc(s.skipped)}</span></div></details>` : ''}
+      <details><summary>${ic('book', 'sm')}References · ${s.refs.length}</summary><div>${s.refs.map(r => `<code>${esc(r)}</code>`).join('')}</div></details>
+      <details><summary>${ic('concept', 'sm')}Concepts · ${s.concepts.length}</summary><div>${s.concepts.map(c => `<a class="tagl" href="#">${esc(c)}</a>`).join('')}</div></details>
+    </div></div>`
+  document.getElementById('a-root').innerHTML = `
+    <div style="display:flex;justify-content:flex-end;margin:-6px 0 8px"><a class="tagl" href="#">${ic('adopt', 'sm')} <code>/forge:adopt</code> Existing code enters at Build</a></div>
+    ${flow(STEPS)}
+    <p class="a-lane-title">${ic('loop', 'sm')} Then, for each branch of the plan</p>
+    ${flow(LANE)}
+    <div class="a-legend">${ic('approve', 'sm')} You approve: the step ends when you approve its document · ${ic('optional', 'sm')} Dashed: can be skipped, or needed only sometimes</div>
+    ${panel}`
+}
+
+/* ---------- B ---------- */
+function renderB() {
+  const item = s => `<li class="${s.optional ? 'optional' : ''}"><button type="button" aria-current="${sel.b === s.id}" ${s.data ? `data-b="${s.id}"` : 'disabled title="Mockup: select Scope, Design or Review"'}>
+     <span class="dot"><span>${ic(s.id)}</span></span><span class="lbl"><b>${s.n ? s.n + ' · ' : ''}${esc(s.title)}</b><small><code>${esc(s.cmd)}</code>${s.approve ? `${ic('approve', 'sm')}approve` : ''}${s.cond ? ` · ${esc(s.cond)}` : ''}</small></span></button></li>`
+  const s = all().find(x => x.id === sel.b)
+  const acc = (open, icon, title, count, body) => `<details class="acc"${open ? ' open' : ''}><summary>${ic('chev', 'sm chev')}${ic(icon, 'sm')}${title}<span class="count">${count}</span></summary><div>${body}</div></details>`
+  document.getElementById('b-root').innerHTML = `<div class="b-wrap">
+    <div>
+      <p class="rail-sec">Once per project</p>
+      <ol class="rail" aria-label="Project steps, once per project, in order">${STEPS.slice(0, 3).map(item).join('')}
+        <li class="entry"><a class="tagl" href="#">${ic('adopt', 'sm')} /forge:adopt joins here</a></li>${item(STEPS[3])}</ol>
+      <p class="handoff">${ic('next', 'sm')} Build writes the plan. Each plan task becomes a branch.</p>
+      <section class="loop-box" aria-labelledby="loop-h">
+        <div class="loop-head">${ic('loop')}<div><b id="loop-h">For each branch of the plan</b><small>These four steps repeat for every branch</small></div><span class="times">× each branch</span></div>
+        <ol class="rail" aria-label="Steps that repeat for each branch, in order">${LANE.map(item).join('')}</ol>
+        <span class="loop-back" aria-hidden="true"><span>next branch</span></span>
+      </section>
+    </div>
+    <div class="sheet" role="region" aria-label="${esc(s.title)} step">
+      <div class="head">${ic(s.id, 'lg')}<h2>${esc(s.title)}</h2><code>${esc(s.cmd)}</code>${badges(s)}</div>
+      <p class="purpose">${esc(s.purpose)}</p>
+      <div class="glance"><span>${ic('you', 'sm')}${s.expects.length} things you do</span><span>${ic('runs', 'sm')}${s.runs.length} skills run</span><span>${ic('doc', 'sm')}Makes <code>${esc(s.out[0])}</code></span></div>
+      ${acc(true, 'you', 'What you do', s.expects.length + ' steps', `<ol>${s.expects.map(e => `<li>${esc(e)}</li>`).join('')}</ol>`)}
+      ${acc(true, 'runs', 'What runs', s.runs.length + ' skills', `<ul class="b-runs">${s.runs.map(r => `<li>${kindChip(r)}<span class="small muted">${esc(r[2] || KINDS[r[0]][1])}</span></li>`).join('')}</ul>`)}
+      ${acc(false, 'doc', 'Reads and writes', (s.reads.length + s.out.length) + ' files', `<p class="small"><b>Reads:</b> ${s.reads.length ? s.reads.map(r => `<code>${esc(r)}</code>`).join(' ') : 'nothing — this is the first step'}</p><p class="small"><b>Writes:</b> ${s.out.map(r => `<code>${esc(r)}</code>`).join(' ')}</p>`)}
+      ${acc(false, 'book', 'References', s.refs.length, s.refs.map(r => `<code>${esc(r)}</code>`).join(' '))}
+      ${acc(false, 'concept', 'Concepts', s.concepts.length, s.concepts.map(c => `<a class="tagl" href="#">${esc(c)}</a>`).join(' '))}
+    </div></div>`
+}
+
+/* ---------- C ---------- */
+function renderC() {
+  const st = s => `<div class="c-st${s.optional ? ' optional' : ''}"><button type="button" aria-expanded="${sel.c === s.id}" ${s.data ? `data-c="${s.id}"` : 'disabled title="Mockup: select Scope, Design or Review"'}>
+     <span class="top-row">${ic(s.id, 'lg')}<b>${esc(s.title)}</b></span><code>${esc(s.cmd)}</code>${badges(s) ? `<span style="display:flex;gap:4px;flex-wrap:wrap">${badges(s)}</span>` : ''}</button></div>`
+  const doc = (name, cond) => `<div class="c-doc${cond ? ' cond' : ''}"><span>${ic('doc', 'sm')}${esc(name)}<span class="ln"></span>${cond ? esc(cond) : ''}</span></div>`
+  const s = all().find(x => x.id === sel.c)
+  const groups = ['forge', 'companion', 'generated', 'external'].map(k => [k, s.runs.filter(r => r[0] === k)]).filter(g => g[1].length)
+  document.getElementById('c-root').innerHTML = `
+    <div class="c-flow" aria-label="Project steps and the documents between them">
+      ${st(STEPS[0])}${doc('scope.md')}${st(STEPS[1])}${doc('architecture.md', 'with UI')}${st(STEPS[2])}${doc('DESIGN.md')}${st(STEPS[3])}</div>
+    <p class="a-lane-title">${ic('loop', 'sm')} Then, for each branch: build writes the skills and the plan they read</p>
+    <div class="c-flow">${st(LANE[0])}${doc('code')}${st(LANE[1])}${doc('findings')}${st(LANE[2])}${doc('lessons')}${st(LANE[3])}</div>
+    <div class="c-order" role="region" aria-label="${esc(s.title)} step">
+      <div class="c-col"><h3>${ic('depends', 'sm')}Comes in</h3>${s.reads.length ? s.reads.map(r => `<div class="doc" style="margin-bottom:6px">${ic('doc', 'sm')}<code>${esc(r)}</code></div>`).join('') : '<p class="small muted">Nothing. This is the first step: it starts from your idea.</p>'}</div>
+      <div class="c-col mid"><h3>${ic(s.id)} ${esc(s.title)} <code>${esc(s.cmd)}</code> ${badges(s)}</h3><p style="margin:4px 0 0">${esc(s.purpose)}</p>
+        <div class="c-lanes">
+          <div class="c-lane"><h4>${ic('you', 'sm')}You</h4><ul>${s.expects.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>
+          <div class="c-lane forge"><h4>${ic('forge', 'sm')}Forge</h4><ul>${groups.map(([k, rs]) => rs.map(r => `<li>${kindChip(r)}</li>`).join('')).join('')}</ul><p class="small muted" style="margin:8px 0 0">${Object.entries(KINDS).map(([k, v]) => `${ic(k, 'sm')} ${v[0]}`).join(' · ')}</p></div>
+        </div>
+        <p class="small muted" style="margin:12px 0 0">${ic('book', 'sm')} ${s.refs.length} references · ${ic('concept', 'sm')} ${s.concepts.join(', ')}</p></div>
+      <div class="c-col"><h3>${ic('next', 'sm')}Goes out</h3>${s.out.map(o => `<div class="doc">${ic('doc', 'sm')}<div><code>${esc(o)}</code><small>to ${esc(s.next)}</small></div></div>`).join('')}</div>
+    </div>`
+}
+
+function renderAll() { renderA(); renderB(); renderC() }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a],[data-b],[data-c]')
+  if (!b) return
+  for (const k of ['a', 'b', 'c']) if (b.dataset[k]) { sel[k] = b.dataset[k]; const f = { a: renderA, b: renderB, c: renderC }[k]; f(); document.querySelector(`[data-${k}="${sel[k]}"]`).focus() }
+})
+const themeBtn = document.getElementById('theme')
+let dark = matchMedia('(prefers-color-scheme: dark)').matches
+const applyTheme = () => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; themeBtn.textContent = dark ? 'Switch to light' : 'Switch to dark' }
+themeBtn.onclick = () => { dark = !dark; applyTheme() }
+applyTheme(); renderAll()
+</script>
+</body>
+</html>

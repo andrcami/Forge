@@ -47,6 +47,11 @@ Settled by the architecture decision (`docs/forge/architecture.md`) and
      20 words or fewer, active voice (Forge's references/writing/ste.md).
      Prune stale lines in the same pass as you add new ones. -->
 
+Project lessons:
+
+- Take a step's skip flag from its own `skip` rules; a `requires.when` belongs to the edge, not the step. (explainer-ux: Build showed "only with UI")
+- Build a count in UI text from the list it counts, not as a fixed word. (review f3d7d50: "These four steps")
+
 Rules (confirmed in the library):
 
 - Set a connect timeout and a receive timeout on every HTTP client. (library: http-clients-need-connect-timeout)
@@ -55,6 +60,7 @@ Suggestions (observed once; not yet rules):
 
 - Suggestion (observed): Hide the panel of a closed `<details>` menu with `display: none` when the panel is absolutely positioned. (library: closed-details-panel-overflows-page)
 - Suggestion (observed): Use padding on the items, not `gap` on the row, in a CSS marquee that moves by `translateX(-50%)`. (library: css-marquee-padding-not-gap)
+- Suggestion (observed): Use `minmax(0, 1fr)` for a grid track that holds long text with no break points. (library: css-grid-track-minmax-zero)
 - Suggestion (observed): Calculate years of experience from the start date of the first role. (library: derive-tenure-from-dates)
 - Suggestion (observed): Call `element.click()` again from a new task (`setTimeout`), not from a promise that can resolve at once. (library: dom-click-ignored-during-click-dispatch)
 - Suggestion (observed): Make Enter in a game chat box send the message and return the keyboard to the game. (library: game-chat-enter-sends-and-returns-focus)
