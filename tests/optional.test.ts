@@ -169,14 +169,19 @@ describe('dashboard: optional plugins', () => {
   })
 
   it('runs one install at a time', async () => {
-    let release!: () => void
-    await start(() => new Promise<string>(r => { release = () => r('') }))
+    // Each runner call (one per install step) waits until the test releases it; `called` resolves on each call.
+    const pending: (() => void)[] = []
+    let onCall: () => void = () => {}
+    const called = () => new Promise<void>(r => { onCall = r })
+    await start(() => new Promise<string>(r => { pending.push(() => r('')); onCall() }))
+    let step = called()
     const first = send('/api/optional/install', 'POST', { name: 'context-mode' })
-    await new Promise(r => setTimeout(r, 50))
+    await step // the first install is inside the runner now
     expect((await send('/api/optional/install', 'POST', { name: 'context-mode' })).status).toBe(409)
-    release()
-    await new Promise(r => setTimeout(r, 20))
-    release()
+    step = called()
+    pending.shift()!() // marketplace add
+    await step
+    pending.shift()!() // install
     expect((await first).status).toBe(200)
   })
 
