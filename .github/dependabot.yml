@@ -1,0 +1,41 @@
+# Dependabot: keeps Forge's own npm packages and GitHub Actions current.
+#
+# Out of scope on purpose: the skills and plugins the evals pin
+# (references/companions.json, evals/projects/*/expect.json). Those move with
+# pin-check.yml, because a pin change needs the eval samples run locally and a
+# new receipt; Dependabot cannot do that.
+#
+# Security updates are separate from these version updates: turn on
+# "Dependabot security updates" in Settings > Code security. They are not
+# grouped, so each advisory gets its own PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      # Minor and patch updates in one weekly PR; majors stay separate, one PR
+      # each, since they can break the CLI or the test runner.
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
