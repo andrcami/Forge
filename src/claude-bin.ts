@@ -13,6 +13,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
 export interface ClaudeBinDeps {
@@ -58,13 +59,17 @@ function quiet<T>(f: () => T, fallback: T): T {
   try { return f() } catch { return fallback }
 }
 
-/** The real-machine dependencies. */
+/**
+ * The real-machine dependencies. cmd.exe and where.exe search the current folder first (where.exe
+ * whatever NoDefaultCurrentDirectoryInExePath says), and Forge runs inside the user's projects, so a
+ * claude.exe or npm.cmd planted there would win. Both lookups run from the temp folder instead.
+ */
 export const systemDeps: ClaudeBinDeps = {
   platform: process.platform,
   env: process.env,
   exists: existsSync,
   // npm is npm.cmd on Windows, so this needs a shell; the command is fixed, with no user input in it
-  npmRoot: () => quiet(() => execFileSync('npm root -g', { shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null, null),
-  where: () => quiet(() => execFileSync('where.exe', ['claude.exe'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  npmRoot: () => quiet(() => execFileSync('npm root -g', { shell: true, cwd: tmpdir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null, null),
+  where: () => quiet(() => execFileSync('where.exe', ['claude.exe'], { cwd: tmpdir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     .split(/\r?\n/).map(l => l.trim()).filter(Boolean), []),
 }

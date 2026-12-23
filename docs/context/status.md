@@ -21,8 +21,11 @@
   the child env, hooks/lesson-checkpoint.mjs) did nothing; Claude Code sets the
   flag in its own shell, which hid this. Now `blockCwdExeLookup()`
   (`src/win-exe-lookup.ts`) runs at the CLI entry, and both spawning hooks set
-  it on `process.env`. `tests/win-exe-lookup.test.ts` plants a `gh.exe` and a
-  `git.exe` and fails without the fix.
+  it on `process.env`, as do the evals runner and `pin-check`. `where.exe` ignores
+  the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
+  `src/claude-bin.ts` now runs its lookups from the temp folder (the judge had
+  its own guarded copy, now removed). Tests plant `gh.exe`, `git.exe` and
+  `claude.exe` and fail without each fix; a new `windows` CI job runs them.
 
 ## Next
 

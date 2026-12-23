@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveClaudeBin, type ClaudeBinDeps } from '../src/claude-bin.js'
+import { resolveClaudeBin, systemDeps, type ClaudeBinDeps } from '../src/claude-bin.js'
 
 const exe = (root: string) => join(root, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
 
@@ -48,5 +50,22 @@ describe('resolveClaudeBin', () => {
   it('skips candidates that do not exist, and ends at claude.exe', () => {
     expect(resolveClaudeBin(deps({ where: () => ['C:/gone/claude.exe'], npmRoot: () => 'C:/npm', env: { APPDATA: 'C:/a' } })))
       .toBe('claude.exe')
+  })
+})
+
+// where.exe lists a claude.exe in the current folder first, whatever
+// NoDefaultCurrentDirectoryInExePath says, and Forge runs inside the user's projects.
+describe('systemDeps on Windows', () => {
+  it.runIf(process.platform === 'win32')('does not find a claude.exe planted in the current folder', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'forge-claude-bin-'))
+    const cwd = process.cwd()
+    try {
+      await copyFile(process.execPath, join(dir, 'claude.exe'))
+      process.chdir(dir)
+      expect(systemDeps.where().map(p => p.toLowerCase())).not.toContain(join(dir, 'claude.exe').toLowerCase())
+    } finally {
+      process.chdir(cwd)
+      await rm(dir, { recursive: true, force: true, maxRetries: 5 })
+    }
   })
 })

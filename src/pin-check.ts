@@ -23,6 +23,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginPin } from '../evals/src/check.js'
+import { blockCwdExeLookup } from './win-exe-lookup.js'
 
 export interface PinUse { pin: PluginPin; samples: string[] }
 
@@ -247,5 +248,6 @@ async function main(argv: string[]): Promise<number> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  blockCwdExeLookup() // before git ls-remote
   main(process.argv.slice(2)).then(code => process.exit(code), e => { console.error(e); process.exit(2) })
 }

@@ -8,6 +8,9 @@ import { blockCwdExeLookup } from '../src/win-exe-lookup.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FLAG = 'NoDefaultCurrentDirectoryInExePath'
+/** A copy of the env without NoDefaultCurrentDirectoryInExePath, in any case: a vitest worker can hold it upper-cased. */
+const withoutFlag = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'))
 const saved = process.env[FLAG]
 afterEach(() => {
   if (saved === undefined) delete process.env[FLAG]
@@ -61,8 +64,7 @@ describe('blockCwdExeLookup', () => {
       const home = join(dir, 'home')
       await mkdir(home)
       await writeFile(join(home, '.gitconfig'), '[user]\n\tname = test\n\temail = test@test\n')
-      const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home }
-      delete env[FLAG]
+      const env = withoutFlag({ ...process.env, HOME: home, USERPROFILE: home })
       const out = execFileSync(process.execPath,
         ['--import', import.meta.resolve('tsx'), join(ROOT, 'src', 'cli.ts'), 'store', 'init', '--repo', remote, '--path', join(dir, 'clone')],
         { cwd: work, env, encoding: 'utf8' })

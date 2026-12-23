@@ -4,10 +4,14 @@ import { execFile } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 // @ts-expect-error — a plain .mjs hook, no type declarations
 import { check, choose, compare, refresh } from '../hooks/update-check.mjs'
 
 const hook = join(__dirname, '..', 'hooks', 'update-check.mjs')
+/** A copy of the env without NoDefaultCurrentDirectoryInExePath, in any case: a vitest worker can hold it upper-cased. */
+const withoutFlag = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'))
 let root: string, home: string, plugin: string
 const NOW = Date.parse('2026-10-21T12:00:00Z')
 
@@ -164,5 +168,17 @@ describe('update check', () => {
     const { hooks } = JSON.parse(await readFile(join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'))
     const entry = hooks.SessionStart.find((h: { matcher?: string }) => h.matcher === 'startup')
     expect(JSON.stringify(entry)).toMatch(/update-check\.mjs/)
+  })
+})
+
+// libuv reads NoDefaultCurrentDirectoryInExePath from the hook's own process (see
+// tests/win-exe-lookup.test.ts), so loading the hook must set it before it spawns claude.
+describe('update check — Windows program lookup', () => {
+  it('sets NoDefaultCurrentDirectoryInExePath on its own process when it loads', async () => {
+    const env = withoutFlag(process.env)
+    const code = `await import(${JSON.stringify(pathToFileURL(hook).href)}); console.log(process.env.NoDefaultCurrentDirectoryInExePath)`
+    const out = await new Promise<string>((res, rej) =>
+      execFile(process.execPath, ['--input-type=module', '-e', code], { env }, (e, o) => e ? rej(e) : res(o)))
+    expect(out.trim()).toBe('1')
   })
 })
