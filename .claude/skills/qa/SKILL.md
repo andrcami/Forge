@@ -95,6 +95,8 @@ Optimise run). Add a spec when a change touches them.
      Prune stale lines in the same pass as you add new ones. -->
 
 - Wait for the loaded data, not a static heading, before a layout or axe check: tab headings render before `/api` data (dashboard-e2e review).
+- Pass an external CLI (`gh`, `claude`) in through `CliIO` in a test; a stub on PATH does not replace `gh.exe` on Windows (fix-windows-tests).
+- Wait for the `Forge dashboard:` line before you read the CLI output: `main()` prints it after it writes `dashboard.json` (fix-windows-tests).
 
 Rules (confirmed in the library):
 

@@ -43,6 +43,11 @@ Open follow-ups, in priority order.
    - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
      by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
      path, and contrast (`design-system` review gate).
+4. **`gh.exe` is found in the current folder first on Windows** (origin: review
+   6447388, SUGGEST, predates it) — `ghRunner` in `src/setup.ts` starts `gh.exe` by
+   bare name without `NoDefaultCurrentDirectoryInExePath=1` (library lesson
+   `windows-spawn-no-cwd-exe-lookup`). Pass it in the env of `run()`. CWE-427,
+   CVSS 4.8 (estimated).
 
 ## Drift
 
