@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.1: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.2: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -14,40 +14,21 @@
 
 ## In flight
 
-- `dashboard-e2e` — a Playwright + axe suite runs the `design-system` review gate
-  in a real browser (`npm run e2e`, CI job `e2e`): no tab scrolls sideways at
-  1280, 900 or 390px in either theme; axe finds no WCAG 2.1 AA violation on any
-  tab at 1280 and 390px in either theme; keyboard on the tabs, the rail and the
-  folds; reduced motion. The dashboard runs against a temporary HOME with a
-  long path. Locally it uses the installed Chrome; CI installs Chromium.
-- `optional-context-mode` (0.25.0) — optional plugins: context-mode in the
-  README, `/forge:setup` step 11, `forge optional`, and an Install button on
-  the dashboard's Companions tab. Evals 28/28.
+- `fix-windows-tests` — the full vitest suite passes on Windows (1025 passed,
+  twice). Causes: the 5s default timeout was too short for git-heavy tests under
+  the parallel run (Windows only: 20s); `bin/forge` is a sh script that Windows
+  cannot spawn (the pipe test runs node there); a path regex expected `/`; the
+  fake `gh` shell script was never used on Windows, so the real GitHub CLI ran
+  (gh is now passed in: `RunGh` in `src/setup.ts`, `runGh` on the CLI io; 0.25.2). The dashboard CLI tests now wait for the
+  ready line, not only for `dashboard.json`: a race seen once in CI.
 
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Windows test failures** — 3 tests fail on Windows, and a 4th is flaky
-   there; all pass in CI (Ubuntu):
-   - `tests/setup.test.ts` "clones an empty repo, seeds it, pushes, writes the
-     config, and the library works" — flaky: 5000ms timeout, then `EBUSY` on
-     rmdir of the temp clone.
-   - `tests/cli.test.ts` "writes all of a large --json output to a pipe before
-     it exits" — `spawn ...\bin\forge ENOENT` (a shell script cannot be spawned
-     directly on Windows).
-   - `tests/setup.test.ts` "creates a missing repo as private with --create" —
-     the `gh` stub path.
-   - `tests/setup.test.ts` "init --project writes a portable .forge.json" —
-     the path regex expects `/`.
-   - `tests/dashboard-server.test.ts` "one run at a time: a second optimise
-     while one runs is 409" — flaky in the full suite only (explainer-ux,
-     2026-12-23); passes alone.
-   Run: `npm test -- tests/cli.test.ts tests/setup.test.ts` (plain `npx vitest`
-   from a Git Bash `/c/...` path fails every file; PR #67).
-2. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
+1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
-3. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
+2. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
    `evals/projects/clinic-booking/expect.json` needs
    `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
    failed it: its guard row was "Clinic isolation — the app role cannot read or
@@ -55,13 +36,18 @@ Open follow-ups, in priority order.
    `clinic isolation|another clinic`. A change to `evals/projects/` resets the
    whole eval receipt, so do it in the next PR that runs the full set anyway.
    Origin: eval run on `optional-context-mode`.
-4. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+3. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
    - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
      test runs a real `claude plugin install`. Run `forge optional install
      context-mode` once by hand against a temp home folder.
    - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
      by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
      path, and contrast (`design-system` review gate).
+4. **`gh.exe` is found in the current folder first on Windows** (origin: review
+   6447388, SUGGEST, predates it) — `ghRunner` in `src/setup.ts` starts `gh.exe` by
+   bare name without `NoDefaultCurrentDirectoryInExePath=1` (library lesson
+   `windows-spawn-no-cwd-exe-lookup`). Pass it in the env of `run()`. CWE-427,
+   CVSS 4.8 (estimated).
 
 ## Drift
 
