@@ -123,3 +123,8 @@ the files being merged.
 - When a sample needs the review panel to run, check that stage 1 can pass.
   In review-frameworks, the commit message stated the defect, so review
   stopped as `misaligned` and no panel ran. (branch: security-frameworks)
+- An eval run on the host makes a `forge-eval-<sample>-*` folder in the
+  temp folder for each sample. The run does not remove the folder. Each
+  folder can be up to 900 MB, and after many runs they can fill the disk.
+  When the run is complete, remove the folders of that run, or tell the user
+  to remove old folders. (disk cleanup, 2026-12-23)
