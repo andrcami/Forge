@@ -72,6 +72,13 @@ Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
    `clinic isolation|another clinic`. A change to `evals/projects/` resets the
    whole eval receipt, so do it in the next PR that runs the full set anyway.
    Origin: eval run on `optional-context-mode`.
+8. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
+     test runs a real `claude plugin install`. Run `forge optional install
+     context-mode` once by hand against a temp home folder.
+   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
+     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
+     path, and contrast (`design-system` review gate).
 
 ## Drift
 
