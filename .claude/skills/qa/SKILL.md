@@ -94,6 +94,8 @@ Optimise run). Add a spec when a change touches them.
 <!-- Filled by forge-harvest. Each line: the rule, then a one-clause source.
      Prune stale lines in the same pass as you add new ones. -->
 
+- Wait for the loaded data, not a static heading, before a layout or axe check: tab headings render before `/api` data (dashboard-e2e review).
+
 Rules (confirmed in the library):
 
 - Revert the guarded code once and confirm that a test fails when new tests pass on the first run. (library: mutation-check-when-tests-pass-first)
