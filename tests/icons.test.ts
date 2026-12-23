@@ -60,3 +60,16 @@ describe("dashboard icon sprite", () => {
     expect([...used].filter(n => !symbols.has(n))).toEqual([]);
   });
 });
+
+describe("dashboard tables", () => {
+  const app = readFileSync(join(__dirname, "..", "dashboard", "app.js"), "utf8");
+
+  it("wraps every table with tableWrap, so each stacks under 700px with its column names", () => {
+    // tableWrap is the only place that makes a .table-wrap box
+    expect(app.match(/class: 'table-wrap'/g)).toHaveLength(1);
+    const tables = app.match(/h\('table'/g) ?? [];
+    const wraps = (app.match(/\btableWrap\(/g) ?? []).length - 1; // minus the declaration
+    expect(tables.length).toBeGreaterThan(0);
+    expect(wraps).toBe(tables.length);
+  });
+});

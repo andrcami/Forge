@@ -17,8 +17,11 @@
 - `fix-390-overflow` — the dashboard fits a 390px screen on every tab: the tabs
   wrap to two rows, the header is not sticky under 700px, tables stack one
   block per row with each column name beside its value, and the footer's
-  library path wraps. Checked in Chrome: page width 390px on all six tabs,
-  both themes; 900px unchanged.
+  library path wraps. Checked in Chrome (DESIGN.md review gate): page width
+  390px on all six tabs in both themes; column labels 5.61:1 (dark) and
+  6.06:1 (light); an empty cell hides with its label; arrow keys move across
+  the wrapped tabs with a visible focus ring; 900 and 1280px unchanged (real
+  tables, sticky header, one row of tabs); no new motion.
 
 ## Next
 
