@@ -605,7 +605,8 @@ describe('forge dashboard (CLI)', () => {
     })
     return { out, err, opened, stop, done }
   }
-  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = 5000): Promise<T> {
+  // Windows starts servers and processes more slowly (see testTimeout in vitest.config.ts)
+  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = process.platform === 'win32' ? 15_000 : 5000): Promise<T> {
     const end = Date.now() + ms
     for (;;) {
       const v = await fn()
@@ -701,6 +702,7 @@ describe('forge dashboard (CLI)', () => {
       return r && r.url !== first.url ? r : null
     })
     expect(new URL(second.url).port).toBe(String(freePort))
+    await readyLine(b)
     expect(b.out.join('\n')).not.toContain('already running')
     b.stop()
     expect(await b.done).toBe(0)

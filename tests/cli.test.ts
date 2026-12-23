@@ -279,7 +279,9 @@ describe('bin/forge', () => {
       await writeFile(join(lib, `l-${i}.md`), serializeLesson(lesson({ id: `l-${i}`, body: `Do thing ${i}. ${'x'.repeat(200)}` })))
     }
     await config({ backend: 'local', path: lib })
-    // bin/forge is a sh script, which Windows cannot spawn; there, run the node process it starts
+    // bin/forge is a sh script, which Windows cannot spawn; there, run the node process it starts.
+    // Windows writes to pipes synchronously, so only Linux and macOS can lose the tail at exit:
+    // there, this test is the guard.
     const [cmd, args] = process.platform === 'win32'
       ? [process.execPath, ['--import', 'tsx', join(__dirname, '..', 'src', 'cli.ts')]]
       : [join(__dirname, '..', 'bin', 'forge'), []]

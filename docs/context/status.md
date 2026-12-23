@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.1: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.2: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -19,7 +19,7 @@
   the parallel run (Windows only: 20s); `bin/forge` is a sh script that Windows
   cannot spawn (the pipe test runs node there); a path regex expected `/`; the
   fake `gh` shell script was never used on Windows, so the real GitHub CLI ran
-  (the gh tests now skip on Windows). The dashboard CLI tests now wait for the
+  (gh is now passed in: `RunGh` in `src/setup.ts`, `runGh` on the CLI io; 0.25.2). The dashboard CLI tests now wait for the
   ready line, not only for `dashboard.json`: a race seen once in CI.
 
 ## Next

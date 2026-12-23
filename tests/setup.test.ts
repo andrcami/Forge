@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile, readFile, chmod, readdir } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, appendFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { main } from '../src/cli.js'
-import { ghCommand } from '../src/setup.js'
+import { ghCommand, type RunGh } from '../src/setup.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 
 let root: string, home: string, out: string[], err: string[]
@@ -122,26 +123,29 @@ describe('forge store init — git URL', () => {
   })
 })
 
-// The fake gh is an extension-less shell script on PATH. On Windows Forge runs gh.exe (see
-// ghCommand), which finds the real GitHub CLI instead, so these tests would call GitHub.
-describe.skipIf(process.platform === 'win32')('forge store init — GitHub slug via gh', () => {
-  beforeEach(async () => {
-    // A fake gh: repos live under $root/remotes/<owner>/<name>.git
-    const bin = join(root, 'bin')
-    await mkdir(bin)
-    await writeFile(join(bin, 'gh'), `#!/bin/sh
-R="${join(root, 'remotes')}"
-case "$1 $2" in
-  "--version "*) echo "gh fake"; exit 0;;
-  "repo view") [ -d "$R/$3.git" ] && echo "$R/$3.git" && exit 0; exit 1;;
-  "repo create") case "$*" in *--private*) ;; *) echo "not private" >&2; exit 2;; esac
-                 mkdir -p "$R/$3.git" && git init -q --bare --initial-branch=main "$R/$3.git"; echo "$R/$3.git" >> "$R/created"; exit 0;;
-esac
-exit 1
-`)
-    await chmod(join(bin, 'gh'), 0o755)
-    process.env.PATH = `${bin}:${savedPath}`
+describe('forge store init — GitHub slug via gh', () => {
+  // A fake gh, passed in through the CLI io (no binary on PATH, so the real GitHub CLI never
+  // runs, on any OS): repos live under $root/remotes/<owner>/<name>.git
+  let runGh: RunGh
+  beforeEach(() => {
+    const remotes = join(root, 'remotes')
+    runGh = async args => {
+      const [a, b, slug] = args
+      if (a === '--version') return 'gh fake'
+      const dir = join(remotes, `${slug}.git`)
+      if (a === 'repo' && b === 'view') return existsSync(dir) ? dir : null
+      if (a === 'repo' && b === 'create') {
+        if (!args.includes('--private')) return null
+        await mkdir(dir, { recursive: true })
+        await simpleGit(dir).init(true, ['--initial-branch=main'])
+        await appendFile(join(remotes, 'created'), dir + '\n')
+        return dir
+      }
+      return null
+    }
   })
+  const run = (...argv: string[]) =>
+    main(argv, { home, cwd: root, out: s => out.push(s), err: s => err.push(s), runGh })
 
   it('says how to create a missing repo when --create is not given', async () => {
     expect(await run('store', 'init', '--repo', 'me/lessons', '--path', 'clone')).toBe(1)

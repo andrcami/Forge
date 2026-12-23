@@ -76,8 +76,8 @@ Optimise run). Add a spec when a change touches them.
 ## Before the PR
 
 1. `/forge:review` passes for this `HEAD` (`forge review status`).
-2. `npm run verify` green locally (3 tests fail on Windows only — see
-   `docs/context/status.md`; CI on Ubuntu is the reference).
+2. `npm run verify` green locally, on Windows and Ubuntu; CI on Ubuntu is the
+   reference.
 3. A change to `skills/`, `references/`, `hooks/` or `evals/` has a fresh eval
    receipt (`run-evals` skill).
 4. New or changed flows have their test; the map above is current.

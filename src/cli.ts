@@ -61,7 +61,7 @@ import { addProjectRoot, loadConfig, removeProjectRoot, resolveConfig, PROJECT_F
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
-import { initStore } from './setup.js'
+import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
@@ -121,6 +121,8 @@ export interface CliIO {
   judge?: JudgeRunner
   /** for `forge optional install`: runs `claude` with fixed arguments; null means no claude binary (tests inject a fake) */
   runCli?: RunCli | null
+  /** for `forge store init` with a GitHub slug: runs `gh`; defaults to the GitHub CLI (tests inject a fake) */
+  runGh?: RunGh
 }
 
 /**
@@ -762,7 +764,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       await initStore({
         home: io.home, repo, path: expand(path), local, projectDir,
         create: args.bools.has('--create'), force: args.bools.has('--force'),
-        importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out,
+        importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out, runGh: io.runGh,
       })
       return main(['store', 'info'], io)
     }
