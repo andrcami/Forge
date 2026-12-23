@@ -4,23 +4,21 @@
 
 ## Current state
 
-- Forge 0.24.3: four core flows ship (new project phases, adopt, review and
+- Forge 0.24.4: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
+- How Forge works is a step rail and step sheet (DESIGN.md direction B, PR #69).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `explainer-ux` — How Forge works tab as rail and sheet (DESIGN.md direction
-  B, rev 2): step rail, "For each branch of the plan" loop box, step sheet with
-  folds, line icons. Checked in Chrome (DESIGN.md review gate): both themes
-  at 1280, 900 and 390px; keyboard (Up, Down, Home, End, Enter on the rail);
-  measured contrast 4.96:1 or more for text in the tab; targets 32px or more,
-  44px under 700px; the chevron does not animate under reduced motion.
-  At 390px the tab bar and the All Forge skills tables still overflow the
-  page width; this branch does not change them.
+- `fix-390-overflow` — the dashboard fits a 390px screen on every tab: the tabs
+  wrap to two rows, the header is not sticky under 700px, tables stack one
+  block per row with each column name beside its value, and the footer's
+  library path wraps. Checked in Chrome: page width 390px on all six tabs,
+  both themes; 900px unchanged.
 
 ## Next
 
