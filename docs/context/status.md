@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.24.4: four core flows ship (new project phases, adopt, review and
+- Forge 0.24.5: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
