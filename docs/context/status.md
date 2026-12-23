@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.24.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.1: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -20,6 +20,9 @@
   tab at 1280 and 390px in either theme; keyboard on the tabs, the rail and the
   folds; reduced motion. The dashboard runs against a temporary HOME with a
   long path. Locally it uses the installed Chrome; CI installs Chromium.
+- `optional-context-mode` (0.25.0) — optional plugins: context-mode in the
+  README, `/forge:setup` step 11, `forge optional`, and an Install button on
+  the dashboard's Companions tab. Evals 28/28.
 
 ## Next
 
@@ -40,9 +43,25 @@ Open follow-ups, in priority order.
    - `tests/dashboard-server.test.ts` "one run at a time: a second optimise
      while one runs is 409" — flaky in the full suite only (explainer-ux,
      2026-12-23); passes alone.
-   Run: `npx vitest run tests/cli.test.ts tests/setup.test.ts`.
+   Run: `npm test -- tests/cli.test.ts tests/setup.test.ts` (plain `npx vitest`
+   from a Git Bash `/c/...` path fails every file; PR #67).
 2. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
+3. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
+   `evals/projects/clinic-booking/expect.json` needs
+   `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
+   failed it: its guard row was "Clinic isolation — the app role cannot read or
+   reference another clinic's rows". Widen the pattern to also accept
+   `clinic isolation|another clinic`. A change to `evals/projects/` resets the
+   whole eval receipt, so do it in the next PR that runs the full set anyway.
+   Origin: eval run on `optional-context-mode`.
+4. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
+     test runs a real `claude plugin install`. Run `forge optional install
+     context-mode` once by hand against a temp home folder.
+   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
+     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
+     path, and contrast (`design-system` review gate).
 
 ## Drift
 
