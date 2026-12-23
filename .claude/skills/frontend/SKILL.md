@@ -69,4 +69,4 @@ Suggestions (observed once; not yet rules):
 - Suggestion (observed): Plan how a new service worker version will take control after each PWA deploy. (library: service-worker-serves-stale-after-deploy)
 - Suggestion (observed): Show the start and the end of each item when a date filter selects by overlap. (library: show-full-range-under-date-filter)
 - Suggestion (observed): Send an input to the server at once, or within a very short delay (50 ms or less), when client prediction applies that input at once. (library: throttle-input-matches-prediction)
-- Suggestion (observed): Add `toolparamdescription="Spam check. (library: webmcp-label-honeypot-fields)
+- Suggestion (observed): Add `toolparamdescription="Spam check. Always leave this empty."` to each honeypot field when a form has WebMCP annotations. (library: webmcp-label-honeypot-fields)
