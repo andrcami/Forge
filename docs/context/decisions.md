@@ -43,3 +43,16 @@ framework. Recorded in `DESIGN.md`.
 **Why:** Chosen by the user from three mockups (see `DESIGN.md`, Rejected
 directions).
 **Alternatives rejected:** Workbench; Library atlas — reasons in `DESIGN.md`.
+
+## 2026-12-23 — How Forge works tab: "Rail and sheet"
+
+**Decision:** The explainer tab becomes a vertical step rail (Once per project,
+then a boxed, slate "For each branch of the plan" loop) with the selected
+step's sheet beside it, one line-icon set for steps, skill kinds and sections,
+and folding sheet sections. Recorded in `DESIGN.md`.
+**Why:** Chosen by the user from three rendered directions
+(`docs/design/2026-12-23-explainer-ux-mockups.html`); the user asked for the
+branch loop to be more prominent (revision 2).
+**Alternatives rejected:** A · Station line (panel below the flow, scroll away
+from the selection); C · Documents on the line (too wide, build's outputs do
+not fit one node). Reasons in `DESIGN.md`.
