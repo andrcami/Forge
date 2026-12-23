@@ -66,6 +66,12 @@ There are no browser tests yet (see the `qa` skill); these checks run by hand.
 <!-- Filled by forge-harvest. Each line: the rule, then a one-clause source.
      Prune stale lines in the same pass as you add new ones. -->
 
+Project lessons:
+
+- Add each new control to the `min-height: 44px` list in the `max-width: 699px` block of `dashboard/style.css`. (review f3d7d50: fold summaries and the adopt link stayed under 44px)
+- Declare a `color-mix()` colour as a named token in `:root`, not in a component rule. (review f3d7d50: loop box tint)
+- Measure contrast on the selected state too: muted text on `--color-accent-soft` falls under 4.5:1 in the dark theme. (review f3d7d50)
+
 Suggestions (observed once; not yet rules):
 
 - Suggestion (observed): Give each chart series a hue that is different from the accent. (library: chart-series-differ-by-hue)
