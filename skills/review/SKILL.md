@@ -99,10 +99,9 @@ the supply chain row, else no reviewer. Else:
   checklist in `references/security/skills.md`. Say which path ran. It tags
   each finding and writes the coverage table per
   `references/security/frameworks.md`.
-- When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, write
-  this line in the report: `Security skill predates the framework sections: run
-  the refresh in /forge:build (Refresh an existing security skill).` Run the
-  `security` reviewer with the technical tier anyway.
+- When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, run
+  the `security` reviewer with the technical tier anyway. Stage 4 adds the
+  old-skill notice (see stage 4).
 
 ## Stage 3 — Tests at the boundary
 
@@ -137,14 +136,19 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    BLOCK 1 · WARN 3 · SUGGEST 2
    ```
 
+   When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, say
+   in your reply that the security skill predates the framework sections and
+   that the refresh in /forge:build updates it. `forge review mark` adds the
+   same notice to the saved report, so do not write it there yourself.
+
    Then list each finding in reviewer format, with its `tags:` line. After the
-   findings, copy the `security` reviewer's coverage block as it wrote it, and
-   the old-skill notice when it applies. Verdict: `pass` if no `BLOCK`, else `changes`.
+   findings, copy the `security` reviewer's coverage block as it wrote it.
+   Verdict: `pass` if no `BLOCK`, else `changes`.
 4. Write the findings to a temp JSON file. Write the report to a temp file: the
    step 3 summary, then each finding in reviewer format, as
    `BLOCK | WARN | SUGGEST — <file>:<line> — <what>`, then `rule:` and `fix:`
    lines (and `tags:` for a security finding), each with its `file:line`. Then
-   write the coverage block and the old-skill notice. The findings file is an
+   write the coverage block. The findings file is an
    array:
 
    ```json
