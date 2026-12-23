@@ -11,6 +11,10 @@
 // error.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
+
+// On Windows, do not look up claude or cmd's programs in the current folder (the user's project,
+// maybe an untrusted clone). libuv and cmd read this from this process's environment.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

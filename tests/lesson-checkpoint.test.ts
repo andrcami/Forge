@@ -358,11 +358,14 @@ describe('review hold on a pull request', () => {
     expect(existsSync(join(home, '.claude/forge/sessions'))).toBe(false)
   })
 
-  it('passes NoDefaultCurrentDirectoryInExePath to git', async () => {
+  // libuv reads the flag from the hook's own process, not from the env given to git (see
+  // tests/win-exe-lookup.test.ts), so the hook sets it on process.env before it spawns.
+  it('sets NoDefaultCurrentDirectoryInExePath on its own process before it runs git', async () => {
     const src = await readFile(hook, 'utf8')
-    expect(src).toMatch(/NoDefaultCurrentDirectoryInExePath: '1'/)
+    const set = src.indexOf("process.env.NoDefaultCurrentDirectoryInExePath = '1'")
+    expect(set).toBeGreaterThan(-1)
     expect(src.match(/execFileSync\(/g)).toHaveLength(1)
-    expect(src).toMatch(/execFileSync\('git', args, \{ cwd, env,/)
+    expect(set).toBeLessThan(src.indexOf("execFileSync('git'"))
   })
 
   it('fails open when git is not on PATH', async () => {

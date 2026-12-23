@@ -62,6 +62,7 @@ import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonSt
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
 import { initStore, type RunGh } from './setup.js'
+import { blockCwdExeLookup } from './win-exe-lookup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
@@ -979,6 +980,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  blockCwdExeLookup() // before anything is spawned: gh, git, claude, the dashboard's children
   main(process.argv.slice(2), {
     home: homedir(), cwd: process.cwd(),
     out: s => process.stdout.write(s + '\n'), err: s => process.stderr.write(s + '\n'),

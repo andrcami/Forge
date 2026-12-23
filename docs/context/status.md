@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.2: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.3: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -14,13 +14,15 @@
 
 ## In flight
 
-- `fix-windows-tests` — the full vitest suite passes on Windows (1025 passed,
-  twice). Causes: the 5s default timeout was too short for git-heavy tests under
-  the parallel run (Windows only: 20s); `bin/forge` is a sh script that Windows
-  cannot spawn (the pipe test runs node there); a path regex expected `/`; the
-  fake `gh` shell script was never used on Windows, so the real GitHub CLI ran
-  (gh is now passed in: `RunGh` in `src/setup.ts`, `runGh` on the CLI io; 0.25.2). The dashboard CLI tests now wait for the
-  ready line, not only for `dashboard.json`: a race seen once in CI.
+- `fix-gh-cwd-lookup` (0.25.3) — on Windows a program started by bare name (`git`,
+  `gh.exe`, `claude`) ran from the current folder before PATH whenever
+  `NoDefaultCurrentDirectoryInExePath` was not set on the Forge process itself.
+  libuv reads the flag from the parent process, so the earlier fix (the flag in
+  the child env, hooks/lesson-checkpoint.mjs) did nothing; Claude Code sets the
+  flag in its own shell, which hid this. Now `blockCwdExeLookup()`
+  (`src/win-exe-lookup.ts`) runs at the CLI entry, and both spawning hooks set
+  it on `process.env`. `tests/win-exe-lookup.test.ts` plants a `gh.exe` and a
+  `git.exe` and fails without the fix.
 
 ## Next
 
@@ -43,11 +45,6 @@ Open follow-ups, in priority order.
    - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
      by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
      path, and contrast (`design-system` review gate).
-4. **`gh.exe` is found in the current folder first on Windows** (origin: review
-   6447388, SUGGEST, predates it) — `ghRunner` in `src/setup.ts` starts `gh.exe` by
-   bare name without `NoDefaultCurrentDirectoryInExePath=1` (library lesson
-   `windows-spawn-no-cwd-exe-lookup`). Pass it in the env of `run()`. CWE-427,
-   CVSS 4.8 (estimated).
 
 ## Drift
 
