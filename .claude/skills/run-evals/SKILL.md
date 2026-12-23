@@ -112,3 +112,8 @@ the files being merged.
   In Docker, the workspace stays in the `<project>_work` volume after the
   run. Read it with
   `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
+- Before you merge, rebase or check out in a worktree that you did not make,
+  look for the work of another session. Look for `MERGE_HEAD` in the git
+  folder of that worktree, staged changes, recent writes to its index, and
+  test or eval processes that run from its path. If you find them, do not
+  change the worktree. Wait for that session to push. (PR #59)
