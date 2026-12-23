@@ -72,6 +72,12 @@ Windows with Application Control, which blocks the unsigned native npm modules
   (`stock-holds`). `eval` shares its network and `/tmp`, so a generated
   project's ports and bind mounts work. Your host's Docker is not touched.
 
+In Docker, the stage grades come from a stub judge
+(`evals/docker/judge-stub.mjs`), which gives every document the best label.
+Claude Code removes `CLAUDE_CODE_OAUTH_TOKEN` from the commands its Bash tool
+runs, so a real judge started by `forge score` inside a phase cannot sign in.
+Samples that test grading (`scope-thin`) set their own stub.
+
 ```bash
 claude setup-token                                   # once; prints a long-lived token
 echo "CLAUDE_CODE_OAUTH_TOKEN=<token>" > evals/docker/.env   # gitignored

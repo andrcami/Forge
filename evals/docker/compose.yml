@@ -30,6 +30,7 @@ services:
     environment:
       DOCKER_HOST: tcp://localhost:2375
       FORGE_EVAL_CACHE: /cache/plugins
+      FORGE_JUDGE_CMD: /forge/evals/docker/judge-stub.mjs   # see the file: the real judge cannot sign in from a phase
     volumes:
       # The phases run Claude sessions that accept edits, so the checkout is
       # read-only: nothing in here can write the host's .git, hooks, or config.
