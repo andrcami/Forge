@@ -110,3 +110,6 @@ the files being merged.
   In Docker, the workspace stays in the `<project>_work` volume after the
   run. Read it with
   `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
+- In a new worktree, copy `evals/docker/.env` from the main checkout before
+  you run the evals in Docker. Git ignores the file, so a new worktree does
+  not have it, and the eval container does not start. (PR #59)

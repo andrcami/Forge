@@ -1,0 +1,213 @@
+{
+  "$comment": "Human-written text for the dashboard's How Forge works tab. Structure (order, requires, skip, gates, outputs, skill descriptions, companion pins) comes from blueprint.json, skills/*/SKILL.md and companions.json. tests/explainer.test.ts fails when this file drifts from them. Write in Simplified Technical English (references/writing/ste.md).",
+  "steps": {
+    "scope": {
+      "purpose": "Pin down the problem, the users and the first release. Every later step decides from this document.",
+      "expects": [
+        "Answer the interview questions, one at a time.",
+        "Confirm the size class.",
+        "Approve docs/forge/scope.md."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "scope" },
+        { "kind": "external", "name": "product-management:product-brainstorming", "why": "Sharpens a vague problem before the interview, when it is installed." },
+        { "kind": "external", "name": "product-management:write-spec", "why": "Drafts specs for each flow after approval, for a product, when it is installed." }
+      ],
+      "references": ["references/templates/scope.md", "references/scorers/scope"],
+      "concepts": ["size-class", "riskiest-assumption", "non-goals", "scorer", "approval-gate", "escalation"]
+    },
+    "architecture": {
+      "purpose": "Choose the stack from the answers that separate stacks. Record why the winner won and why each loser lost.",
+      "expects": [
+        "Answer the questions that the scope leaves open.",
+        "Read the three candidates and the recommendation.",
+        "Approve docs/forge/architecture.md and its diagram."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "architect" },
+        { "kind": "forge", "name": "store", "why": "Loads architecture and stack lessons from the library before the comparison." },
+        { "kind": "companion", "name": "archify", "why": "Draws the module boundaries. Without it, Forge writes a Mermaid diagram." }
+      ],
+      "references": ["references/discriminators.md", "references/stacks", "references/templates/architecture.md", "references/scorers/architecture"],
+      "concepts": ["discriminators", "observed", "confirmed", "scorer", "approval-gate", "escalation"]
+    },
+    "design": {
+      "purpose": "Set how the product looks, moves and speaks. Write the decision to DESIGN.md for the build step.",
+      "expects": [
+        "Give the fixed brand values, three adjectives and the real assets.",
+        "Pick one of the directions, or accept the recommendation. A tool gets one direction with its reason.",
+        "Approve DESIGN.md."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "design" },
+        { "kind": "companion", "name": "ui-ux-pro-max", "why": "Leads app screens, dashboards and design tokens." },
+        { "kind": "companion", "name": "taste-skill", "why": "Leads landing pages and other public pages." },
+        { "kind": "companion", "name": "design-motion-principles", "why": "Sets the motion lens, durations and easing." },
+        { "kind": "external", "name": "frontend-design", "why": "Gives general frontend direction when no lead is installed." },
+        { "kind": "forge", "name": "store", "why": "Loads design-system and frontend lessons from the library." }
+      ],
+      "references": ["references/design/skills.md", "references/templates/design.md", "references/scorers/design"],
+      "concepts": ["visual-lead", "motion-lens", "design-token", "scorer", "approval-gate", "escalation"]
+    },
+    "build": {
+      "purpose": "Scaffold the repo and write the concern skills that govern it. Then write the implementation plan and review it.",
+      "expects": [
+        "Choose parallel agents or one task at a time.",
+        "Read the plan and the plan review before work starts."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "build" },
+        { "kind": "generated", "name": "qa", "why": "Holds the test layers and the flow-to-test map. Written when the class is not throwaway." },
+        { "kind": "generated", "name": "security", "why": "Holds the trust boundaries. Written when the class is not throwaway, and the project has server-side code or the scope names accounts, payments or personal data." },
+        { "kind": "generated", "name": "design-system", "why": "Holds the tokens and visual rules, when UI is in scope." },
+        { "kind": "generated", "name": "gitflow", "why": "Holds the branch model and the gates before a PR." },
+        { "kind": "generated", "name": "backend", "why": "Written when the project has server-side code." },
+        { "kind": "generated", "name": "database", "why": "Written when the architecture chose a persistent store." },
+        { "kind": "generated", "name": "frontend", "why": "Written when UI is in scope." },
+        { "kind": "generated", "name": "devops", "why": "Written when the project is deployed." },
+        { "kind": "generated", "name": "context-memory", "why": "Keeps docs/context/ current between sessions." },
+        { "kind": "forge", "name": "store", "why": "Seeds the Lessons section of each concern skill from the library." },
+        { "kind": "companion", "name": "superpowers", "why": "Writes the plan and runs parallel waves, when it is installed." },
+        { "kind": "forge", "name": "review", "why": "Runs with --plan on the plan before work starts." }
+      ],
+      "references": [
+        "references/templates/skill.md",
+        "references/templates/qa-skill.md",
+        "references/templates/security-skill.md",
+        "references/templates/design-system-skill.md",
+        "references/templates/claude-md.md",
+        "references/qa/testing.md",
+        "references/qa/playwright.md",
+        "references/security/skills.md",
+        "references/design/skills.md"
+      ],
+      "concepts": ["concern-skill", "flow-to-test-map", "trust-boundary", "observed", "confirmed"]
+    }
+  },
+  "after": {
+    "review": {
+      "purpose": "Check a branch against its intent and the binding decisions before its PR. The concern skills review the diff as a panel.",
+      "expects": [
+        "Run /forge:review before you open a PR.",
+        "Confirm or reject each finding.",
+        "Commit the fixes, then run the review again."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "review" },
+        { "kind": "generated", "name": "qa", "why": "Always on the panel. Checks the tests at each boundary." },
+        { "kind": "generated", "name": "security", "why": "Joins the panel when a changed path crosses a trust boundary." },
+        { "kind": "external", "name": "security-audit", "why": "The security reviewer uses its guidance mode first." },
+        { "kind": "external", "name": "security-review", "why": "The security reviewer uses it when security-audit is not installed." }
+      ],
+      "references": ["references/review/panel.md", "references/review/reviewer.md", "references/security/skills.md"],
+      "concepts": ["review-panel", "finding-severity", "review-hold", "escalation"]
+    },
+    "harvest": {
+      "purpose": "Fold what the branch taught back into the skill that owns it. Send portable lessons to the library.",
+      "expects": [
+        "Run /forge:harvest before you open a PR.",
+        "Approve each library lesson before Forge writes it."
+      ],
+      "runs": [
+        { "kind": "forge", "name": "harvest" },
+        { "kind": "forge", "name": "store", "why": "Searches, checks and writes the library lessons through the forge CLI." }
+      ],
+      "references": ["references/writing/ste.md"],
+      "concepts": ["portable-lesson", "observed", "confirmed", "retired", "checkpoint", "ste"]
+    }
+  },
+  "concerns": {
+    "security": {
+      "purpose": "Lists each trust boundary of the project with its rule. A change that crosses a boundary gets a focused security review before its PR.",
+      "runs": [
+        { "kind": "external", "name": "security-audit", "why": "Guidance mode for each PR. Full audit mode before the first release of a product." },
+        { "kind": "external", "name": "security-review", "why": "The fallback when security-audit is not installed." }
+      ],
+      "references": ["references/security/skills.md", "references/templates/security-skill.md"],
+      "concepts": ["trust-boundary", "cwe"]
+    },
+    "qa": {
+      "purpose": "Names the test layers, the commands and the test for each core flow. The plan picks its tests from this map.",
+      "runs": [
+        { "kind": "companion", "name": "superpowers", "why": "Its test-driven-development skill guides test-first work." },
+        { "kind": "external", "name": "qa-tests", "why": "Reviews the test coverage before a PR." },
+        { "kind": "external", "name": "engineering:testing-strategy", "why": "Reviews the test coverage before a PR." },
+        { "kind": "external", "name": "webapp-testing", "why": "Drives the running app while you write e2e specs." }
+      ],
+      "references": ["references/templates/qa-skill.md", "references/qa/testing.md", "references/qa/playwright.md"],
+      "concepts": ["flow-to-test-map", "riskiest-assumption"]
+    },
+    "design-system": {
+      "purpose": "Holds the tokens, the component list and the visual rules from DESIGN.md. Names the skill that leads each surface.",
+      "runs": [
+        { "kind": "companion", "name": "ui-ux-pro-max", "why": "Gives the UX checklist for app screens." },
+        { "kind": "companion", "name": "taste-skill", "why": "Checks public pages in a real browser." },
+        { "kind": "companion", "name": "design-motion-principles", "why": "Audits the motion." },
+        { "kind": "external", "name": "frontend-design", "why": "The fallback when no visual lead is installed." },
+        { "kind": "external", "name": "design:accessibility-review", "why": "Runs a WCAG audit before a UI PR." }
+      ],
+      "references": ["references/templates/design-system-skill.md", "references/design/skills.md"],
+      "concepts": ["design-token", "visual-lead", "motion-lens"]
+    },
+    "gitflow": {
+      "purpose": "Holds the branch model and the gates before a PR. A tool runs local tests, review, harvest and a docs sweep. A product also updates the memory, runs review agents and checks test coverage.",
+      "runs": [
+        { "kind": "forge", "name": "review" },
+        { "kind": "forge", "name": "harvest" },
+        { "kind": "external", "name": "code-review", "why": "Runs as a review agent, when it is installed." },
+        { "kind": "external", "name": "pr-review-toolkit", "why": "Runs as a review agent, when it is installed." }
+      ],
+      "references": ["references/templates/gitflow-skill.md"],
+      "concepts": ["review-hold"]
+    }
+  },
+  "library": {
+    "loop": [
+      { "id": "record", "text": "A step finds a rule worth keeping and writes a project lesson." },
+      { "id": "harvest", "text": "/forge:harvest folds it into the owning skill; portable ones go to the library." },
+      { "id": "confirm", "text": "A second independent project sees it: observed becomes confirmed." },
+      { "id": "pull", "text": "The git library pulls before each read, so every project sees the new lessons." },
+      { "id": "tidy", "text": "Optimise in the dashboard merges near-duplicates. /forge:lessons dedupe does the same with forge lessons merge. A person retires each wrong lesson." }
+    ]
+  },
+  "skills": {
+    "adopt": { "step": "adopt" },
+    "architect": { "step": "architecture" },
+    "build": { "step": "build" },
+    "design": { "step": "design" },
+    "harvest": { "step": "harvest" },
+    "lessons": { "step": "library" },
+    "review": { "step": "review" },
+    "scope": { "step": "scope" },
+    "setup": { "step": "setup" },
+    "stage": { "step": "project-stages" },
+    "store": { "step": "library" }
+  },
+  "concepts": {
+    "size-class": "The ceremony dial: throwaway, tool or product. It sets which steps run and how much each step does.",
+    "approval-gate": "A step ends only when you approve its document. Forge records the approval with forge approve, never by hand.",
+    "escalation": "A step stops when it finds a conflict that an earlier step owns. The owner step changes its document, and its approval closes the escalation.",
+    "discriminators": "Questions whose answers rule stacks in or out, such as concurrency shape or latency budget. Forge skips a question that changes no candidate.",
+    "riskiest-assumption": "A thing that must be true for the product to be worth building. The qa skill names the test that guards each one.",
+    "non-goals": "What the project does not do. The architecture step uses them to reject candidates.",
+    "scorer": "A judge that grades a step's document against a checklist. Its unmet points become lesson candidates at harvest.",
+    "visual-lead": "The design skill that leads one surface, such as the app or the public pages. Each surface has one lead.",
+    "motion-lens": "The weighting of three motion styles: restraint, polish and play. DESIGN.md records it, so every session uses the same one.",
+    "design-token": "A named value for a colour, a size or a duration. Components use the token name, never the raw value.",
+    "concern-skill": "A skill that build writes into the project for one concern, such as qa or security. It holds the rules and lessons for that concern.",
+    "flow-to-test-map": "A table in the qa skill. Each core flow from the scope has a row with the e2e spec that covers it.",
+    "trust-boundary": "A place where input from a less-trusted side reaches code that acts on it. Examples are logins, uploads, webhooks and LLM input.",
+    "cwe": "Common Weakness Enumeration: a public catalog of software weakness types. Each type has a number, such as CWE-89 for SQL injection.",
+    "review-panel": "The concern skills that review a branch. Forge picks them from the changed paths. qa is always on the panel.",
+    "finding-severity": "BLOCK stops the PR. WARN and SUGGEST do not. A BLOCK needs a file:line in the diff and a named rule.",
+    "review-hold": "A check before a PR opens. It reads the review verdict for the current commit.",
+    "observed": "A lesson that one project reported. It loads as a suggestion.",
+    "confirmed": "A lesson that two independent projects reported. It loads as a rule.",
+    "retired": "A lesson that turned out wrong. It stays in the library with its reason, so nobody learns it again.",
+    "near-duplicate": "Two lessons that state the same rule in different words. A merge folds them into one lesson and keeps the old ids as aliases.",
+    "portable-lesson": "A lesson that applies to the next project too, such as a tool trap. A lesson about one project stays in that project.",
+    "checkpoint": "A short harvest that a hook asks for, for example before a commit. When nothing qualifies, work continues.",
+    "ste": "Simplified Technical English: short sentences, active voice and one word for one thing. All lesson text uses it.",
+    "project-stage": "A stage that a project adds in docs/forge/blueprint.json, such as a threat model. /forge:stage runs it with the same gate and approval rules."
+  }
+}
