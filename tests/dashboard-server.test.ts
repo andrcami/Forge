@@ -13,6 +13,7 @@ import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
+import type { initStore, InitOptions } from '../src/setup.js'
 
 function lesson(id: string, body: string, tags: string[], project: string, status: Lesson['status'] = 'observed'): Lesson {
   return {
@@ -205,7 +206,7 @@ describe('dashboard server: data', () => {
     const res = await send('/api/overview')
     expect(res.status).toBe(200)
     const o = res.json()
-    expect(o.store).toEqual({ backend: 'local', remote: null, path: lib })
+    expect(o.store).toEqual({ backend: 'local', remote: null, path: lib, url: null })
     expect(o.stats.total).toBe(3)
     expect(o.skipped).toEqual([])
     expect(o.projectLessonTotal).toBe(3)
@@ -768,6 +769,23 @@ describe('forge dashboard (CLI)', () => {
     expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
   })
 
+  it('has the How Forge works tab between Companions and Settings', async () => {
+    const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
+    const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
+    expect(html).toMatch(/id="tab-btn-companions"[\s\S]*id="tab-btn-explainer"[\s\S]*id="tab-btn-settings"/)
+    expect(html).toContain('id="tab-explainer"')
+    expect(app).toContain("'companions', 'explainer', 'settings'")
+    expect(app).toContain('function renderExplainer')
+  })
+
+  it('has the Library card confirm sentences in Settings', async () => {
+    const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
+    expect(app).toContain('function settingsLibraryCard(')
+    expect(app).toContain('`Clone ${repo} into ${folder} and use it for all projects without a .forge.json. The old config is kept as config.json.bak.`')
+    expect(app).toContain('`Use ${folder} as the library for all projects without a .forge.json. The old config is kept as config.json.bak.`')
+    expect(app).toContain('A project with its own .forge.json keeps its own library.')
+  })
+
   describe('shortcut', () => {
     const repoRoot = join(__dirname, '..')
     const stub = async () => ({ code: 1, stdout: '' })
@@ -848,6 +866,253 @@ describe('forge dashboard (CLI)', () => {
       const r = await shortcut([], { platform: 'aix' })
       expect(r.err.join('\n')).toContain('forge dashboard shortcut [--no-desktop] [--json]')
       expect(r.err.join('\n')).toContain('forge dashboard shortcut --remove [--json]')
+    })
+  })
+})
+
+describe('dashboard server: sync now', () => {
+  const gitConfig = () => writeFile(join(home, '.claude', 'forge', 'config.json'),
+    JSON.stringify({ store: { backend: 'git', remote: 'o/n', path: lib } }))
+
+  it('a local library answers done and pushed false', async () => {
+    await start({ sync: undefined })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toMatchObject({ state: 'done', pushed: false })
+  })
+
+  it('a git library pulls, then pushes when ahead', async () => {
+    await gitConfig()
+    const pushed: string[] = []
+    await start({ pushIfAhead: async p => { pushed.push(p); return true } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json().pushed).toBe(true)
+    expect(pushed).toEqual([lib])
+  })
+
+  it('a push failure comes back as failed with the reason', async () => {
+    await gitConfig()
+    await start({ pushIfAhead: async () => { throw new Error('push rejected') } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(res.json()).toMatchObject({ state: 'failed', error: 'push rejected', pushed: false })
+  })
+
+  it('a failed pull skips the push', async () => {
+    await gitConfig()
+    let pushes = 0
+    const failing = { status: () => ({ state: 'failed' as const, at: 'x', error: 'offline' }), start: () => Promise.resolve() }
+    await start({ sync: failing, pushIfAhead: async () => { pushes++; return true } })
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.json()).toMatchObject({ state: 'failed', error: 'offline', pushed: false })
+    expect(pushes).toBe(0)
+  })
+
+  it('waits for a pull already in flight instead of starting another', async () => {
+    let release!: () => void
+    let starts = 0
+    const gate = new Promise<void>(r => { release = r })
+    await start({ sync: fakeSync(() => { starts++; return starts === 1 ? gate : Promise.resolve() }) })
+    expect(starts).toBe(1)
+    let settled = false
+    const pending = send('/api/library/sync', { method: 'POST' }).then(r => { settled = true; return r })
+    await new Promise(r => setTimeout(r, 100))
+    expect(settled).toBe(false)
+    expect(starts).toBe(1)
+    release()
+    expect((await pending).status).toBe(200)
+    expect(starts).toBe(1)
+  })
+
+  it('is refused while an Apply is running', async () => {
+    const createStore = () => Object.assign(Object.create(new LocalStore(lib)) as LocalStore, {
+      merge: () => new Promise<MergeResult>(() => {}),
+    })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+    void send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } }).catch(() => {})
+    await new Promise(r => setTimeout(r, 100))
+    expect((await send('/api/library/sync', { method: 'POST' })).status).toBe(409)
+  })
+
+  it('refresh is refused while an Apply is running', async () => {
+    const createStore = () => Object.assign(Object.create(new LocalStore(lib)) as LocalStore, {
+      merge: () => new Promise<MergeResult>(() => {}),
+    })
+    await start({ runClaude: async () => MERGE_REPLY, createStore })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+    void send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } }).catch(() => {})
+    await new Promise(r => setTimeout(r, 100))
+    const res = await send('/api/refresh', { method: 'POST' })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/Apply/)
+  })
+})
+
+describe('dashboard server: switch library', () => {
+  const configFile = () => join(home, '.claude', 'forge', 'config.json')
+  const switchTo = (body: unknown) => send('/api/library/switch', { method: 'POST', body })
+  /** An initStore stand-in that writes a local config the way the real one does. */
+  const fakeInit = (calls: InitOptions[] = []): typeof initStore => async o => {
+    calls.push(o)
+    const store = { backend: 'local' as const, path: o.path }
+    const old = JSON.parse(await readFile(configFile(), 'utf8'))
+    await writeFile(configFile(), JSON.stringify({ ...old, store }))
+    return store
+  }
+
+  it('refuses bad bodies with the reason', async () => {
+    await start({ initStore: fakeInit() })
+    for (const body of [
+      { backend: 'local', path: 'relative/lessons' },
+      { backend: 'git', repo: '-x', path: join(tmp, 'clone') },
+      { backend: 'git', repo: 'ext::sh -c touch% /tmp/pwned', path: join(tmp, 'clone') },
+    ]) {
+      const res = await switchTo(body)
+      expect(res.status).toBe(400)
+      expect(res.json().error).toMatch(/full path|give the repo/)
+    }
+  })
+
+  it('switches the store everywhere and clears old proposals', async () => {
+    const next = join(tmp, 'next-lib')
+    await mkdir(next, { recursive: true })
+    await start({ runClaude: async () => MERGE_REPLY, initStore: fakeInit() })
+    const run = await untilFinished((await send('/api/optimise', { method: 'POST' })).json().runId)
+    const proposal = run.proposals.find((p: { verdict: string }) => p.verdict === 'merge')
+
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect(res.json()).toEqual({ library: { backend: 'local', path: next, remote: null, url: null, source: 'machine' } })
+    const o = (await send('/api/overview')).json()
+    expect(o.store.path).toBe(next)
+    expect(o.stats.total).toBe(0)
+    expect((await send('/api/lessons')).json()).toEqual([])
+    expect((await send('/api/apply', { method: 'POST', body: { proposalId: proposal.id } })).status).toBe(404)
+  })
+
+  it('an initStore failure answers 400 and keeps the old store', async () => {
+    await start({ initStore: async () => { throw new Error('x exists and is not empty') } })
+    const res = await switchTo({ backend: 'git', repo: 'o/n', path: join(tmp, 'clone') })
+    expect(res.status).toBe(400)
+    expect(res.json().error).toBe('x exists and is not empty')
+    expect((await send('/api/overview')).json().store.path).toBe(lib)
+  })
+
+  it('is refused while Optimise runs, and a second switch is refused while one runs', async () => {
+    let release!: () => void
+    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    await start({ runClaude, initStore: fakeInit() })
+    const started = await send('/api/optimise', { method: 'POST' })
+    expect((await switchTo({ backend: 'local', path: join(tmp, 'a') })).status).toBe(409)
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    await untilFinished(started.json().runId)
+
+    let finish!: () => void
+    const gate = new Promise<void>(r => { finish = r })
+    const slow: typeof initStore = async o => { await gate; return fakeInit()(o) }
+    await dash!.close()
+    await start({ initStore: slow })
+    const first = switchTo({ backend: 'local', path: join(tmp, 'a') })
+    await new Promise(r => setTimeout(r, 50))
+    expect((await switchTo({ backend: 'local', path: join(tmp, 'b') })).status).toBe(409)
+    finish()
+    expect((await first).status).toBe(200)
+  })
+
+  it('calls initStore with force and without create, import or project', async () => {
+    const calls: InitOptions[] = []
+    await start({ initStore: fakeInit(calls) })
+    const clone = join(tmp, 'clone')
+    await switchTo({ backend: 'git', repo: 'o/n', path: clone })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ home, repo: 'o/n', path: clone, local: false, force: true })
+    expect(calls[0].create).toBeUndefined()
+    expect(calls[0].importFrom).toBeUndefined()
+    expect(calls[0].projectDir).toBeUndefined()
+  })
+
+  /** Starts a switch whose initStore waits until `finish` is called. */
+  async function heldSwitch() {
+    let finish!: () => void
+    const gate = new Promise<void>(r => { finish = r })
+    await start({ initStore: async o => { await gate; return fakeInit()(o) } })
+    const pending = switchTo({ backend: 'local', path: join(tmp, 'held') })
+    await new Promise(r => setTimeout(r, 50))
+    return { finish, pending }
+  }
+
+  it('refuses a project-roots change while a switch runs, and leaves the config alone', async () => {
+    const { finish, pending } = await heldSwitch()
+    const before = await readFile(configFile(), 'utf8')
+    const res = await send('/api/settings/roots', { method: 'POST', body: { action: 'add', dir: tmp } })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/being switched/)
+    expect(await readFile(configFile(), 'utf8')).toBe(before)
+    finish()
+    expect((await pending).status).toBe(200)
+  })
+
+  it('refuses Sync now while a switch runs', async () => {
+    const { finish, pending } = await heldSwitch()
+    const res = await send('/api/library/sync', { method: 'POST' })
+    expect(res.status).toBe(409)
+    expect(res.json().error).toMatch(/being switched/)
+    finish()
+    expect((await pending).status).toBe(200)
+  })
+
+  it('uses the store initStore returned when the written config cannot be read back', async () => {
+    const roots = join(tmp, 'roots')
+    await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: lib }, dashboard: { projectRoots: [roots] } }))
+    const next = join(tmp, 'next-lib')
+    await start({
+      initStore: async o => {
+        await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: o.path }, dashboard: { projectRoots: 'bad' } }))
+        return { backend: 'local' as const, path: o.path }
+      },
+    })
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect((await send('/api/overview')).json().store.path).toBe(next)
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [roots] })
+  })
+
+  it('with the real initStore, a local switch keeps the project roots', async () => {
+    const roots = join(tmp, 'roots')
+    await writeFile(configFile(), JSON.stringify({ store: { backend: 'local', path: lib }, dashboard: { projectRoots: [roots] } }))
+    await start()
+    const next = join(tmp, 'next-lib')
+    const res = await switchTo({ backend: 'local', path: next })
+    expect(res.status).toBe(200)
+    expect(res.json().library).toMatchObject({ backend: 'local', path: next, source: 'machine' })
+    expect((await send('/api/settings')).json()).toEqual({ projectRoots: [roots] })
+    expect(JSON.parse(await readFile(configFile(), 'utf8')).dashboard.projectRoots).toEqual([roots])
+    expect((await send('/api/overview')).json().store.path).toBe(next)
+  })
+
+  describe('GET /api/explainer', () => {
+    it('answers the explainer with the library', async () => {
+      await start()
+      const r = await send('/api/explainer')
+      expect(r.status).toBe(200)
+      const body = r.json()
+      expect(body.stages.map((s: { id: string }) => s.id)).toContain('scope')
+      expect(body.library).toHaveProperty('url')
+      expect(body.library.source).toBe('machine')
+      expect(body.library.sync).toBeDefined()
+    })
+
+    it('answers 500 naming explainer.json when it is missing', async () => {
+      await start({ explainerRoot: join(tmp, 'nowhere') })
+      const r = await send('/api/explainer')
+      expect(r.status).toBe(500)
+      expect(r.json().error).toMatch(/explainer\.json/)
+      expect(r.json().stages.map((s: { id: string }) => s.id)).toEqual(['scope', 'architecture', 'design', 'build'])
     })
   })
 })

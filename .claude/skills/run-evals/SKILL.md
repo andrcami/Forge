@@ -117,3 +117,6 @@ the files being merged.
   folder of that worktree, staged changes, recent writes to its index, and
   test or eval processes that run from its path. If you find them, do not
   change the worktree. Wait for that session to push. (PR #59)
+- In a new worktree, copy `evals/docker/.env` from the main checkout before
+  you run the evals in Docker. Git ignores the file, so a new worktree does
+  not have it, and the eval container does not start. (PR #59)

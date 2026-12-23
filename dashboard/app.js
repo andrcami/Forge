@@ -44,7 +44,11 @@ async function api(path, opts = {}) {
   })
   let data = null
   try { data = await res.json() } catch { /* not JSON */ }
-  if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `${res.status} ${res.statusText}`)
+    err.data = data // some errors carry what could still be read, such as the explainer's steps
+    throw err
+  }
   return data
 }
 
@@ -73,8 +77,10 @@ function showBanner(text) {
 }
 
 // ---------- tabs ----------
-const TABS = ['floor', 'lessons', 'companions', 'settings', 'help']
+const TABS = ['floor', 'lessons', 'companions', 'explainer', 'settings', 'help']
 let currentTab = 'floor'
+/** Set by the Settings library card: repaints its facts with the overview's latest sync. */
+let repaintSettingsLibrary = null
 
 function showTab(name, focus = false) {
   currentTab = name
@@ -87,6 +93,7 @@ function showTab(name, focus = false) {
   }
   if (name === 'lessons') loadLessons().then(renderLessons)
   if (name === 'companions') renderCompanions()
+  if (name === 'explainer') renderExplainer()
   if (name === 'settings') renderSettings()
   if (name === 'help') renderHelp()
 }
@@ -166,6 +173,7 @@ function renderAll() {
   if (currentTab === 'lessons') renderLessons()
   if (currentTab === 'companions') renderCompanions()
   if (currentTab === 'help') renderHelp()
+  if (currentTab === 'settings' && repaintSettingsLibrary) repaintSettingsLibrary()
 }
 
 function renderHeader(o) {
@@ -748,7 +756,482 @@ function renderCompanions() {
   loadLatest()
 }
 
+// ---------- how Forge works ----------
+let explainerPromise = null // fetched once per page load, like loadLatest; a failure allows a retry
+let explainerOpen = null // id of the step whose panel is open; null means the first step
+
+const KINDS = [
+  ['forge', 'Forge skill', 'Ships with Forge.'],
+  ['companion', 'Companion', 'A plugin Forge is tested with, at a pinned tag.'],
+  ['external', 'Other skill', 'Used when it is installed. Forge works without it.'],
+  ['generated', 'Written for you', 'A concern skill that /forge:build writes into your project.'],
+]
+const SKILL_GROUPS = ['setup', 'scope', 'architecture', 'design', 'build', 'review', 'harvest', 'library', 'adopt', 'project-stages']
+const UPPER = { cwe: 'CWE', ste: 'STE', ui: 'UI', qa: 'QA' }
+const termLabel = id => {
+  const words = String(id).split('-').map(w => UPPER[w] || w)
+  return words.join(' ').replace(/^[a-z]/, c => c.toUpperCase())
+}
+/** A `when` object as words: "only with UI", "only for a tool or product"; prefix '' gives "with UI". */
+function whenText(when, prefix = 'only ') {
+  if (!when) return ''
+  const parts = []
+  if (when.hasUI === true) parts.push('with UI')
+  if (when.hasUI === false) parts.push('without UI')
+  if (when.sizeClass && when.sizeClass.length) parts.push('for a ' + when.sizeClass.join(' or '))
+  return parts.length ? prefix + parts.join(', ') : ''
+}
+
+function arrowSvg(dashed, cls = 'arrow') {
+  return s('svg', { class: `${cls}${dashed ? ' dashed' : ''}`, viewBox: '0 0 48 16', 'aria-hidden': 'true', focusable: 'false' },
+    s('line', { x1: 2, y1: 8, x2: 40, y2: 8 }),
+    s('path', { d: 'M38 3 L46 8 L38 13 Z' }))
+}
+
+function runChip(r, companions) {
+  const comp = r.kind === 'companion' ? companions.find(c => c.name === r.name) : null
+  const kind = KINDS.find(k => k[0] === r.kind)
+  const name = r.kind === 'forge' ? `forge:${r.name}` : r.name
+  return h('span', { class: `chip k-${r.kind}`, title: kind ? kind[1] : r.kind },
+    h('span', { class: 'visually-hidden', text: `${kind ? kind[1] : r.kind}: ` }),
+    name, comp ? h('span', { class: 'chip-tag', text: comp.tag }) : null)
+}
+
+function runsList(runs, companions) {
+  return h('ul', { class: 'runs' }, runs.map(r => h('li', null, runChip(r, companions), r.why ? h('span', { class: 'muted', text: r.why }) : null)))
+}
+
+function kindLegend() {
+  return h('ul', { class: 'kinds', 'aria-label': 'What the chips mean' },
+    KINDS.map(([k, name, what]) => h('li', null, h('span', { class: `chip k-${k}`, text: name }), h('span', { class: 'muted small', text: what }))))
+}
+
+const conceptLinks = ids => h('p', { class: 'concept-links' },
+  ids.map(id => h('a', { href: `#concept-${id}`, class: 'tag', text: termLabel(id) })))
+const codeList = paths => h('ul', { class: 'paths' }, paths.map(p => h('li', null, h('code', { text: p }))))
+
+/** The steps flow and the per-branch lane; each box is a button that opens its panel. */
+function flowCard(x) {
+  const stages = x.stages
+  const steps = (x.curated && x.curated.steps) || {}
+  const tipIds = []
+  const stepButton = (id, title, sub, extra = {}) => {
+    const b = h('button', {
+      type: 'button', class: `step${extra.skippable ? ' skippable' : ''}`, 'data-step': id,
+      'aria-expanded': 'false', 'aria-controls': 'explainer-panel', 'aria-describedby': extra.tip || null,
+      onclick: () => openStep(id, true),
+    }, h('b', { text: title }), h('code', { text: sub }),
+      h('span', { class: 'badges' },
+        extra.gate ? h('span', { class: 'pill gate', text: 'you approve' }) : null,
+        extra.skippable ? h('span', { class: 'pill mut', text: 'can be skipped' }) : null))
+    return b
+  }
+
+  const main = h('ol', { class: 'flow', style: `--n:${stages.length}`, 'aria-label': 'Project steps, in order' })
+  stages.forEach((st, i) => {
+    const prev = stages[i - 1]
+    const req = prev ? st.requires.find(r => r.stage === prev.id) : null
+    const cond = req && req.when ? whenText(req.when) : ''
+    const tipId = st.skip.length ? `skip-tip-${st.id}` : null
+    if (tipId) tipIds.push(tipId)
+    const li = h('li', { class: `flow-item${st.id === 'build' ? ' has-entry' : ''}` })
+    if (st.id === 'build') {
+      li.append(h('div', { class: 'entry' },
+        h('a', { href: '#skill-adopt', class: 'entry-box' }, h('code', { text: '/forge:adopt' }), h('span', { class: 'small muted', text: 'Existing code enters here' })),
+        s('svg', { class: 'arrow down', viewBox: '0 0 16 28', 'aria-hidden': 'true', focusable: 'false' },
+          s('line', { x1: 8, y1: 0, x2: 8, y2: 20 }), s('path', { d: 'M3 18 L8 27 L13 18 Z' }))))
+    }
+    if (prev) {
+      li.append(h('span', { class: `connector${cond ? ' cond' : ''}`, 'aria-hidden': 'true' },
+        cond ? h('span', { class: 'cond-label', text: cond }) : null, arrowSvg(!!cond || prev.skip.length > 0)))
+      if (cond) li.append(h('span', { class: 'visually-hidden', text: `Needs ${prev.id} ${cond}.` }))
+    }
+    li.append(stepButton(st.id, termLabel(st.id), st.command, { gate: st.approval, skippable: st.skip.length > 0, tip: tipId }))
+    if (tipId) li.append(h('span', { class: 'tip', id: tipId, role: 'tooltip', text: 'Skipped: ' + st.skip.map(k => `${k.reason} (${whenText(k.when, '')})`).join('; ') }))
+    if (!steps[st.id]) li.querySelector('button.step').disabled = true
+    main.append(li)
+  })
+
+  const after = (x.curated && x.curated.after) || {}
+  const lane = h('ol', { class: 'flow lane2', style: '--n:4', 'aria-label': 'For each branch, after build' })
+  const laneItems = [
+    ['implement', 'Implement', 'one plan task', null],
+    ['review', 'Review', '/forge:review', after.review],
+    ['harvest', 'Harvest', '/forge:harvest', after.harvest],
+    ['pr', 'Pull request', 'open the PR', null],
+  ]
+  laneItems.forEach(([id, title, sub, text], i) => {
+    const li = h('li', { class: 'flow-item' })
+    if (i) li.append(h('span', { class: 'connector', 'aria-hidden': 'true' }, arrowSvg(false)))
+    li.append(text ? stepButton(id, title, sub) : h('div', { class: 'step plain' }, h('b', { text: title }), h('span', { class: 'small muted', text: sub })))
+    lane.append(li)
+  })
+
+  return h('div', { class: 'card' },
+    h('h2', { text: 'The steps' }),
+    hint('A project runs these steps in order. Each step reads the documents the earlier steps wrote. Select a step to see what runs in it.'),
+    h('div', { class: 'flow-wrap' },
+      main,
+      h('div', { class: 'elbow' }, h('span', { class: 'elbow-a', 'aria-hidden': 'true' }), h('span', { class: 'elbow-b', 'aria-hidden': 'true' }),
+        h('p', { class: 'lane-title small', text: 'Then, for each branch of the plan:' })),
+      lane),
+    h('div', { class: 'flow-key' },
+      h('span', { class: 'small muted' }, h('span', { class: 'pill gate', text: 'you approve' }), ' the step ends when you approve its document'),
+      h('span', { class: 'small muted' }, h('span', { class: 'key-dashed' }), ' dashed: can be skipped, or needed only sometimes')),
+    h('h3', { class: 'kinds-h', text: 'What runs: the chip colours' }),
+    kindLegend(),
+    h('div', { id: 'explainer-panel', class: 'step-panel', role: 'region', 'aria-live': 'polite' }))
+}
+
+/** Opens one step's panel and closes the others. */
+function openStep(id, focusPanel = false) {
+  const x = state.explainer
+  if (!x) return
+  explainerOpen = id
+  for (const b of document.querySelectorAll('#tab-explainer button.step')) b.setAttribute('aria-expanded', String(b.dataset.step === id))
+  const panel = $('explainer-panel')
+  if (!panel) return
+  const stage = x.stages.find(st => st.id === id)
+  const text = (x.curated.steps && x.curated.steps[id]) || (x.curated.after && x.curated.after[id])
+  // a Depends-on button lives in the panel: clearing it would drop keyboard focus to <body>
+  const hadFocus = panel.contains(document.activeElement)
+  clear(panel)
+  if (!text) return
+  const title = stage ? termLabel(stage.id) : termLabel(id)
+  const cmd = stage ? stage.command : `/forge:${id}`
+  panel.setAttribute('aria-label', `${title} step`)
+  const sec = (head, ...body) => h('section', null, h('h3', { text: head }), body)
+  const grid = h('div', { class: 'panel-grid' },
+    sec('What runs', runsList(text.runs, x.companions)),
+    h('div', null,
+      sec('What you do', h('ul', { class: 'todo' }, text.expects.map(e => h('li', { text: e })))),
+      stage && stage.outputs.length ? sec('Produces', codeList(stage.outputs)) : null,
+      stage && stage.requires.length ? sec('Depends on', h('ul', { class: 'todo' }, stage.requires.map(r =>
+        h('li', null, h('button', { type: 'button', class: 'linklike', text: termLabel(r.stage), onclick: () => openStep(r.stage, true) }), r.when ? ` (${whenText(r.when)})` : '')))) : null,
+      stage && stage.skip.length ? sec('Skipped when', h('ul', { class: 'todo' }, stage.skip.map(k => h('li', null, h('b', { text: whenText(k.when, '') || 'always' }), `: ${k.reason}`)))) : null,
+      stage && stage.gates.length ? sec('Checks before it runs', h('ul', { class: 'todo' }, stage.gates.map(g => h('li', { text: g.prompt + (g.when ? ` (${whenText(g.when)})` : '') })))) : null,
+      text.references.length ? sec('References and frameworks', codeList(text.references)) : null,
+      text.concepts.length ? sec('Concepts', conceptLinks(text.concepts)) : null))
+  const heading = h('h2', { text: title, tabindex: '-1' })
+  panel.append(h('div', { class: 'card panel' },
+    h('div', { class: 'detail-head' }, heading, h('code', { text: cmd }),
+      stage && stage.approval ? h('span', { class: 'pill gate', text: 'you approve' }) : null),
+    h('p', { class: 'purpose', text: text.purpose }),
+    grid))
+  if (hadFocus) {
+    const stepBtn = document.querySelector(`#tab-explainer button.step[data-step="${CSS.escape(id)}"]`)
+    ;(stepBtn && !stepBtn.disabled ? stepBtn : heading).focus({ preventScroll: true })
+  }
+  if (focusPanel && !reducedMotion()) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  else if (focusPanel) panel.scrollIntoView({ block: 'nearest' })
+}
+
+function concernsCard(x) {
+  const c = x.curated.concerns || {}
+  return h('div', { class: 'card' },
+    h('h2', { text: 'Concern skills' }),
+    hint('/forge:build writes these skills into your project. Each one holds the rules for one concern, and reviews each branch that touches it.'),
+    h('div', { class: 'concerns' }, Object.entries(c).map(([id, t]) => h('article', { class: 'concern', id: `concern-${id}` },
+      h('h3', null, h('span', { class: 'chip k-generated', text: id })),
+      h('p', { text: t.purpose }),
+      h('h4', { text: 'What it runs' }), runsList(t.runs, x.companions),
+      t.references.length ? [h('h4', { text: 'References' }), codeList(t.references)] : null,
+      t.concepts.length ? conceptLinks(t.concepts) : null))))
+}
+
+/** A circle of numbered nodes, one per loop step, with arrows between them. */
+function loopSvg(loop) {
+  const n = loop.length, cx = 130, cy = 130, r = 92, nr = 22
+  const pt = (i, rad = r) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / n
+    return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]
+  }
+  const svg = s('svg', { class: 'loop', viewBox: '0 0 260 260', role: 'img', 'aria-label': `A loop of ${n} steps: ${loop.map(l => l.id).join(', ')}, then back to ${loop[0] ? loop[0].id : ''}.` },
+    s('defs', null, s('marker', { id: 'loop-head', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+      s('path', { class: 'loop-head', d: 'M0 0 L10 5 L0 10 Z' }))),
+    s('circle', { class: 'loop-ring', cx, cy, r }))
+  const gap = (nr + 6) / r // radians to leave free around each node
+  for (let i = 0; i < n; i++) {
+    const a0 = -Math.PI / 2 + (2 * Math.PI * i) / n + gap
+    const a1 = -Math.PI / 2 + (2 * Math.PI * (i + 1)) / n - gap
+    const [x0, y0] = [cx + r * Math.cos(a0), cy + r * Math.sin(a0)]
+    const [x1, y1] = [cx + r * Math.cos(a1), cy + r * Math.sin(a1)]
+    svg.append(s('path', { class: 'loop-arc', d: `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`, 'marker-end': 'url(#loop-head)' }))
+  }
+  loop.forEach((l, i) => {
+    const [x, y] = pt(i)
+    svg.append(s('g', { class: 'loop-node' },
+      s('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: nr }),
+      s('text', { x: x.toFixed(1), y: (y - 3).toFixed(1), 'text-anchor': 'middle', class: 'loop-n', text: String(i + 1) }),
+      s('text', { x: x.toFixed(1), y: (y + 10).toFixed(1), 'text-anchor': 'middle', class: 'loop-id', text: l.id })))
+  })
+  svg.append(s('text', { x: cx, y: cy - 4, 'text-anchor': 'middle', class: 'loop-center', text: 'Lesson' }),
+    s('text', { x: cx, y: cy + 14, 'text-anchor': 'middle', class: 'loop-center', text: 'library' }))
+  return svg
+}
+
+/** Backend, folder, repo link (only from the server's url), who set it, last sync. Shared by the explainer and Settings. */
+function libraryFacts(lib) {
+  const sync = lib.sync || {}
+  const syncText = { idle: 'not synced yet', pulling: 'pulling now', done: 'synced', failed: 'last pull failed' }[sync.state] || sync.state || 'unknown'
+  const rows = [
+    ['Backend', lib.backend === 'git' ? 'Git repo' : lib.backend === 'local' ? 'This machine only' : lib.backend],
+    ['Folder', h('code', { text: lib.path || '-' })],
+    lib.url ? ['Repo', h('a', { href: lib.url, target: '_blank', rel: 'noopener', text: lib.url.replace(/^https?:\/\//, '') })] : null,
+    lib.source ? ['Set by', lib.source === 'machine' ? 'this machine (~/.claude/forge/config.json)' : lib.source === 'default' ? 'Forge default' : lib.source] : null,
+    ['Last sync', h('span', { class: sync.state === 'failed' ? 'bad' : null, text: `${syncText}${sync.at ? ', ' + ago(sync.at) : ''}` })],
+    sync.error ? ['Error', h('span', { class: 'bad', text: sync.error })] : null,
+  ].filter(Boolean)
+  return h('dl', { class: 'facts' }, rows.map(([k, v]) => [h('dt', { text: k }), h('dd', null, v)]))
+}
+
+function libraryCard(x) {
+  const loop = (x.curated.library && x.curated.library.loop) || []
+  const lib = x.library || {}
+  return h('div', { class: 'card', id: 'explainer-library' },
+    h('h2', { text: 'The lessons library' }),
+    hint('Every step reads lessons from the library and adds new ones. A rule that one project learned helps the next one.'),
+    h('div', { class: 'library' },
+      loopSvg(loop),
+      h('ol', { class: 'loop-steps' }, loop.map(l => h('li', null, h('b', { text: termLabel(l.id) }), ' ', l.text))),
+      h('div', { class: 'lib-card' },
+        h('h3', { text: 'Your library' }),
+        libraryFacts(lib),
+        h('button', { type: 'button', class: 'btn', text: 'Change in Settings', onclick: () => showTab('settings', true) }))))
+}
+
+function skillsCard(x) {
+  const skills = x.skills || []
+  const groups = SKILL_GROUPS.concat([...new Set(skills.map(k => k.step))].filter(g => !SKILL_GROUPS.includes(g)))
+  const hasPanel = step => (x.curated.steps && x.curated.steps[step]) || (x.curated.after && x.curated.after[step])
+  const stepCell = step => {
+    if (hasPanel(step)) return h('button', { type: 'button', class: 'linklike', text: termLabel(step), onclick: () => { openStep(step, true) } })
+    if (step === 'library') return h('a', { href: '#explainer-library', text: 'Library' })
+    return termLabel(step)
+  }
+  const table = h('table', null, h('thead', null, h('tr', null, ['Skill', 'What it does', 'Step'].map(t => h('th', { scope: 'col', text: t })))))
+  for (const g of groups) {
+    const rows = skills.filter(k => k.step === g)
+    if (!rows.length) continue
+    table.append(h('tbody', null,
+      h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: 3, text: termLabel(g) })),
+      rows.map(k => h('tr', { id: `skill-${k.name}` },
+        h('td', null, h('code', { text: `/forge:${k.name}` })),
+        h('td', { text: k.description }),
+        h('td', null, stepCell(k.step))))))
+  }
+  const comps = x.companions || []
+  const compTable = h('table', null,
+    h('thead', null, h('tr', null, ['Companion', 'Kind', 'Tested tag', 'Repo'].map(t => h('th', { scope: 'col', text: t })))),
+    h('tbody', null, comps.map(c => h('tr', null,
+      h('td', null, h('span', { class: 'chip k-companion', text: c.name })),
+      h('td', { text: c.kind }),
+      h('td', null, h('code', { text: c.tag })),
+      h('td', null, h('a', { href: `https://github.com/${c.repo}`, target: '_blank', rel: 'noopener', text: c.repo }))))))
+  return h('div', { class: 'card' },
+    h('h2', { text: 'All Forge skills' }),
+    h('div', { class: 'table-wrap' }, table),
+    h('h2', { class: 'sub-h', text: 'Companion skills' }),
+    hint('Forge is tested with these plugins at the tag shown. The Companions tab shows what you have installed.'),
+    h('div', { class: 'table-wrap' }, compTable))
+}
+
+function conceptsCard(x) {
+  const c = x.curated.concepts || {}
+  return h('div', { class: 'card' },
+    h('h2', { text: 'Concepts' }),
+    h('dl', { id: 'concepts', class: 'gloss concepts' },
+      Object.entries(c).map(([id, text]) => [h('dt', { id: `concept-${id}`, text: termLabel(id) }), h('dd', { text })])))
+}
+
+async function renderExplainer() {
+  const root = clear($('tab-explainer'))
+  if (!explainerPromise) explainerPromise = api('/api/explainer')
+  let x
+  if (!state.explainer) root.append(h('div', { class: 'card' }, h('p', { class: 'muted live', text: 'Loading...' })))
+  try { x = await explainerPromise } catch (e) {
+    explainerPromise = null
+    if (currentTab !== 'explainer') return
+    clear(root)
+    // the server still sends the steps from the blueprint when only the text failed
+    const stages = e.data && Array.isArray(e.data.stages) ? e.data.stages : null
+    if (stages && stages.length) root.append(flowCard({ stages, curated: null }))
+    root.append(h('div', { class: 'card' },
+      h('h2', { text: 'How Forge works' }),
+      h('p', { class: 'warn', role: 'alert', text: `Could not load the explainer: ${errText(e)}` }),
+      h('button', { type: 'button', class: 'btn', text: 'Retry', onclick: () => renderExplainer() })))
+    return
+  }
+  if (currentTab !== 'explainer') return
+  state.explainer = x
+  clear(root)
+  if (x.stages && x.stages.length) root.append(flowCard(x))
+  if (!x.curated) {
+    root.append(h('div', { class: 'card' }, h('p', { class: 'warn', role: 'alert', text: 'The explainer text is missing. Only the steps are shown.' })))
+    return
+  }
+  root.append(concernsCard(x), libraryCard(x), skillsCard(x), conceptsCard(x))
+  const first = x.stages && x.stages[0] ? x.stages[0].id : null
+  const open = explainerOpen && root.querySelector(`button.step[data-step="${CSS.escape(explainerOpen)}"]`) ? explainerOpen : first
+  if (open) openStep(open)
+}
+
 // ---------- settings ----------
+/** Mirrors defaultLibraryPath in src/library.ts: one folder per repo, or the shared local one. */
+function defaultLibraryFolder(backend, repo) {
+  const name = backend === 'git' ? repo.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() : ''
+  return `~/.claude/forge/${name ? `lessons-${name}` : 'lessons'}`
+}
+
+/** The machine library: from the explainer (it carries the source), else from the overview. */
+async function currentLibrary() {
+  if (!explainerPromise) explainerPromise = api('/api/explainer')
+  try {
+    const x = await explainerPromise
+    state.explainer = x
+    // the overview's sync is fresher than the explainer's, which is fetched once per page load
+    if (x.library) return { ...x.library, sync: (state.overview && state.overview.sync) || x.library.sync }
+  } catch { explainerPromise = null }
+  const o = state.overview
+  return o && o.store ? { ...o.store, source: null, sync: o.sync } : null
+}
+
+/** The server may answer C:\a\b for a folder the config spelled C:/a/b. */
+const samePath = (a, b) => a.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === b.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** Library card: what the machine uses, Sync now, and Change library (machine config only, never .forge.json). */
+function settingsLibraryCard() {
+  let lib = null
+  const facts = h('div', null, h('p', { class: 'muted live', text: 'Loading...' }))
+  const status = h('p', { class: 'muted', role: 'status' })
+  const syncBtn = h('button', { type: 'button', class: 'btn', text: 'Sync now' })
+  const changeBtn = h('button', { type: 'button', class: 'btn', text: 'Change library…', 'aria-expanded': 'false', 'aria-controls': 'library-form' })
+
+  const radio = (value, label) => h('label', null,
+    h('input', { type: 'radio', name: 'lib-backend', value, checked: value === 'git' }), label)
+  const repoIn = h('input', { type: 'text', id: 'lib-repo', placeholder: 'owner/name or https://github.com/owner/name', spellcheck: 'false', autocomplete: 'off' })
+  const folderIn = h('input', { type: 'text', id: 'lib-folder', spellcheck: 'false', autocomplete: 'off' })
+  const repoRow = h('div', { class: 'field' }, h('label', { for: 'lib-repo', text: 'Repo' }), repoIn)
+  const fields = h('fieldset', null,
+    h('legend', { text: 'Where the lessons live' }),
+    h('div', { class: 'radios' }, radio('git', 'Git repo'), radio('local', 'This machine only')),
+    repoRow,
+    h('div', { class: 'field' }, h('label', { for: 'lib-folder', text: 'Folder' }), folderIn))
+  const continueBtn = h('button', { type: 'submit', class: 'btn primary', text: 'Continue' })
+  const confirmText = h('p')
+  const confirmBtn = h('button', { type: 'button', class: 'btn primary', text: 'Confirm' })
+  const cancelBtn = h('button', { type: 'button', class: 'btn', text: 'Cancel' })
+  const confirmBox = h('div', { class: 'lib-confirm', hidden: true }, confirmText, h('div', { class: 'toolbar' }, confirmBtn, cancelBtn))
+  const form = h('form', { id: 'library-form', class: 'lib-form', hidden: true },
+    fields, h('div', { class: 'toolbar' }, continueBtn), confirmBox)
+
+  const card = h('div', { class: 'card', id: 'settings-library' }, h('h2', { text: 'Library' }),
+    hint('A project with its own .forge.json keeps its own library.'),
+    facts, h('div', { class: 'toolbar' }, syncBtn, changeBtn), form, status)
+
+  const paint = () => {
+    clear(facts).append(lib ? libraryFacts(lib) : h('p', { class: 'warn', text: 'Could not read the library. Press Refresh to try again.' }))
+  }
+  const say = (text, cls = 'muted') => { status.className = cls; status.textContent = text }
+  const busy = on => {
+    for (const b of card.querySelectorAll('button')) b.disabled = on
+    fields.disabled = on || !confirmBox.hidden
+  }
+  const backend = () => form.querySelector('input[name="lib-backend"]:checked').value
+  let folderEdited = false // prefill the folder only until the person types their own
+  const prefill = () => {
+    repoRow.hidden = backend() !== 'git'
+    if (!folderEdited) folderIn.value = defaultLibraryFolder(backend(), repoIn.value)
+  }
+  const showConfirm = on => {
+    confirmBox.hidden = !on
+    continueBtn.hidden = on
+    fields.disabled = on
+  }
+
+  syncBtn.addEventListener('click', async () => {
+    busy(true)
+    say('Syncing…', 'muted live')
+    try {
+      const r = await api('/api/library/sync', { method: 'POST' })
+      if (lib) { lib.sync = { state: r.state, at: r.at, error: r.error }; paint() }
+      if (r.state === 'failed') say(`Sync failed: ${r.error || 'unknown error'}`, 'warn')
+      else say(`Synced at ${clock(r.at || Date.now())}.${r.pushed ? ' Your new lessons were pushed.' : ''}`)
+      loadOverview() // the header store line shows the same status
+    } catch (e) {
+      say(errText(e), 'warn')
+    } finally {
+      busy(false)
+    }
+  })
+
+  changeBtn.addEventListener('click', () => {
+    const open = form.hidden
+    form.hidden = !open
+    changeBtn.setAttribute('aria-expanded', String(open))
+    if (open) { showConfirm(false); prefill(); (backend() === 'git' ? repoIn : folderIn).focus() }
+  })
+  for (const r of form.querySelectorAll('input[name="lib-backend"]')) r.addEventListener('change', prefill)
+  repoIn.addEventListener('input', prefill)
+  folderIn.addEventListener('input', () => { folderEdited = folderIn.value.trim() !== '' })
+
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    const repo = repoIn.value.trim(), folder = folderIn.value.trim()
+    if (backend() === 'git' && !repo) { say('Give the repo as owner/name or its address.', 'warn'); repoIn.focus(); return }
+    if (!folder) { say('Give a folder for the library.', 'warn'); folderIn.focus(); return }
+    say('')
+    confirmText.textContent = backend() === 'git'
+      ? `Clone ${repo} into ${folder} and use it for all projects without a .forge.json. The old config is kept as config.json.bak.`
+      : `Use ${folder} as the library for all projects without a .forge.json. The old config is kept as config.json.bak.`
+    showConfirm(true)
+    confirmBtn.focus()
+  })
+  cancelBtn.addEventListener('click', () => { showConfirm(false); continueBtn.focus() })
+
+  confirmBtn.addEventListener('click', async () => {
+    const git = backend() === 'git'
+    const body = git ? { backend: 'git', repo: repoIn.value.trim(), path: folderIn.value.trim() } : { backend: 'local', path: folderIn.value.trim() }
+    const oldPath = lib && lib.path
+    busy(true)
+    say(git ? 'Cloning…' : 'Switching…', 'muted live')
+    try {
+      const r = await api('/api/library/switch', { method: 'POST', body })
+      // everything cached came from the old library
+      explainerPromise = null
+      state.explainer = null
+      state.lessons = null
+      form.hidden = true
+      changeBtn.setAttribute('aria-expanded', 'false')
+      showConfirm(false)
+      repoIn.value = ''
+      folderEdited = false
+      lib = { ...r.library, sync: null }
+      paint()
+      say(`Now using ${r.library.path}.${oldPath && !samePath(oldPath, r.library.path) ? ` The old library stays at ${oldPath}.` : ''}`)
+      await loadAll() // overview (header), projects, lessons; repaints the floor and the current tab
+      if (currentTab === 'explainer') renderExplainer()
+      lib = (await currentLibrary()) || lib
+      paint()
+    } catch (e) {
+      showConfirm(false)
+      say(errText(e), 'warn')
+    } finally {
+      busy(false)
+    }
+  })
+
+  // the overview reloads while a pull runs (after a switch, too): keep Last sync current
+  repaintSettingsLibrary = () => {
+    if (!lib || !state.overview || !state.overview.sync) return
+    lib = { ...lib, sync: state.overview.sync }
+    paint()
+  }
+  currentLibrary().then(l => { lib = l; paint() })
+  return card
+}
+
 /** Project folders: saved to ~/.claude/forge/config.json, the same list `forge projects roots` edits. */
 async function renderSettings() {
   const root = clear($('tab-settings'))
@@ -760,7 +1243,7 @@ async function renderSettings() {
   const addBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Add folder' })
   const form = h('form', { class: 'toolbar' }, input, addBtn)
   card.append(list, form, status)
-  root.append(card)
+  root.append(settingsLibraryCard(), card)
 
   const paint = roots => {
     clear(list)
@@ -841,7 +1324,7 @@ const GLOSSARY = [
   ['Project lesson', 'A lesson kept inside one project\'s .claude/skills. /forge:harvest promotes it to the library.'],
   ['Near-duplicate', 'Two lessons whose text is very similar. They probably say the same rule twice.'],
   ['Optimise', 'Claude reads each near-duplicate group and proposes one merged lesson. Nothing changes until you press Apply.'],
-  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts.'],
+  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts. See the How Forge works tab.'],
   ['Size class', 'throwaway, tool or product. Sets how much ceremony each phase has.'],
   ['Escalation', 'A later phase found a problem in an earlier one and sent the work back to it.'],
   ['Companion skill', 'A plugin Forge works with. "BEHIND" means older than the version Forge was tested with.'],
@@ -856,7 +1339,13 @@ function renderHelp() {
     : h('p', { class: 'muted', text: 'Nothing needs doing right now.' }))
 
   const how = h('div', { class: 'card' }, h('h2', { text: 'How to' }),
-    h('h3', { text: 'Tidy the library' }),
+    h('h3', { text: 'Find your way around' }),
+    h('ol', { class: 'todo' },
+      h('li', null, h('button', { type: 'button', class: 'btn', text: 'How Forge works', onclick: () => showTab('explainer', true) }),
+        ' Open the How Forge works tab.'),
+      h('li', null, h('button', { type: 'button', class: 'btn', text: 'Change library', onclick: () => showTab('settings', true) }),
+        ' Go to Settings → Lesson library.')),
+    h('h3', { style: 'margin-top:14px', text: 'Tidy the library' }),
     h('ol', { class: 'todo' },
       h('li', { text: 'Press Optimise in the header. The number on it is how many near-duplicate pairs there are.' }),
       h('li', { text: 'Wait while Claude reads each group. It only suggests; it changes nothing.' }),

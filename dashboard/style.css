@@ -208,11 +208,122 @@ dl.gloss dt { font-weight: 600; margin-top: 10px; }
 dl.gloss dt:first-child { margin-top: 0; }
 dl.gloss dd { margin: 2px 0 0; color: var(--color-muted); }
 
+/* ---------- how Forge works ---------- */
+/* run kinds: one colour each, shown as a dot and border so the text keeps the body colour */
+.chip { --k: var(--color-muted); display: inline-flex; align-items: center; gap: 6px; font: 12px/1.6 var(--mono); padding: 1px 8px; border: 1px solid var(--k); border-radius: var(--r-pill); color: var(--color-fg); background: var(--color-surface); white-space: nowrap; }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); flex: none; }
+.chip.k-forge { --k: var(--color-accent); background: var(--color-accent-soft); }
+.chip.k-companion { --k: var(--color-chart-2); }
+.chip.k-external { --k: var(--color-muted); border-style: dashed; }
+.chip.k-generated { --k: var(--color-success); }
+.chip-tag { color: var(--color-muted); font-size: 11px; }
+.kinds-h { margin-top: 14px; font-size: 12px; color: var(--color-muted); font-weight: 600; }
+.kinds { list-style: none; margin: 0 0 4px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; }
+.kinds li { display: grid; gap: 2px; justify-items: start; }
+
+.flow-wrap { --gap: 64px; padding: 4px 2px 2px; }
+.flow { --step-h: 96px; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); column-gap: var(--gap); align-items: end; }
+.flow-item { position: relative; display: grid; gap: 6px; }
+.step { position: relative; display: grid; align-content: center; justify-items: start; gap: 3px; width: 100%; height: var(--step-h); text-align: left; font: inherit; color: inherit; background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 10px 12px; }
+button.step { cursor: pointer; }
+button.step:hover { border-color: var(--color-muted); }
+button.step[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); box-shadow: 0 0 0 1px var(--color-accent); }
+button.step:disabled { cursor: default; opacity: .7; }
+.step b { font-size: 14px; }
+.step code { background: none; padding: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+.step.skippable { border-style: dashed; border-width: 1.5px; background: var(--color-surface); }
+.step.plain { background: var(--color-surface); }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; }
+.pill.gate { color: var(--color-accent); }
+.connector { position: absolute; left: calc(-1 * var(--gap)); width: var(--gap); bottom: calc(var(--step-h) / 2 - 8px); display: grid; justify-items: center; }
+.connector .cond-label { position: absolute; bottom: 18px; font-size: 10px; line-height: 1.2; text-align: center; color: var(--color-muted); }
+.arrow { width: 48px; height: 16px; overflow: visible; }
+.arrow line { stroke: var(--color-muted); stroke-width: 2; }
+.arrow path { fill: var(--color-muted); }
+.arrow.dashed line { stroke-dasharray: 4 3; }
+.arrow.down { width: 16px; height: 28px; }
+.entry { display: grid; justify-items: center; gap: 2px; }
+.entry-box { display: grid; justify-items: center; gap: 1px; padding: 6px 10px; border: 1px dashed var(--color-accent); border-radius: var(--r-ctl); color: var(--color-fg); text-decoration: none; font-size: 12px; }
+.entry-box:hover { background: var(--color-accent-soft); }
+.entry-box code { background: none; padding: 0; color: var(--color-accent); }
+.tip { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 2; padding: 6px 8px; font-size: 12px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-sm); box-shadow: 0 4px 12px var(--color-shadow); visibility: hidden; }
+.flow-item:hover .tip, .flow-item:focus-within .tip { visibility: visible; }
+/* build (last column) down to implement (first column): the margins put both ends on the column centres */
+.elbow { position: relative; display: grid; margin: 6px calc(12.5% - var(--gap) * .375) 10px; }
+.elbow-a { height: 16px; border-right: 2px solid var(--color-muted); border-bottom: 2px solid var(--color-muted); border-bottom-right-radius: 8px; }
+.elbow-b { position: relative; height: 14px; margin-top: -2px; border-left: 2px solid var(--color-muted); border-top-left-radius: 8px; }
+.elbow-b::after { content: ""; position: absolute; left: -7px; bottom: -6px; border: 6px solid transparent; border-top: 8px solid var(--color-muted); border-bottom: 0; }
+.lane-title { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); margin: 0; padding: 0 10px; background: var(--color-surface); color: var(--color-muted); white-space: nowrap; }
+.lane2 { --step-h: 72px; }
+.lane2 .step { border-radius: var(--r-col); }
+.flow-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; }
+.key-dashed { display: inline-block; width: 22px; height: 12px; border: 1.5px dashed var(--color-muted); border-radius: var(--r-sm); vertical-align: -2px; }
+
+.step-panel:not(:empty) { margin-top: 14px; }
+.step-panel .purpose { font-size: 15px; margin: 0 0 14px; max-width: 75ch; }
+.panel-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px 28px; }
+.panel-grid section { margin-bottom: 12px; }
+.panel-grid h3, .concern h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--color-muted); margin: 0 0 6px; }
+.runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.runs li { display: grid; gap: 2px; justify-items: start; font-size: 13px; }
+.paths { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.concept-links { margin: 0; }
+a.tag { text-decoration: none; }
+a.tag:hover { border-color: var(--color-accent); color: var(--color-accent); }
+/* :where keeps the specificity of a bare `a`, so .tag and other link styles still win */
+:where(#tab-explainer, #settings-library) a { color: var(--color-accent); }
+
+.concerns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.concern { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 12px; background: var(--color-surface-2); }
+.concern > p { margin: 8px 0 10px; font-size: 13px; }
+.concern h4 { margin-top: 10px; }
+.concern .chip { font-size: 13px; }
+
+.library { display: grid; grid-template-columns: 260px 1fr minmax(240px, 300px); gap: 18px; align-items: center; }
+.loop { width: 100%; max-width: 260px; height: auto; }
+.loop-ring { fill: none; stroke: var(--color-border); stroke-width: 1; }
+.loop-arc { fill: none; stroke: var(--color-accent); stroke-width: 2; }
+.loop-head { fill: var(--color-accent); }
+.loop-node circle { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 2; }
+.loop-n { fill: var(--color-accent); font: 700 12px var(--font); }
+.loop-id { fill: var(--color-fg); font: 9px var(--font); }
+.loop-center { fill: var(--color-muted); font: 600 13px var(--font); }
+.loop-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 13px; }
+.lib-card { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 12px; background: var(--color-surface-2); }
+dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
+dl.facts dt { color: var(--color-muted); }
+dl.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sub-h { margin-top: 18px; }
+tr.group th { background: var(--color-surface-2); color: var(--color-fg); }
+tr[id^="skill-"] td:first-child code { white-space: nowrap; overflow-wrap: normal; }
+dl.concepts { columns: 2 320px; column-gap: 28px; }
+dl.concepts dt { break-after: avoid; }
+dl.concepts dd { break-inside: avoid; }
+dl.concepts dt:target, dl.concepts dt:target + dd { background: var(--color-accent-soft); }
+
+/* ---------- settings: library card ---------- */
+.lib-form { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 12px; margin: 0 0 12px; background: var(--color-surface-2); }
+.lib-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.lib-form legend { padding: 0; margin: 0 0 4px; font-weight: 600; }
+.lib-form .radios { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.lib-form .radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.lib-form input[type="radio"] { accent-color: var(--color-accent); margin: 0; }
+.lib-form .field { display: grid; gap: 4px; }
+.lib-form .field label { font-size: 12px; color: var(--color-muted); }
+.lib-form input[type="text"] { min-width: 0; width: 100%; max-width: 560px; }
+.lib-form .toolbar { margin: 12px 0 0; }
+.lib-confirm { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--color-accent); border-radius: var(--r-sm); background: var(--color-accent-soft); }
+.lib-confirm p { margin: 0 0 10px; max-width: 75ch; }
+.lib-confirm .toolbar { margin: 0; }
+.lib-form [hidden] { display: none; } /* after .field: its display: grid would otherwise show a hidden row */
+
 /* ---------- motion (DESIGN.md: Motion) ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .btn, .pcard, nav[role="tablist"] button, .chips button { transition: background-color 120ms var(--ease-in), border-color 120ms var(--ease-in), color 120ms var(--ease-in); }
   .start li.fresh .mark { animation: tick 300ms var(--ease-in) 1; }
   #detail > .card { animation: rise 180ms var(--ease-in) 1; }
+  button.step, .entry-box, a.tag { transition: background-color 120ms var(--ease-in), border-color 120ms var(--ease-in), color 120ms var(--ease-in); }
+  .step-panel > .card { animation: rise 180ms var(--ease-in) 1; }
 }
 @keyframes tick { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -224,6 +335,25 @@ dl.gloss dd { margin: 2px 0 0; color: var(--color-muted); }
   .row3 > :first-child { grid-column: 1 / -1; }
   .start ol { grid-template-columns: 1fr 1fr; }
   .help-grid { grid-template-columns: 1fr; }
+  .library { grid-template-columns: 220px 1fr; }
+  .lib-card { grid-column: 1 / -1; }
+}
+/* the flow stacks: one step per row, arrows point down */
+@media (max-width: 799px) {
+  .flow { grid-template-columns: 1fr; row-gap: 52px; }
+  .flow-item .connector { left: 0; right: 0; width: auto; bottom: auto; top: -50px; height: 48px; }
+  .flow-item .connector .arrow { transform: rotate(90deg); }
+  .connector .cond-label { position: static; order: 2; }
+  .connector { grid-auto-flow: column; justify-content: center; align-items: center; gap: 8px; }
+  /* /forge:adopt sits beside build, pointing left into it, so the arrow from design still lands on build */
+  .flow-item.has-entry { grid-template-columns: 1fr auto; align-items: center; }
+  .has-entry .entry { grid-column: 2; grid-row: 1; grid-auto-flow: column; align-items: center; }
+  .has-entry .entry .arrow.down { order: -1; transform: rotate(90deg); }
+  .elbow { margin: 6px auto 10px; width: 0; }
+  .elbow-a, .elbow-b { border-radius: 0; }
+  .lane-title { left: 16px; transform: none; top: 6px; }
+  .kinds, .panel-grid, .library { grid-template-columns: 1fr; }
+  .loop { margin: 0 auto; }
 }
 @media (max-width: 699px) {
   body > header { padding: 10px 14px; gap: 10px; }
