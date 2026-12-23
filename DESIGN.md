@@ -1,16 +1,21 @@
+---
+origin: adopted
+---
+
 # DESIGN.md — Forge dashboard
 
 <!-- Written by /forge:design. Token, rule, and rationale live together here so an
      agent can make its next decision and stay on-system in a case this file never
      covered. -->
 
-**Date:** 2026-12-19
-**Scope:** `docs/superpowers/specs/2026-12-17-forge-dashboard-design.md` · **Architecture:** same spec ("Design (decided)"), plus `docs/superpowers/specs/2026-12-19-dashboard-launcher-design.md`
-**Surfaces:** app (the local `forge dashboard` page, `dashboard/`). No marketing, no mobile.
+**Date:** 2026-12-19 (as-built record by /forge:adopt, 2026-12-23; How Forge works revised 2026-12-23)
+**Scope:** `docs/forge/scope.md` · **Architecture:** `docs/forge/architecture.md`. Earlier specs: `docs/superpowers/specs/2026-12-17-forge-dashboard-design.md`, `docs/superpowers/specs/2026-12-19-dashboard-launcher-design.md`, `docs/superpowers/specs/2026-12-22-forge-explainer-design.md`
+**Surfaces:** app (the local `forge dashboard` page, `dashboard/`). No marketing, no mobile. [repo] `src/dashboard/server.ts`, `dashboard/`
 **Lead skills:** ui-ux-pro-max (visual lead, dashboard) · design-motion-principles (motion). taste-skill is installed but not used: it excludes dashboards.
 
-Forge itself has no `docs/forge/state.json`. This file applies the design phase's
-method to an existing surface. It is not a phase approval for a Forge project.
+Tags: Direction adjectives and Motion stance are `[you]` (confirmed 2026-12-23).
+Tokens, Components and Layout are `[repo]` from `dashboard/style.css`,
+`dashboard/app.js` and `dashboard/index.html`.
 
 ## Direction
 
@@ -31,9 +36,32 @@ done.
 - **Must not feel like:** a generic SaaS analytics template (gradient KPI
   tiles, glow, charts for the sake of charts).
 
+Adjectives and anti-adjective: [you]
+
 **Started from:** a built-in direction (no brand exists), reasoned from the name
 "Forge" and the phase model. The look was chosen from three mockups the user
 compared.
+
+**How Forge works tab — "Rail and sheet" (revision 2026-12-23).** [you] The
+tab teaches the phase model, so it shows the steps as a vertical rail with the
+selected step's sheet beside it. The flow and its detail are on screen
+together. The rail has two parts: **Once per project** (scope, architecture,
+design, build, with `/forge:adopt` joining at build) and a boxed **For each
+branch of the plan** loop (implement, review, harvest, pull request) with a
+"× each branch" marker and a "next branch" return arrow. The loop is drawn in
+slate (`--color-chart-2`), so it reads as a separate, repeating part; ember
+stays for the selected step. Every step and every skill kind has a line icon
+next to its label. Mockups: `docs/design/2026-12-23-explainer-ux-mockups.html`.
+
+| Direction (explainer tab) | Why it lost |
+|---|---|
+| A · Station line (left-to-right stations, three-column panel below) | Recommended first, but the user chose B. The panel sits below the flow, so on a short screen the reader scrolls away from the step they selected. Its three-question panel order (you do · Forge runs · you get) lives on in B's sheet. |
+| C · Documents on the line (documents drawn between stations, in/station/out work order) | Widest of the three: it scrolls sideways under about 1100px, and build's outputs (several skills and a plan) do not fit one document node. Its "reads and writes" idea lives on in B's sheet. |
+
+B's own risk: a vertical step list can read as a generic stepper (library
+lesson `booking-flow-not-generic-stepper`). The two-part rail, the boxed loop
+and the step icons are what keep it specific to Forge; do not flatten them
+into one numbered list.
 
 **Rejected directions:**
 
@@ -45,7 +73,8 @@ compared.
 ## Tokens
 
 All tokens are CSS custom properties in `dashboard/style.css` `:root`. The
-theme follows `prefers-color-scheme`. Dark is designed first.
+theme follows `prefers-color-scheme`. Dark is designed first. [repo]
+`dashboard/style.css:3–43`
 
 ### Colour
 
@@ -92,7 +121,7 @@ No web fonts: the page is local and must open with no network.
 ## Components
 
 - **Header** — brand mark (inline SVG flame, no emoji), tabs, sync status, **Optimise button with a count** of near-duplicate pairs. The button shows on every tab. It is disabled with a reason when `claude` is not on PATH or a run is going.
-- **Tabs** — Floor · Lessons · Companions · Help. One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
+- **Tabs** — Floor · Lessons · Companions · How Forge works · Settings · Help. [repo] `dashboard/app.js:80` One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
 - **Getting started checklist** — four steps, each done or not **from real data**, never from clicks: (1) projects found (2) a project has `docs/forge/state.json` (3) project or library lessons exist (4) no near-duplicate pairs left. Progress ring shows done/4. "Hide" stores the choice in `localStorage`. It comes back by itself only while there are no projects at all.
 - **Section hint** — one line under a card title, 2px ember rule on the left, muted text. Says what the section is and what to do. Every card has one, at most one.
 - **Pipeline board** — four columns: scope, architect, design, build. Header shows the phase number, name and count. An empty column shows a dashed box with one line about that phase. Repos with no Forge state (`no-state`, `no-forge`) go in a fifth, collapsed lane "Not on Forge (n)" under the board, not in a phase column.
@@ -102,22 +131,29 @@ No web fonts: the page is local and must open with no network.
 - **Companion list** — name and status pill. On the Companions tab, a full table with tested/installed/latest and the copyable update command.
 - **Proposal card** (Optimise) — sources side by side, merged lesson, verdict, reason, warnings, Apply. Same behaviour as today.
 - **Pill** — status only: success, danger, muted. Text always says the state; colour never carries it alone.
+- **How Forge works — step rail** — `<ol>` of step buttons, each a 34px icon disc, the step name, its command, and "approve" when the step ends with an approval. Dashed disc and "only with UI" for a step that can be skipped. Selected: `--color-accent-soft` fill and accent border, `aria-current="true"`. Two parts: "Once per project", then the branch loop box (2px `--color-chart-2` border, 8% slate tint, heading "For each branch of the plan", "× each branch" pill, dashed return arrow labelled "next branch"). Loop text is ink or muted, never slate (slate fails 4.5:1 for small text). Arrow keys move between steps.
+- **How Forge works — step sheet** — header (icon, name, command, "You approve" pill), purpose as a 15px lead, an at-a-glance row (things you do · skills that run · the file it makes), then folding sections: What you do and What runs open; Reads and writes, References, Concepts closed. Each section header shows its count. Skills keep their kind icon and label (Forge skill · Companion · Other skill · Written for you); the separate chip-colour legend goes.
+- **Icons** — one line-icon set, inline SVG `<symbol>`s, 24px grid, 1.8 stroke, `currentColor`: one per step (scope target, architecture layers, design pen, build hammer, implement code, review magnifier, harvest sprout, pull request, adopt enter), per skill kind (Forge flame, companion plug, other skill puzzle, written-for-you file-pen), and per sheet section. Always next to a text label; `aria-hidden="true"`.
 - **Help tab** — "Do this next" (built from current data: duplicates, companions behind, escalations), a glossary (lesson, observed, confirmed, retired, library, project lesson, harvest, companion, phase, size class, escalation), and "Not seeing a project?" with `forge projects roots add <folder>`.
 
 ## Layout
 
 - Single column of cards, max width 1280px, centred. Page padding 24px.
 - Floor order: checklist (when shown) → pipeline board → row of three (library 1.4fr · status 1fr · companions 1fr) → project detail when a card is selected.
-- **Breakpoints:** ≥1100px as above. 700–1099px: board becomes 2×2, the row of three stacks to 1 + 2. <700px: board is one column per phase stacked, cards full width, header tabs scroll sideways.
+- **Breakpoints:** ≥1100px as above. 700–1099px: board becomes 2×2, the row of three stacks to 1 + 2. <700px: board is one column per phase stacked, cards full width; the header tabs wrap to a second row (no tab hidden off-screen) and the header scrolls with the page; tables stack one block per row, each value beside its column name; nothing is wider than the screen.
 - Density: medium. A board column shows up to 6 cards and then "+n more".
+- **How Forge works:** ≥1100px rail 310px + sheet, side by side, the rail sticky while the sheet scrolls. 700–1099px: rail 260px. <700px: the rail stacks above the sheet; selecting a step scrolls to the sheet (instant under reduced motion).
 
 ## Motion
 
 - **Lens weighting:** primary Emil (restraint), secondary Jakub (polish), selective Jhey (play) — only on the checklist step turning done. Because: SaaS-style dashboard, opened several times a day.
 - **Durations:** hover and press 100–120ms · popover and project detail open 160–200ms · checklist step done 300ms, once · data refresh: no animation.
 - **Easing:** enter `cubic-bezier(.2,.8,.2,1)` · exit `cubic-bezier(.4,0,1,1)` · no spring.
+- **How Forge works:** selecting a step swaps the sheet with no animation (it is a click-to-read, many times a session); a folding section's chevron turns in 160ms; no height animation on fold.
 - **Never animate:** tab switches, filter and search typing, poll updates (sync, Optimise progress), keyboard-initiated actions, chart redraws after a refresh.
 - `prefers-reduced-motion: reduce`: every transition becomes 0ms. State changes still show by colour and text.
+
+Motion stance: [you] (kept as is, 2026-12-23)
 
 ## Voice
 

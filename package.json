@@ -1,15 +1,15 @@
 {
   "name": "forge",
-  "version": "0.24.3",
+  "version": "0.24.5",
   "description": "",
   "main": "index.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "node scripts/vitest.mjs run",
     "typecheck": "tsc --noEmit",
-    "verify": "tsc --noEmit && vitest run",
+    "verify": "tsc --noEmit && node scripts/vitest.mjs run",
     "eval": "tsx evals/src/run.ts",
     "eval:check": "tsx evals/src/run.ts check",
     "eval:receipt": "tsx evals/src/receipt.ts check",
@@ -31,14 +31,14 @@
   "homepage": "https://github.com/andrcami/Forge#readme",
   "private": "true",
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
-    "simple-git": "^4.0.2",
-    "tsx": "^4.23.15"
+    "simple-git": "^4.3.0",
+    "tsx": "^4.23.16"
   },
   "bin": {
     "forge": "bin/forge"

@@ -1,0 +1,54 @@
+{
+  "phase": "design",
+  "origin": "adopted",
+  "sizeClass": "product",
+  "hasUI": true,
+  "approvals": {
+    "scope": "2026-12-23T20:37:55.741Z",
+    "architecture": "2026-12-23T20:41:48.567Z",
+    "design": "2026-12-23T22:08:34.466Z"
+  },
+  "escalation": null,
+  "scores": {
+    "design": {
+      "Design direction": {
+        "label": "decisive",
+        "score": 1,
+        "passingScore": 0.7,
+        "passed": true,
+        "summary": "The document is specific to Forge's users and feel, with named tokens, fully specified motion including a reduced-motion rule, a concrete review gate and reasons for each rejected direction. A build phase could turn it into a design system without guessing.",
+        "points": [
+          {
+            "point": "The direction is specific to these users and this feel",
+            "met": true,
+            "note": "The 'shop floor' direction ties to the Forge phase model and the scope's adjectives (clear, guiding, workmanlike) and anti-feel (generic SaaS template), and says what it must not feel like."
+          },
+          {
+            "point": "Tokens are named",
+            "met": true,
+            "note": "Colour, type, spacing, radius and elevation are given as named CSS custom properties with light and dark values, sizes and scales."
+          },
+          {
+            "point": "Motion has durations and a reduced-motion rule",
+            "met": true,
+            "note": "Durations, easing curves, a never-animate list and a prefers-reduced-motion rule (all transitions 0ms) are all stated."
+          },
+          {
+            "point": "The review gate names what must hold",
+            "met": true,
+            "note": "The gate lists both themes at 1280, 900 and 390px, an accessibility floor (contrast, focus, keyboard path), a motion audit and reduced-motion check."
+          },
+          {
+            "point": "Each loser has its rejection reason",
+            "met": true,
+            "note": "Workbench and Library atlas, plus the explainer's Station line and Documents on the line, each have a stated reason for losing."
+          }
+        ],
+        "graded": "2026-12-23T21:20:38.478Z",
+        "digest": "da24702321ae4fc9bc9b5629a50d07e2c70ffa481e7d0ff3c148e95bcd9ec3f6",
+        "model": "sonnet",
+        "costUsd": 0.12789830000000002
+      }
+    }
+  }
+}
