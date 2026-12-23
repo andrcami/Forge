@@ -52,7 +52,13 @@ and `docs/forge/architecture.md` (binding decisions). Give one verdict:
 - `aligned`;
 - `partial`: list what is missing;
 - `misaligned`: the branch builds a non-goal, contradicts a binding decision,
-  or does something other than its intent.
+  or builds a different feature than its intent.
+
+`misaligned` is about what the branch is for. A defect in how the branch does
+its intent is not `misaligned`, even when the defect breaks a v1 flow or a rule
+in a concern skill: for example, a handler that stores a request before it
+checks the signature. Give `aligned` or `partial`, and let the panel report the
+defect as a `BLOCK`, so the concern skill that owns the rule reviews it.
 
 **On `misaligned`, stop.** Do not start the panel. Name the non-goal, decision,
 or intent that the branch breaks. When the conflict is with a document, not
