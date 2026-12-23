@@ -782,17 +782,19 @@ function whenText(when, prefix = 'only ') {
   return parts.length ? prefix + parts.join(', ') : ''
 }
 
-function arrowSvg(dashed, cls = 'arrow') {
-  return s('svg', { class: `${cls}${dashed ? ' dashed' : ''}`, viewBox: '0 0 48 16', 'aria-hidden': 'true', focusable: 'false' },
-    s('line', { x1: 2, y1: 8, x2: 40, y2: 8 }),
-    s('path', { d: 'M38 3 L46 8 L38 13 Z' }))
+/** A line icon from the sprite in index.html; always placed beside a text label, so hidden from assistive tech. */
+function icon(name, cls = '') {
+  return s('svg', { class: `icon${cls ? ' ' + cls : ''}`, 'aria-hidden': 'true', focusable: 'false' }, s('use', { href: `#i-${name}` }))
 }
+const STEP_ICONS = new Set(['scope', 'architecture', 'design', 'build', 'implement', 'review', 'harvest', 'pr', 'adopt'])
+const stepIcon = (id, cls) => icon(STEP_ICONS.has(id) ? id : 'stage', cls)
 
 function runChip(r, companions) {
   const comp = r.kind === 'companion' ? companions.find(c => c.name === r.name) : null
   const kind = KINDS.find(k => k[0] === r.kind)
   const name = r.kind === 'forge' ? `forge:${r.name}` : r.name
   return h('span', { class: `chip k-${r.kind}`, title: kind ? kind[1] : r.kind },
+    KINDS.some(k => k[0] === r.kind) ? icon(r.kind, 'sm') : null,
     h('span', { class: 'visually-hidden', text: `${kind ? kind[1] : r.kind}: ` }),
     name, comp ? h('span', { class: 'chip-tag', text: comp.tag }) : null)
 }
@@ -801,129 +803,155 @@ function runsList(runs, companions) {
   return h('ul', { class: 'runs' }, runs.map(r => h('li', null, runChip(r, companions), r.why ? h('span', { class: 'muted', text: r.why }) : null)))
 }
 
-function kindLegend() {
-  return h('ul', { class: 'kinds', 'aria-label': 'What the chips mean' },
-    KINDS.map(([k, name, what]) => h('li', null, h('span', { class: `chip k-${k}`, text: name }), h('span', { class: 'muted small', text: what }))))
+/** The runs of one step, grouped by kind; each group names its kind, so no separate colour legend is needed. */
+function runsByKind(runs, companions) {
+  const order = KINDS.map(k => k[0]).concat([...new Set(runs.map(r => r.kind))].filter(k => !KINDS.some(x => x[0] === k)))
+  return h('div', { class: 'runs-groups' }, order.map(k => {
+    const rs = runs.filter(r => r.kind === k)
+    if (!rs.length) return null
+    const kind = KINDS.find(x => x[0] === k)
+    return h('div', { class: 'runs-group' },
+      h('h4', null, kind ? icon(k, 'sm') : null, kind ? kind[1] : termLabel(k), kind ? h('span', { class: 'muted', text: ` · ${kind[2]}` }) : null),
+      runsList(rs, companions))
+  }))
 }
 
 const conceptLinks = ids => h('p', { class: 'concept-links' },
   ids.map(id => h('a', { href: `#concept-${id}`, class: 'tag', text: termLabel(id) })))
 const codeList = paths => h('ul', { class: 'paths' }, paths.map(p => h('li', null, h('code', { text: p }))))
 
-/** The steps flow and the per-branch lane; each box is a button that opens its panel. */
+/** Which sheet sections are open; kept while the reader moves between steps. */
+const sheetFolds = { do: true, runs: true, io: false, refs: false, concepts: false }
+
+/** The steps as a rail (once per project, then the per-branch loop) with the selected step's sheet beside it. */
 function flowCard(x) {
   const stages = x.stages
   const steps = (x.curated && x.curated.steps) || {}
-  const tipIds = []
-  const stepButton = (id, title, sub, extra = {}) => {
-    const b = h('button', {
-      type: 'button', class: `step${extra.skippable ? ' skippable' : ''}`, 'data-step': id,
-      'aria-expanded': 'false', 'aria-controls': 'explainer-panel', 'aria-describedby': extra.tip || null,
+  const after = (x.curated && x.curated.after) || {}
+
+  const railButton = (id, title, sub, opts = {}) => {
+    const has = !!(steps[id] || after[id])
+    const label = h('span', { class: 'lbl' }, h('b', { text: title }),
+      h('small', null, h('code', { text: sub }),
+        opts.gate ? h('span', { class: 'flag' }, icon('approve', 'sm'), 'approve') : null,
+        opts.cond ? h('span', { class: 'flag' }, icon('optional', 'sm'), opts.cond) : opts.skippable ? h('span', { class: 'flag' }, icon('optional', 'sm'), 'can be skipped') : null))
+    const dot = h('span', { class: 'dot', 'aria-hidden': 'true' }, h('span', null, stepIcon(id)))
+    if (!has) return h('div', { class: `rail-step plain${opts.skippable ? ' skippable' : ''}` }, dot, label)
+    return h('button', {
+      type: 'button', class: `step rail-step${opts.skippable ? ' skippable' : ''}`, 'data-step': id,
+      'aria-current': 'false', 'aria-controls': 'explainer-panel',
       onclick: () => openStep(id, true),
-    }, h('b', { text: title }), h('code', { text: sub }),
-      h('span', { class: 'badges' },
-        extra.gate ? h('span', { class: 'pill gate', text: 'you approve' }) : null,
-        extra.skippable ? h('span', { class: 'pill mut', text: 'can be skipped' }) : null))
-    return b
+    }, dot, label)
   }
 
-  const main = h('ol', { class: 'flow', style: `--n:${stages.length}`, 'aria-label': 'Project steps, in order' })
-  stages.forEach((st, i) => {
-    const prev = stages[i - 1]
-    const req = prev ? st.requires.find(r => r.stage === prev.id) : null
-    const cond = req && req.when ? whenText(req.when) : ''
-    const tipId = st.skip.length ? `skip-tip-${st.id}` : null
-    if (tipId) tipIds.push(tipId)
-    const li = h('li', { class: `flow-item${st.id === 'build' ? ' has-entry' : ''}` })
-    if (st.id === 'build') {
-      li.append(h('div', { class: 'entry' },
-        h('a', { href: '#skill-adopt', class: 'entry-box' }, h('code', { text: '/forge:adopt' }), h('span', { class: 'small muted', text: 'Existing code enters here' })),
-        s('svg', { class: 'arrow down', viewBox: '0 0 16 28', 'aria-hidden': 'true', focusable: 'false' },
-          s('line', { x1: 8, y1: 0, x2: 8, y2: 20 }), s('path', { d: 'M3 18 L8 27 L13 18 Z' }))))
-    }
-    if (prev) {
-      li.append(h('span', { class: `connector${cond ? ' cond' : ''}`, 'aria-hidden': 'true' },
-        cond ? h('span', { class: 'cond-label', text: cond }) : null, arrowSvg(!!cond || prev.skip.length > 0)))
-      if (cond) li.append(h('span', { class: 'visually-hidden', text: `Needs ${prev.id} ${cond}.` }))
-    }
-    li.append(stepButton(st.id, termLabel(st.id), st.command, { gate: st.approval, skippable: st.skip.length > 0, tip: tipId }))
-    if (tipId) li.append(h('span', { class: 'tip', id: tipId, role: 'tooltip', text: 'Skipped: ' + st.skip.map(k => `${k.reason} (${whenText(k.when, '')})`).join('; ') }))
-    if (!steps[st.id]) li.querySelector('button.step').disabled = true
-    main.append(li)
+  const once = h('ol', { class: 'rail', 'aria-label': 'Steps once per project, in order' })
+  stages.forEach(st => {
+    // the flag names when this step itself is skipped; an edge condition ("build needs design only with UI") stays in the sheet's Depends on
+    const whens = st.skip.map(k => whenText(k.when, '')).filter(Boolean)
+    const cond = whens.length ? 'skipped ' + whens.join(' or ') : ''
+    if (st.id === 'build') once.append(h('li', { class: 'rail-entry' }, h('a', { href: '#skill-adopt', class: 'entry-box' }, icon('adopt', 'sm'), h('code', { text: '/forge:adopt' }), h('span', { class: 'small muted', text: 'Existing code joins here' }))))
+    const li = h('li', null, railButton(st.id, termLabel(st.id), st.command, { gate: st.approval, skippable: st.skip.length > 0, cond }))
+    if (st.skip.length) li.append(h('span', { class: 'visually-hidden', text: 'Skipped: ' + st.skip.map(k => `${k.reason} (${whenText(k.when, '')})`).join('; ') }))
+    once.append(li)
   })
 
-  const after = (x.curated && x.curated.after) || {}
-  const lane = h('ol', { class: 'flow lane2', style: '--n:4', 'aria-label': 'For each branch, after build' })
-  const laneItems = [
-    ['implement', 'Implement', 'one plan task', null],
-    ['review', 'Review', '/forge:review', after.review],
-    ['harvest', 'Harvest', '/forge:harvest', after.harvest],
-    ['pr', 'Pull request', 'open the PR', null],
+  const loopItems = [
+    ['implement', 'Implement', 'one plan task'],
+    ['review', 'Review', '/forge:review'],
+    ['harvest', 'Harvest', '/forge:harvest'],
+    ['pr', 'Pull request', 'open the PR'],
   ]
-  laneItems.forEach(([id, title, sub, text], i) => {
-    const li = h('li', { class: 'flow-item' })
-    if (i) li.append(h('span', { class: 'connector', 'aria-hidden': 'true' }, arrowSvg(false)))
-    li.append(text ? stepButton(id, title, sub) : h('div', { class: 'step plain' }, h('b', { text: title }), h('span', { class: 'small muted', text: sub })))
-    lane.append(li)
-  })
+  const loop = h('section', { class: 'loop-box', 'aria-labelledby': 'loop-h' },
+    h('div', { class: 'loop-title' }, icon('loop'),
+      h('div', null, h('b', { id: 'loop-h', text: 'For each branch of the plan' }), h('small', { text: 'These four steps repeat for every branch.' })),
+      h('span', { class: 'times', text: '× each branch' })),
+    h('ol', { class: 'rail', 'aria-label': 'Steps that repeat for each branch, in order' },
+      loopItems.map(([id, title, sub]) => h('li', null, railButton(id, title, sub)))),
+    h('span', { class: 'loop-back', 'aria-hidden': 'true' }, h('span', { text: 'next branch' })))
+
+  const rail = h('nav', { class: 'rail-col', 'aria-label': 'Project steps', onkeydown: railKeys },
+    h('p', { class: 'rail-sec', text: 'Once per project' }),
+    once,
+    h('p', { class: 'handoff small muted' }, icon('next', 'sm'), 'Build writes the plan. Each plan task becomes a branch.'),
+    loop,
+    h('p', { class: 'rail-key small muted' }, icon('approve', 'sm'), ' approve: the step ends when you approve its document. ', icon('optional', 'sm'), ' dashed: can be skipped, or needed only sometimes.'))
 
   return h('div', { class: 'card' },
     h('h2', { text: 'The steps' }),
     hint('A project runs these steps in order. Each step reads the documents the earlier steps wrote. Select a step to see what runs in it.'),
-    h('div', { class: 'flow-wrap' },
-      main,
-      h('div', { class: 'elbow' }, h('span', { class: 'elbow-a', 'aria-hidden': 'true' }), h('span', { class: 'elbow-b', 'aria-hidden': 'true' }),
-        h('p', { class: 'lane-title small', text: 'Then, for each branch of the plan:' })),
-      lane),
-    h('div', { class: 'flow-key' },
-      h('span', { class: 'small muted' }, h('span', { class: 'pill gate', text: 'you approve' }), ' the step ends when you approve its document'),
-      h('span', { class: 'small muted' }, h('span', { class: 'key-dashed' }), ' dashed: can be skipped, or needed only sometimes')),
-    h('h3', { class: 'kinds-h', text: 'What runs: the chip colours' }),
-    kindLegend(),
-    h('div', { id: 'explainer-panel', class: 'step-panel', role: 'region', 'aria-live': 'polite' }))
+    h('div', { class: 'explainer-grid' },
+      rail,
+      h('div', { id: 'explainer-panel', class: 'step-panel', role: 'region', 'aria-live': 'polite' })))
 }
 
-/** Opens one step's panel and closes the others. */
+/** Up and Down move between the rail's steps; Home and End jump to the first and last. */
+function railKeys(e) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+  const btns = [...e.currentTarget.querySelectorAll('button.step:not(:disabled)')]
+  const i = btns.indexOf(document.activeElement)
+  if (i < 0) return
+  e.preventDefault()
+  const j = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : Math.min(btns.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))
+  btns[j].focus()
+}
+
+/** Opens one step's sheet and marks its rail button. */
 function openStep(id, focusPanel = false) {
   const x = state.explainer
   if (!x) return
   explainerOpen = id
-  for (const b of document.querySelectorAll('#tab-explainer button.step')) b.setAttribute('aria-expanded', String(b.dataset.step === id))
+  for (const b of document.querySelectorAll('#tab-explainer button.step')) b.setAttribute('aria-current', String(b.dataset.step === id))
   const panel = $('explainer-panel')
   if (!panel) return
   const stage = x.stages.find(st => st.id === id)
   const text = (x.curated.steps && x.curated.steps[id]) || (x.curated.after && x.curated.after[id])
-  // a Depends-on button lives in the panel: clearing it would drop keyboard focus to <body>
+  // a Depends-on button lives in the sheet: clearing it would drop keyboard focus to <body>
   const hadFocus = panel.contains(document.activeElement)
   clear(panel)
   if (!text) return
   const title = stage ? termLabel(stage.id) : termLabel(id)
   const cmd = stage ? stage.command : `/forge:${id}`
   panel.setAttribute('aria-label', `${title} step`)
-  const sec = (head, ...body) => h('section', null, h('h3', { text: head }), body)
-  const grid = h('div', { class: 'panel-grid' },
-    sec('What runs', runsList(text.runs, x.companions)),
-    h('div', null,
-      sec('What you do', h('ul', { class: 'todo' }, text.expects.map(e => h('li', { text: e })))),
-      stage && stage.outputs.length ? sec('Produces', codeList(stage.outputs)) : null,
-      stage && stage.requires.length ? sec('Depends on', h('ul', { class: 'todo' }, stage.requires.map(r =>
-        h('li', null, h('button', { type: 'button', class: 'linklike', text: termLabel(r.stage), onclick: () => openStep(r.stage, true) }), r.when ? ` (${whenText(r.when)})` : '')))) : null,
-      stage && stage.skip.length ? sec('Skipped when', h('ul', { class: 'todo' }, stage.skip.map(k => h('li', null, h('b', { text: whenText(k.when, '') || 'always' }), `: ${k.reason}`)))) : null,
-      stage && stage.gates.length ? sec('Checks before it runs', h('ul', { class: 'todo' }, stage.gates.map(g => h('li', { text: g.prompt + (g.when ? ` (${whenText(g.when)})` : '') })))) : null,
-      text.references.length ? sec('References and frameworks', codeList(text.references)) : null,
-      text.concepts.length ? sec('Concepts', conceptLinks(text.concepts)) : null))
+
+  const fold = (key, iconName, head, count, ...body) => {
+    const d = h('details', { class: 'fold', open: sheetFolds[key] },
+      h('summary', null, icon('chev', 'sm chev'), icon(iconName, 'sm'), h('span', { class: 'fold-h', text: head }), h('span', { class: 'count', text: count })),
+      h('div', { class: 'fold-body' }, body))
+    d.addEventListener('toggle', () => { sheetFolds[key] = d.open })
+    return d
+  }
+  const outputs = stage ? stage.outputs : []
+  const reads = stage ? stage.requires : []
+  const ioCount = outputs.length + reads.length + (stage ? stage.skip.length + stage.gates.length : 0)
+  const io = ioCount ? fold('io', 'doc', 'Reads and writes', plural(ioCount, 'item'),
+    outputs.length ? [h('h4', { text: 'Produces' }), codeList(outputs)] : null,
+    reads.length ? [h('h4', { text: 'Depends on' }), h('ul', { class: 'todo' }, reads.map(r =>
+      h('li', null, h('button', { type: 'button', class: 'linklike', text: termLabel(r.stage), onclick: () => openStep(r.stage, true) }), r.when ? ` (${whenText(r.when)})` : '')))] : null,
+    stage && stage.skip.length ? [h('h4', { text: 'Skipped when' }), h('ul', { class: 'todo' }, stage.skip.map(k => h('li', null, h('b', { text: whenText(k.when, '') || 'always' }), `: ${k.reason}`)))] : null,
+    stage && stage.gates.length ? [h('h4', { text: 'Checks before it runs' }), h('ul', { class: 'todo' }, stage.gates.map(g => h('li', { text: g.prompt + (g.when ? ` (${whenText(g.when)})` : '') })))] : null) : null
+
+  const glance = h('p', { class: 'glance' },
+    h('span', null, icon('you', 'sm'), plural(text.expects.length, 'thing') + ' you do'),
+    h('span', null, icon('runs', 'sm'), plural(text.runs.length, 'skill') + ' run'),
+    outputs.length ? h('span', null, icon('doc', 'sm'), 'Makes ', h('code', { text: outputs[0] }), outputs.length > 1 ? ` +${outputs.length - 1}` : '') : null)
+
   const heading = h('h2', { text: title, tabindex: '-1' })
-  panel.append(h('div', { class: 'card panel' },
-    h('div', { class: 'detail-head' }, heading, h('code', { text: cmd }),
-      stage && stage.approval ? h('span', { class: 'pill gate', text: 'you approve' }) : null),
+  panel.append(h('div', { class: 'card panel sheet' },
+    h('div', { class: 'detail-head' }, stepIcon(id, 'lg'), heading, h('code', { text: cmd }),
+      stage && stage.approval ? h('span', { class: 'pill gate' }, icon('approve', 'sm'), 'You approve') : null),
     h('p', { class: 'purpose', text: text.purpose }),
-    grid))
+    glance,
+    fold('do', 'you', 'What you do', plural(text.expects.length, 'step'), h('ol', { class: 'todo' }, text.expects.map(e => h('li', { text: e })))),
+    fold('runs', 'runs', 'What runs', plural(text.runs.length, 'skill'), runsByKind(text.runs, x.companions)),
+    io,
+    text.references.length ? fold('refs', 'book', 'References and frameworks', String(text.references.length), codeList(text.references)) : null,
+    text.concepts.length ? fold('concepts', 'concept', 'Concepts', String(text.concepts.length), conceptLinks(text.concepts)) : null))
   if (hadFocus) {
     const stepBtn = document.querySelector(`#tab-explainer button.step[data-step="${CSS.escape(id)}"]`)
     ;(stepBtn && !stepBtn.disabled ? stepBtn : heading).focus({ preventScroll: true })
   }
-  if (focusPanel && !reducedMotion()) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  else if (focusPanel) panel.scrollIntoView({ block: 'nearest' })
+  // side by side, the sheet is already in view; stacked (narrow), bring it into view
+  if (focusPanel && matchMedia('(max-width: 699px)').matches) panel.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
 }
 
 function concernsCard(x) {

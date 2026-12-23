@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.24.1: four core flows ship (new project phases, adopt, review and
+- Forge 0.24.3: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -13,10 +13,11 @@
 
 ## In flight
 
-- `forge/adopt` — this adoption (worktree `C:/dev-Projects/Forge-adopt`).
-- Next feature: redesign of the dashboard's How Forge works tab (steps flow and
-  step panel): icons, clearer panel layout. Design directions first, then a
-  `DESIGN.md` revision, then implementation.
+- `explainer-ux` — How Forge works tab as rail and sheet (DESIGN.md direction
+  B, rev 2): step rail, "For each branch of the plan" loop box, step sheet with
+  folds, line icons. Checked in Chrome: both themes at 1280, 900 and 390px.
+  At 390px the tab bar and the All Forge skills tables still overflow the
+  page width; this branch does not change them.
 
 ## Next
 
