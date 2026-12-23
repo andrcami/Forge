@@ -98,3 +98,6 @@ the files being merged.
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
   skill. (PR #44)
+- In a new worktree, copy `evals/docker/.env` from the main checkout before
+  you run the evals in Docker. Git ignores the file, so a new worktree does
+  not have it, and the eval container does not start. (PR #59)
