@@ -301,6 +301,29 @@ describe('launch', () => {
     expect(names()).not.toContain('openFile')
   })
 
+  it('a server that was up before the click counts only once the child has reused it', async () => {
+    await makeRoot()
+    await writeRunningFile()
+    let slept = 0
+    const { deps } = stubDeps({
+      spawnChild: () => ({ exited: new Promise<number>(() => {}) }),
+      onSleep: async (n: number) => {
+        slept = n
+        if (n === 3) await writeFile(join(forgeDir(), 'dashboard.json'), JSON.stringify({ url: URL_, pid: 5, startedAt: 'after the replacement' }))
+      },
+    })
+    expect(await launch(deps)).toBe('running')
+    expect(slept).toBe(3)
+  })
+
+  it('fails when the child cannot start after it stopped the older server', async () => {
+    await makeRoot()
+    await writeRunningFile()
+    const { deps, calls } = stubDeps({ spawnChild: () => ({ exited: Promise.resolve(1) }) })
+    expect(await launch(deps)).toBe('failed')
+    expect(calls).toContainEqual(['openFile', logPath()])
+  })
+
   it('fails with a timeout when no healthy server appears within 15 s', async () => {
     await makeRoot()
     const { deps, calls } = stubDeps({ isHealthy: async () => false })

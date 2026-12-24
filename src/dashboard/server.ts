@@ -22,9 +22,11 @@ import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
 import { initStore } from '../setup.js'
+import { backgroundGit } from '../remote-git.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
+import { FORGE_VERSION } from '../version.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
 import { loadKeptApart, recordKeptApart } from './kept-apart.js'
 
@@ -54,6 +56,8 @@ export interface DashboardDeps {
   runNpx?: RunNpx | null
   /** injected in tests; the Forge root that holds references/optional-plugins.json */
   optionalRoot?: string
+  /** injected in tests; what /api/health gives as this Forge's version. null leaves it out, as 0.26.0 and older did */
+  version?: string | null
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -88,6 +92,7 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
+const BUSY = 'work is still running here (an install, an upgrade, Optimise, Apply, or a library sync or switch)'
 const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -166,15 +171,22 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let syncing: Promise<void> = Promise.resolve()
   // Everything that runs git on the clone (pulls and the push after Sync now) queues on `syncing`.
   let pulling: Promise<void> | null = null // the pull that is running or queued, so Sync now can reuse it
+  // The last git work queued on `syncing`, or null when none is left: a server with some is not idle.
+  let gitWork: Promise<void> | null = null
+  const queueGit = (work: Promise<void>) => {
+    syncing = work
+    gitWork = work
+    void work.then(() => { if (gitWork === work) gitWork = null })
+  }
   const startSync = () => {
     const pull: Promise<void> = syncing
       .then(() => sync.start())
       .catch(() => { /* a failed pull is kept in sync.status() */ })
-    syncing = pull
+    queueGit(pull)
     pulling = pull
     void pull.then(() => { if (pulling === pull) pulling = null })
   }
-  const makeStore = deps.createStore ?? createStore
+  const makeStore = deps.createStore ?? ((store: StoreConfig) => createStore(store, backgroundGit))
 
   /**
    * After a failed merge: did it land in the local clone anyway (GitStore
@@ -263,11 +275,14 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/health') {
       route('GET')
-      return json(res, 200, { ok: true, proof: healthProof(token) })
+      const version = deps.version === undefined ? FORGE_VERSION : deps.version
+      return json(res, 200, { ok: true, proof: healthProof(token), ...(version === null ? {} : { version }) })
     }
 
     if (path === '/api/stop') {
       route('POST')
+      // A newer Forge that replaces this server must not cut off a run; the page's Stop button may.
+      if (req.headers['x-forge-if-idle'] && (running || applying || switching || installing || gitWork)) throw new HttpError(409, BUSY)
       res.once('finish', () => { void close() })
       return json(res, 200, { ok: true })
     }
@@ -423,7 +438,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         }
         return { ...status, pushed }
       })()
-      syncing = job.then(() => undefined, () => undefined)
+      queueGit(job.then(() => undefined, () => undefined))
       return json(res, 200, await job)
     }
 
@@ -449,6 +464,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
               path: wanted.path,
               local: wanted.backend === 'local',
               force: true,
+              runGit: backgroundGit,
               log: () => {},
             })
           } catch (e) {
@@ -467,7 +483,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
           // proposals name lessons of the old library
           proposals.clear()
         })()
-        syncing = job.then(() => undefined, () => undefined)
+        queueGit(job.then(() => undefined, () => undefined))
         await job
       } finally {
         switching = false

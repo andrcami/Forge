@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request, createServer } from 'node:http'
 import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
-import { healthProof, isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
+import { healthProof, isHealthy, readRunning, stopIfIdle, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { safeSegments, startDashboard, type DashboardDeps } from '../src/dashboard/server.js'
@@ -11,6 +11,7 @@ import { serializeLesson, type Lesson } from '../src/lesson.js'
 import type { RunClaude } from '../src/dashboard/optimise.js'
 import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
+import { FORGE_VERSION } from '../src/version.js'
 import { loadOptional } from '../src/optional.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
@@ -40,6 +41,17 @@ const MERGE_REPLY = JSON.stringify({
   tags: ['stack:next', 'domain:network'],
   body: 'Set a timeout on every outbound HTTP call. A call with no timeout blocks a worker when the peer hangs.',
 })
+
+/** A pid that is not alive: far above any real pid. */
+const DEAD_PID = 2 ** 22 + 12345
+
+/** An install step that starts, then waits for finish(): it keeps a dashboard busy. */
+function heldInstall() {
+  let finish!: () => void, begin!: () => void
+  const held = new Promise<void>(r => { finish = r })
+  const started = new Promise<void>(r => { begin = r })
+  return { finish, started, deps: { runCli: async () => '', lsRemote: async () => { begin(); await held; return '' } } }
+}
 
 let tmp: string, home: string, lib: string, project: string, staticDir: string
 let dash: Awaited<ReturnType<typeof startDashboard>> | null
@@ -178,7 +190,7 @@ describe('health and stop', () => {
     const d = await start()
     const ok = await send('/api/health')
     expect(ok.status).toBe(200)
-    expect(ok.json()).toEqual({ ok: true, proof: healthProof(d.token) })
+    expect(ok.json()).toEqual({ ok: true, proof: healthProof(d.token), version: FORGE_VERSION })
     expect((await send('/api/health', { token: null })).status).toBe(401)
     expect((await send('/api/health', { headers: { host: 'evil.test' } })).status).toBe(403)
   })
@@ -192,6 +204,34 @@ describe('health and stop', () => {
     await dash!.stopped
     await expect(send('/api/health')).rejects.toThrow()
     await expect(dash!.close()).resolves.toBeUndefined()
+  })
+
+  it('POST /api/stop with x-forge-if-idle is 409 while a library sync runs', async () => {
+    let finish!: () => void
+    const held = new Promise<void>(r => { finish = r })
+    await start({ sync: fakeSync(() => held) })
+    const ifIdle = { method: 'POST', headers: { 'x-forge-if-idle': '1' } }
+    expect((await send('/api/stop', ifIdle)).status).toBe(409)
+    finish()
+    await held
+    await expect.poll(async () => (await send('/api/stop', ifIdle)).status).toBe(200)
+    await dash!.stopped
+  })
+
+  it('POST /api/stop with x-forge-if-idle is 409 while a run is going, and stops the server when idle', async () => {
+    const hold = heldInstall()
+    await start(hold.deps)
+    const install = send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })
+    const ifIdle = { method: 'POST', headers: { 'x-forge-if-idle': '1' } }
+    await hold.started
+    const busy = await send('/api/stop', ifIdle)
+    expect(busy.status).toBe(409)
+    expect(busy.json().error).toMatch(/still running/)
+    expect((await send('/api/health')).status).toBe(200)
+    hold.finish()
+    await install
+    expect((await send('/api/stop', ifIdle)).status).toBe(200)
+    await dash!.stopped
   })
 
   it('stopped resolves when close() is called without a stop request', async () => {
@@ -645,6 +685,147 @@ describe('forge dashboard (CLI)', () => {
     expect(await a.done).toBe(0)
   })
 
+  /** A dashboard of another Forge version, named by the running file. The pid is not alive. */
+  async function otherVersion(version: string | null, extra: object = {}) {
+    const other = await startDashboard({ home, staticDir, runClaude: null, version, ...extra }, 0)
+    await writeRunning(home, { url: other.url, pid: DEAD_PID, startedAt: 'before' })
+    return other
+  }
+
+  it.each([['0.1.0'], [null]])('stops an older running dashboard (version %s) and starts this one', async version => {
+    const old = await otherVersion(version)
+    const a = run([])
+    await old.stopped
+    const url = (await readyLine(a)).slice('Forge dashboard: '.length)
+    expect(url).not.toBe(old.url)
+    expect((await readRunning(home))?.url).toBe(url)
+    await until(async () => a.opened.length)
+    expect(a.opened).toEqual([url])
+    expect(a.out.join('\n')).toMatch(/Stopped the older Forge dashboard/)
+    expect(a.out.join('\n')).not.toContain('already running')
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  /** A dashboard as 0.26.0 answers (no version) that never stops; `seen` counts its health checks. */
+  async function stubborn() {
+    const token = 'ab12'
+    const state = { seen: 0, url: '', close: async () => {} }
+    const server = createServer((req, res) => {
+      if (req.url === '/api/health') state.seen++
+      res.end(JSON.stringify({ ok: true, proof: healthProof(token) }))
+    })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+    state.url = `http://127.0.0.1:${(server.address() as { port: number }).port}/?t=${token}`
+    state.close = async () => { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+    await writeRunning(home, { url: state.url, pid: DEAD_PID, startedAt: 'before' })
+    return state
+  }
+
+  it('opens an older dashboard that does not stop, and says so', async () => {
+    const old = await stubborn()
+    try {
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([old.url])
+      expect(b.err.join('\n')).toMatch(/did not stop/)
+      expect(existsSync(join(home, '.claude', 'forge', 'dashboard.lock'))).toBe(false)
+    } finally { await old.close() }
+  }, 20_000) // it waits out the whole 4 s that an older server gets to stop
+
+  describe('while another start holds the lock', () => {
+    const lock = () => join(home, '.claude', 'forge', 'dashboard.lock')
+    const hold = () => writeFile(lock(), JSON.stringify({ pid: process.pid, at: Date.now() }))
+
+    it('does not open the older dashboard, but the one that replaces it', async () => {
+      const old = await stubborn()
+      const next = await startDashboard({ home, staticDir, runClaude: null }, 0)
+      try {
+        await hold()
+        const b = run([])
+        await until(async () => old.seen >= 3) // the first look, then at least one full turn of the wait
+        expect(b.opened).toEqual([])
+        await writeRunning(home, { url: next.url, pid: DEAD_PID, startedAt: 'after' })
+        expect(await b.done).toBe(0)
+        expect(b.opened).toEqual([next.url])
+      } finally { await rm(lock(), { force: true }); await next.close(); await old.close() }
+    })
+
+    it('opens the older dashboard once the other start has kept it', async () => {
+      const old = await stubborn()
+      try {
+        await hold()
+        const b = run([])
+        await until(async () => old.seen >= 3)
+        await rm(lock())
+        expect(await b.done).toBe(0)
+        expect(b.opened).toEqual([old.url])
+      } finally { await rm(lock(), { force: true }); await old.close() }
+    })
+  })
+
+  it('--port naming the older dashboard\'s port replaces it there; another port leaves it running', async () => {
+    const old = await otherVersion('0.1.0')
+    const port = new URL(old.url).port
+    const other = run(['--no-open', '--port', String(await freePort())])
+    await readyLine(other)
+    expect(await isHealthy(old.url)).toBe(true)
+    other.stop()
+    expect(await other.done).toBe(0)
+    await writeRunning(home, { url: old.url, pid: DEAD_PID, startedAt: 'before' })
+    const same = run(['--no-open', '--port', port])
+    await old.stopped
+    expect(new URL((await readyLine(same)).slice('Forge dashboard: '.length)).port).toBe(port)
+    same.stop()
+    expect(await same.done).toBe(0)
+  })
+
+  it('stopIfIdle waits until the old server has let go of the running file', async () => {
+    const a = await startDashboard({ home, staticDir, runClaude: null }, 0)
+    const info = { url: a.url, pid: process.pid, startedAt: 'before' }
+    await writeRunning(home, info)
+    const from = Date.now()
+    expect(await stopIfIdle(home, info, 700)).toBe('stopped') // the file stays, so only the limit ends the wait
+    expect(Date.now() - from).toBeGreaterThanOrEqual(700)
+
+    const b = await startDashboard({ home, staticDir, runClaude: null }, 0)
+    const again = { ...info, url: b.url }
+    await writeRunning(home, again)
+    void b.stopped.then(() => rm(join(home, '.claude', 'forge', 'dashboard.json')))
+    const then = Date.now()
+    expect(await stopIfIdle(home, again, 20_000)).toBe('stopped')
+    expect(Date.now() - then).toBeLessThan(10_000)
+  })
+
+  it('never replaces a newer running dashboard', async () => {
+    const newer = await otherVersion('999.0.0')
+    try {
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([newer.url])
+      expect(await isHealthy(newer.url)).toBe(true)
+    } finally { await newer.close() }
+  })
+
+  it('keeps an older dashboard that is busy, and says so', async () => {
+    const hold = heldInstall()
+    const old = await otherVersion('0.1.0', hold.deps)
+    try {
+      const url = new URL(old.url)
+      const install = fetch(`${url.origin}/api/optional/install`, {
+        method: 'POST', headers: { 'x-forge-token': old.token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'context-mode' }),
+      })
+      await hold.started
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([old.url])
+      expect(b.err.join('\n')).toMatch(/0\.1\.0.*still running/)
+      expect(await isHealthy(old.url)).toBe(true)
+      hold.finish()
+      await install
+    } finally { hold.finish(); await old.close() }
+  })
+
   it('a stale running file starts a new server', async () => {
     for (const bad of [
       JSON.stringify({ url: 'http://127.0.0.1:1/?t=00', pid: 999999, startedAt: 'x' }),
@@ -690,19 +871,24 @@ describe('forge dashboard (CLI)', () => {
     }
   })
 
+  async function freePort() {
+    const probe = createServer()
+    await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))
+    const { port } = probe.address() as { port: number }
+    await new Promise(r => probe.close(r))
+    return port
+  }
+
   it('--port naming another port starts a new server', async () => {
     const a = run(['--no-open'])
     const first = await runningUp()
-    const probe = createServer()
-    await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))
-    const freePort = (probe.address() as { port: number }).port
-    await new Promise(r => probe.close(r))
-    const b = run(['--no-open', '--port', String(freePort)])
+    const port = await freePort()
+    const b = run(['--no-open', '--port', String(port)])
     const second = await until(async () => {
       const r = await readRunning(home)
       return r && r.url !== first.url ? r : null
     })
-    expect(new URL(second.url).port).toBe(String(freePort))
+    expect(new URL(second.url).port).toBe(String(port))
     await readyLine(b)
     expect(b.out.join('\n')).not.toContain('already running')
     b.stop()

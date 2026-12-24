@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.1: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.3: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -35,12 +35,32 @@
   `forge companions upgrade <name>`; the target is the tested version only
   (`src/companion-upgrade.ts`). A real run by hand upgraded `taste-skill` and
   installed `archify` on Windows (PR #79, 0.26.0).
+- After a Forge update, `forge dashboard` (and so the desktop icon) replaces an
+  older running dashboard, unless work is going there. Optimise suggestions not
+  yet applied are lost with it (PR #81, 0.26.1). Left as is: a stale
+  `dashboard.json` sends its old token to whatever program now has the port
+  (loopback only), and no test covers the 12 s limit of a start that waits for
+  another (origin: review d738bc3).
+- Git commands that talk to the library's
+  remote (pull, push, fetch, clone, `ls-remote`) stop after 2 minutes, a clone
+  after 5, with git's helper processes (`src/remote-git.ts`). A retry after a
+  push that failed now pushes the commit it left: a lesson write, and `forge
+  store init`, which also handles a remote that is still empty. Two older ways
+  to lose a lesson are closed (`src/store/remote.ts`): the repair after a failed
+  pull no longer resets a branch with a commit that is not pushed, and setup
+  refuses a half clone instead of committing its missing files as deleted. Before, a pull that
+  hung kept the dashboard busy until Stop. simple-git's own timeout leaves
+  `git pull` running on Windows, so it is not used. Local git commands have no
+  limit: a kill in the middle of one can leave an `index.lock`. So a local
+  `commit` that waits for a GPG passphrase can still hang. In a terminal on
+  Linux or macOS, the CLI stops git but maybe not its network helper
+  (PR #82, 0.26.2).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `eval-checks-build-drop` (0.26.1) — build checks its files on disk before the
+- `eval-checks-build-drop` (0.26.3) — build checks its files on disk before the
   handoff and on a resume, and writes each file with its own Write call. Cause
   of the lost `docs/context/status.md`: one refused command held 16 files, 15
   were written again, and the summary listed all 16 from memory. Four eval
