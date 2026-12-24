@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.6: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -26,6 +26,22 @@
 
 ## In flight
 
+- `fix-gh-cwd-lookup` (0.25.6) — on Windows a program started by bare name (`git`,
+  `gh.exe`, `claude`) runs from the current folder before PATH unless
+  `NoDefaultCurrentDirectoryInExePath` is set on the Node process itself: libuv
+  reads it from the parent, so the flag in a child env does nothing (except for
+  a child that looks up programs itself, such as cmd.exe under `shell: true`).
+  Claude Code sets the flag in its own shell, which hid this. #75 added
+  `guardExeLookup()` (`src/child-env.ts`) at the CLI entry; this branch also
+  calls it in the evals runner and `pin-check`, sets the flag on `process.env`
+  in both spawning hooks, and corrects the child-env comment. `where.exe` ignores
+  the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
+  `src/claude-bin.ts` now runs its lookups from System32 (admin-only), with
+  `where.exe` named by full path. Tests plant `gh.exe` and `git.exe` (CLI,
+  lesson-checkpoint hook) and `claude.exe` (claude-bin) and fail without each
+  fix; the update-check hook, evals runner and `pin-check` have tests that the
+  flag is set before anything spawns. A new `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
+  `restraint first|leads|lens` as well as `Emil`.
 - `optional-about-text` (0.25.5) — the `about` text in
   `references/optional-plugins.json` now says Install checks the tag with
   `git ls-remote` first, and that an old unpinned marketplace makes Install
@@ -33,7 +49,13 @@
 
 ## Next
 
-None open.
+Open follow-ups, in priority order.
+
+1. **`clinic-booking` patterns can pass for the wrong reason** (review 3875851):
+   `restraint first` also matches a rejected direction, and `another clinic`
+   matches prose with no guard. Anchor the motion check to the lead lens and
+   narrow the guard to `another clinic's (rows|data|records)` in the next PR
+   that runs the full set.
 
 ## Drift
 

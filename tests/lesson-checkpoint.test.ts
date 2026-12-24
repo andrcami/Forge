@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, copyFile } from 'node:fs/promises'
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,6 +20,9 @@ const stop = (input: Record<string, unknown> = {}) =>
 const bash = (command: string) =>
   fire({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } })
 const reason = (out: string) => JSON.parse(out).hookSpecificOutput
+/** A copy of the env without NoDefaultCurrentDirectoryInExePath, in any case: a vitest worker can hold it upper-cased. */
+const withoutFlag = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'))
 
 async function configure(checkpoints?: unknown) {
   await mkdir(join(home, '.claude/forge'), { recursive: true })
@@ -358,16 +361,32 @@ describe('review hold on a pull request', () => {
     expect(existsSync(join(home, '.claude/forge/sessions'))).toBe(false)
   })
 
-  it('passes NoDefaultCurrentDirectoryInExePath to git', async () => {
+  // libuv reads the flag from the hook's own process, not from the env given to git (see
+  // tests/win-exe-lookup.test.ts), so the hook sets it on process.env before it spawns.
+  it('sets NoDefaultCurrentDirectoryInExePath on its own process before it runs git', async () => {
     const src = await readFile(hook, 'utf8')
-    expect(src).toMatch(/NoDefaultCurrentDirectoryInExePath: '1'/)
+    const set = src.indexOf("process.env.NoDefaultCurrentDirectoryInExePath = '1'")
+    expect(set).toBeGreaterThan(-1)
     expect(src.match(/execFileSync\(/g)).toHaveLength(1)
-    expect(src).toMatch(/execFileSync\('git', args, \{ cwd, env,/)
+    expect(set).toBeLessThan(src.indexOf("execFileSync('git'"))
   })
 
   it('fails open when git is not on PATH', async () => {
     await project({ review: { hold: 'enforce' } }); await state()
     expect(await pr('gh pr create', { PATH: join(root, 'nowhere') })).toBe('')
+  })
+
+  // A git.exe planted in the repo (a copy of node) would make the hook fail open, with no hold.
+  // The flag is removed from the hook's env, as in a terminal outside Claude Code.
+  it.runIf(process.platform === 'win32')('runs the real git, not a git.exe planted in the repo', async () => {
+    await project({ review: { hold: 'enforce' } }); await state()
+    await copyFile(process.execPath, join(repo, 'git.exe'))
+    const out = await new Promise<string>((res, rej) => {
+      const env = withoutFlag({ ...process.env, HOME: home })
+      const child = execFile(process.execPath, [hook], { cwd: repo, env }, (e, stdout) => e ? rej(e) : res(stdout))
+      child.stdin!.end(JSON.stringify({ session_id: 's1', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'gh pr create --fill' } }))
+    })
+    expect(reason(out).permissionDecision).toBe('deny')
   })
 })
 
