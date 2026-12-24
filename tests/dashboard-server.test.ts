@@ -446,12 +446,12 @@ describe('dashboard server: optimise and apply', () => {
 
   it('one run at a time: a second optimise while one runs is 409', async () => {
     let release!: () => void
-    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    const gate = new Promise<void>(r => { release = r })
+    const runClaude: RunClaude = async () => { await gate; return MERGE_REPLY }
     await start({ runClaude })
     const first = await send('/api/optimise', { method: 'POST' })
     expect(first.status).toBe(200)
     expect((await send('/api/optimise', { method: 'POST' })).status).toBe(409)
-    await new Promise(r => setTimeout(r, 20))
     release()
     await untilFinished(first.json().runId)
     expect((await send('/api/optimise', { method: 'POST' })).status).toBe(200)
@@ -1012,11 +1012,11 @@ describe('dashboard server: switch library', () => {
 
   it('is refused while Optimise runs, and a second switch is refused while one runs', async () => {
     let release!: () => void
-    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    const optimiseGate = new Promise<void>(r => { release = r })
+    const runClaude: RunClaude = async () => { await optimiseGate; return MERGE_REPLY }
     await start({ runClaude, initStore: fakeInit() })
     const started = await send('/api/optimise', { method: 'POST' })
     expect((await switchTo({ backend: 'local', path: join(tmp, 'a') })).status).toBe(409)
-    await new Promise(r => setTimeout(r, 20))
     release()
     await untilFinished(started.json().runId)
 

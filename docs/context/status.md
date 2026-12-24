@@ -100,9 +100,6 @@ Open follow-ups, in priority order.
      Help list and glossary use old state words.
 4. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
-5. **`a second optimise while one runs is 409` can fail under load**
-   (`tests/dashboard-server.test.ts`): it waits on a 20 ms sleep. It failed once
-   on 2026-12-24. Use a gate promise, as the companion lock test does.
 
 ## Drift
 
