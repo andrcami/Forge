@@ -71,6 +71,8 @@ function installedPlugins(home: string): Map<string, { version: string; commit: 
 export const commandLine = (p: OptionalPlugin, before: string[][] = []) => [...before, ...p.install].map(step => ['claude', ...step].join(' ')).join(' && ')
 
 const marketplaceOf = (p: OptionalPlugin) => p.plugin.split('@')[1] ?? p.name
+// removing a marketplace uninstalls its plugins and deletes their data; uninstalled this way first, the data folder stays
+const uninstallStep = (p: OptionalPlugin) => ['plugin', 'uninstall', p.plugin, '--keep-data']
 const removeStep = (p: OptionalPlugin) => ['plugin', 'marketplace', 'remove', marketplaceOf(p)]
 
 /** Each optional plugin and whether it is installed on this machine. Local files only. */
@@ -85,7 +87,7 @@ export function optionalRows(home: string = homedir(), root: string = ROOT): Opt
       state: !at ? 'not installed' : behind ? 'behind' : 'installed',
       installed: at?.version || null,
       pinned: p.pin?.tag ?? null,
-      command: commandLine(p, behind ? [removeStep(p)] : []),
+      command: commandLine(p, behind ? [uninstallStep(p), removeStep(p)] : []),
     }
   })
 }
@@ -172,18 +174,28 @@ export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
 }
 
 /**
- * Moves an installed plugin to its pin: its marketplace is removed, added again
- * at the pinned tag, and the plugin installed from there. The pin is checked
- * before the remove: offline or a moved tag must leave the marketplace in place.
- * Returns each step with its output; a failure throws with the output so far,
- * and says so when `missing` finds the plugin gone, which the remove can cause.
+ * Moves a plugin to its pin: it is uninstalled with its data folder kept (when
+ * `installed`), its marketplace is removed and added again at the pinned tag, and
+ * the plugin installed from there. The pin is checked first: offline or a moved
+ * tag must leave everything in place. A failed uninstall stops the run, because
+ * the remove would then delete the data. Claude Code deletes the plugin's saved
+ * options either way. Returns each step with its output; a failure throws with
+ * the output so far, and says so when `missing` finds an installed plugin gone.
  */
-export async function repinPlugin(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync, checkoutHead: CheckoutHead, missing: () => boolean, pinFile?: string): Promise<string[]> {
+export async function repinPlugin(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync, checkoutHead: CheckoutHead, installed: boolean, missing: () => boolean, pinFile?: string): Promise<string[]> {
   await checkPin(p, lsRemote, pinFile)
   const out: string[] = []
   const failed = (e: unknown) => new Error([
-    missing() ? `${p.name} is not installed any more: its marketplace was removed, and a later step failed. Install it again when the cause below is fixed.` : '',
+    installed && missing() ? `${p.name} is not installed any more: it was uninstalled for the upgrade, and a later step failed. Install it again when the cause below is fixed.` : '',
     ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
+  if (installed) {
+    out.push(`$ claude ${uninstallStep(p).join(' ')}`)
+    try {
+      out.push((await run(uninstallStep(p))).trim())
+    } catch (e) {
+      throw failed(e)
+    }
+  }
   const line = `$ claude ${removeStep(p).join(' ')}`
   try {
     out.push(line, (await run(removeStep(p))).trim())
@@ -222,7 +234,7 @@ export async function upgradeOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
   if (!p.pin) throw new Error(`${p.name} has no pinned release to upgrade to`)
   const before = reread()
   if (before?.state !== 'behind') throw notBehind(p.name, before)
-  const out = await repinPlugin(p, run, lsRemote, checkoutHead, () => reread()?.state === 'not installed')
+  const out = await repinPlugin(p, run, lsRemote, checkoutHead, true, () => reread()?.state === 'not installed')
   const row = reread() ?? null
   const ok = row?.state === 'installed'
   return {

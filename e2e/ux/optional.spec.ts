@@ -77,7 +77,7 @@ test('a plugin behind its pin shows on the Floor and in Help, and a companion sh
   await expect(page.locator('#companions-card').getByText('v9.9.9 (reports 9.0.0)')).toBeVisible()
   await showTab(page, TABS.find(t => t.id === 'help')!)
   await expect(page.locator('li', { hasText: 'Upgrade context-mode.' })).toContainText('claude plugin install context-mode@context-mode')
-  await expect(page.locator('li', { hasText: 'Upgrade context-mode.' })).toContainText('deletes the options and data')
+  await expect(page.locator('li', { hasText: 'Upgrade context-mode.' })).toContainText('deletes the options set for it')
 })
 
 test('the Install button is reached and pressed from the keyboard', async ({ page }) => {

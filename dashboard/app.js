@@ -743,7 +743,7 @@ function renderCompanions() {
   if (!o) return
   const rows = o.companions || []
   const card = h('div', { class: 'card', id: 'companions-card' }, h('h2', { text: 'Companion skills' }),
-    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. A companion from the official marketplace gets the version the marketplace has now. For the others, Upgrade reinstalls the plugin, and Claude Code then deletes the options and data it saved for it. Start a new Claude Code session after an upgrade.'))
+    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. A companion from the official marketplace gets the version the marketplace has now. For the other plugins, Upgrade keeps the plugin\'s data folder, but Claude Code deletes the options set for it. Start a new Claude Code session after an upgrade.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No companions reported.' })); root.append(card); return }
   const body = h('tbody')
   const busy = runGoing()
@@ -830,7 +830,7 @@ const installs = {} // name → { action, running, level, message, output, error
 function optionalCard(o) {
   const rows = o.optional || []
   const card = h('div', { class: 'card', id: 'optional-plugins' }, h('h2', { text: 'Optional plugins' }),
-    hint('Not needed by Forge, and not used in its evals. They help in long sessions. Each one changes every Claude Code session on this machine, not only Forge projects. Install and Upgrade bring the release Forge pins. Upgrade reinstalls the plugin, and Claude Code then deletes the options and data it saved for it.'))
+    hint('Not needed by Forge, and not used in its evals. They help in long sessions. Each one changes every Claude Code session on this machine, not only Forge projects. Install and Upgrade bring the release Forge pins. Upgrade keeps the plugin\'s data folder, but Claude Code deletes the options set for it.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No optional plugins listed.' })); return card }
   const body = h('tbody')
   for (const r of rows) {
@@ -1491,7 +1491,7 @@ function todoItems() {
     items.push(r.offered ? [`${word} ${r.name}. `, `Press ${r.action} on the Companions tab.`] : [`${word} ${r.name}. `, 'Run ', h('code', { text: r.update })])
   }
   for (const r of (o.optional || []).filter(r => r.state === 'behind')) {
-    items.push([`Upgrade ${r.name}. `, ...(o.installAvailable ? ['Press Upgrade on the Companions tab.'] : ['Run ', h('code', { text: r.command }), ' This deletes the options and data Claude Code saved for the plugin.'])])
+    items.push([`Upgrade ${r.name}. `, ...(o.installAvailable ? ['Press Upgrade on the Companions tab.'] : ['Run ', h('code', { text: r.command }), ' This keeps the data folder of the plugin, but deletes the options set for it.'])])
   }
   for (const p of state.projects || []) {
     const e = p.state && p.state.escalation

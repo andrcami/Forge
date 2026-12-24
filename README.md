@@ -136,8 +136,10 @@ claude plugin marketplace add mksglu/context-mode#v2.2.24 && claude plugin insta
 ```
 
 When the installed one is older than the release Forge pins, the list says so.
-Press **Upgrade** on the same tab, or run `forge optional upgrade context-mode`. The upgrade reinstalls the plugin,
-and Claude Code then deletes the options and data it saved for the plugin.
+Press **Upgrade** on the same tab, or run `forge optional upgrade context-mode`. The upgrade keeps the
+plugin's data folder, but Claude Code deletes the options and secrets you set
+for it, so set those again. This is also true for the companion plugins that
+come from their own marketplace.
 
 Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
 once, when it is not installed.

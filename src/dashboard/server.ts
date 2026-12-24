@@ -17,7 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, NotBehind, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
-import { upgradeCompanion, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
+import { NotOffered, upgradeIfOffered, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
 import { INSTALL_RUNNING, InstallRunning, withInstallLock } from '../install-lock.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
@@ -380,17 +380,17 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (viaNpx ? !deps.runNpx : !deps.runCli) throw new HttpError(503, `${viaNpx ? 'npx' : 'claude CLI'} not found; run the command yourself`)
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
       // the same predicate as the overview's `offered`, so a stale page cannot run the steps on a row that no longer offers them
-      if (!upgradeOffered(entry, deps.home, { claude: !!deps.runCli, npx: !!deps.runNpx })) {
-        return json(res, 409, { error: `${entry.name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
-      }
+      const notOffered = () => json(res, 409, { error: `${name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
+      if (!upgradeOffered(entry, deps.home, { claude: !!deps.runCli, npx: !!deps.runNpx })) return notOffered()
       installing = true
       try {
-        const outcome = await withInstallLock(deps.home, () => upgradeCompanion(entry, {
+        const outcome = await withInstallLock(deps.home, () => upgradeIfOffered(deps.home, {
           runCli: deps.runCli ?? null, runNpx: deps.runNpx ?? null, runGit: deps.runGit, npxDir: deps.npxDir,
           lsRemote: deps.lsRemote ?? gitLsRemoteAsync, checkoutHead: deps.checkoutHead ?? gitCheckoutHead(deps.home),
         }, () => companions().find(r => r.name === name)))
         return json(res, 200, { ok: true, ...outcome })
       } catch (e) {
+        if (e instanceof NotOffered) return notOffered() // upgraded by the run that held the lock
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING)
         return json(res, 502, { error: message(e) })
       } finally {

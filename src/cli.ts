@@ -66,7 +66,7 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunGit, type RunNpx } from './companion-upgrade.js'
+import { npxRunner, upgradeIfOffered, type RunGit, type RunNpx } from './companion-upgrade.js'
 import { withInstallLock } from './install-lock.js'
 import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, type CheckoutHead, type RunCli } from './optional.js'
 import { gitLsRemote, gitLsRemoteAsync, type LsRemote, type LsRemoteAsync } from './pin-check.js'
@@ -646,14 +646,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const lsRemote = io.lsRemote
       const runCli = io.runCli === undefined ? cliRunner() : io.runCli
       const runNpx = io.runNpx === undefined ? npxRunner() : io.runNpx
-      // a missing program is left to upgradeCompanion, which names it
-      const runnable = 'skills' in entry.upgrade ? !!runNpx : !!runCli
-      if (runnable && !upgradeOffered(entry, io.home, { claude: !!runCli, npx: !!runNpx })) {
-        io.err(`Nothing was run: ${notOfferedReason(entry)}.\nTo update it yourself: ${entry.update}`)
-        return 1
-      }
       try {
-        const outcome = await withInstallLock(io.home, () => upgradeCompanion(entry, {
+        const outcome = await withInstallLock(io.home, () => upgradeIfOffered(io.home, {
           runCli,
           runNpx,
           runGit: io.runGit,
@@ -718,7 +712,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         io.out(`${r.name.padEnd(26)} ${r.state === 'not installed' ? r.state : `installed ${r.installed ?? ''}`.trim()}${r.state === 'behind' ? `, BEHIND the pinned ${r.pinned}` : ''}`)
         io.out(`  ${r.why}`)
         if (r.state !== 'installed') io.out(`  ${r.state === 'behind' ? 'upgrade' : 'install'}: forge optional ${r.state === 'behind' ? 'upgrade' : 'install'} ${r.name}   (or: ${r.command})`)
-        if (r.state === 'behind') io.out('  The upgrade reinstalls the plugin, and Claude Code then deletes the options and data it saved for it.')
+        if (r.state === 'behind') io.out('  The upgrade keeps the data folder of the plugin, but Claude Code deletes the options set for it.')
       }
       return 0
     }
