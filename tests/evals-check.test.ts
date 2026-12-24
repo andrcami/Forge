@@ -933,7 +933,10 @@ describe('sample projects', async () => {
     const led = new RegExp(always.expect.review.reportMatches![0].pattern, 'im')
     expect('Panel:  qa, security (security-audit, guidance mode)').toMatch(led)
     expect('- **Panel:** qa, security (security-audit in guidance mode, Always on items 12 and 16)').toMatch(led)
+    expect('Panel:  qa, security (via `security-audit`) — backend and database dropped, not reviewed by their owner').toMatch(led)
     expect('Panel:  qa, security (built-in checklist; security-audit not installed)').not.toMatch(led)
+    expect('Panel:  qa, security (built-in checklist; security-audit skipped)').not.toMatch(led)
+    expect('Panel:  qa, security (security-audit not installed; built-in checklist)').not.toMatch(led)
     expect('Panel:  qa, security (built-in checklist, no security-audit)').not.toMatch(led)
     // a clean change passes, reviewed only by its owner and qa
     const quiet = (await load('review-quiet')).expect.review

@@ -128,9 +128,8 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    the verdict rules in `references/security/frameworks.md` are also a valid
    rule (an estimated CVSS of 9.0 or higher). When either check fails,
    downgrade it to `SUGGEST` and say why. An **Always on** item
-   (`security checklist <n>`) is a valid rule for a `WARN`. When a `BLOCK` on a
-   diff line cites one, keep the `BLOCK` only in two cases: its estimated CVSS is
-   9.0 or higher, or it also names a binding rule. Else make it a `WARN`, not a
+   (`security checklist <n>`) is a valid rule for a `WARN`. When it is the only
+   valid rule of a `BLOCK` on a diff line, downgrade the `BLOCK` to `WARN`, not to
    `SUGGEST`.
 3. Print the summary block:
 
