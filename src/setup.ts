@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process'
-import { access, mkdir, readFile, readdir, writeFile, copyFile } from 'node:fs/promises'
+import { access, mkdir, readFile, readdir, rm, writeFile, copyFile } from 'node:fs/promises'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import { simpleGit } from 'simple-git'
 import { LocalStore } from './store/local.js'
 import { parseLesson } from './lesson.js'
 import type { StoreConfig } from './store/types.js'
+import { GitTimeout, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
 
 const run = promisify(execFile)
 const exists = (p: string) => access(p).then(() => true, () => false)
@@ -27,6 +28,8 @@ export interface InitOptions {
   projectDir?: string
   /** Replaces the GitHub CLI (tests inject a fake); defaults to ghRunner */
   runGh?: RunGh
+  /** Replaces the git that talks to the remote (tests); defaults to remoteGit */
+  runGit?: RemoteGit
   log: (s: string) => void
 }
 
@@ -56,13 +59,13 @@ export function ghCommand(platform: NodeJS.Platform = process.platform): string 
 export type RunGh = (args: string[]) => Promise<string | null>
 
 export const ghRunner: RunGh = async args => {
-  try { return (await run(ghCommand(), args)).stdout.trim() } catch { return null }
+  try { return (await run(ghCommand(), args, { timeout: REMOTE_GIT_MS })).stdout.trim() } catch { return null }
 }
 
 /** Resolves a slug to a clone URL, creating the repo (private) if asked. */
-async function resolveRemote(repo: string, create: boolean, log: (s: string) => void, gh: RunGh): Promise<string> {
+async function resolveRemote(repo: string, create: boolean, log: (s: string) => void, gh: RunGh, runGit: RemoteGit): Promise<string> {
   if (!SLUG.test(repo)) {
-    try { await run('git', ['ls-remote', repo]) } catch {
+    try { await runGit(undefined, ['ls-remote', '--', repo]) } catch {
       throw new Error(`cannot reach ${repo} — check the URL and your git credentials`)
     }
     return repo
@@ -71,7 +74,7 @@ async function resolveRemote(repo: string, create: boolean, log: (s: string) => 
   const hasGh = (await gh(['--version'])) !== null
   if (!hasGh) {
     const url = `git@github.com:${repo}.git`
-    try { await run('git', ['ls-remote', url]); return url } catch {
+    try { await runGit(undefined, ['ls-remote', '--', url]); return url } catch {
       throw new Error(create
         ? `${repo} does not exist or is unreachable, and creating it needs the GitHub CLI (gh), which is not installed. ` +
           `Create it as a private, empty repo at https://github.com/new, then run this again.`
@@ -144,7 +147,8 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   }
   if (!o.repo) throw new Error('store init needs --repo <owner/name|git-url>, or --local')
 
-  const remote = await resolveRemote(o.repo, !!o.create, o.log, o.runGh ?? ghRunner)
+  const runGit = o.runGit ?? remoteGit
+  const remote = await resolveRemote(o.repo, !!o.create, o.log, o.runGh ?? ghRunner, runGit)
 
   if (await exists(join(o.path, '.git'))) {
     const origin = (await simpleGit(o.path).getRemotes(true)).find(r => r.name === 'origin')?.refs.fetch
@@ -155,7 +159,13 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
       throw new Error(`${o.path} exists and is not empty — choose another --path`)
     }
     await mkdir(dirname(o.path), { recursive: true })
-    await simpleGit().clone(remote, o.path)
+    try {
+      await runGit(undefined, ['clone', '--', remote, o.path])
+    } catch (e) {
+      // git was stopped before it could clean up. The folder was missing or empty before, so all in it is the half clone.
+      if (e instanceof GitTimeout) await rm(o.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      throw e
+    }
     o.log(`cloned ${remote} → ${o.path}`)
   }
 
@@ -163,7 +173,7 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   // no commits anywhere: a freshly created repo (git exits silently non-zero on an unborn HEAD)
   const empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
   if (empty) await git.raw(['checkout', '-q', '-B', 'main'])
-  else await git.pull()
+  else await runGit(o.path, ['pull'])
 
   const lessonsDir = join(o.path, 'lessons')
   const toCommit: string[] = []
@@ -186,7 +196,7 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     const staged = (await git.status()).staged.length
     if (staged) {
       await git.commit(imported ? `lessons: import ${imported} lessons` : 'lessons: initialise the library')
-      await git.push('origin', empty ? 'HEAD:refs/heads/main' : 'HEAD')
+      await runGit(o.path, ['push', 'origin', empty ? 'HEAD:refs/heads/main' : 'HEAD'])
       if (empty) await git.raw(['branch', '--set-upstream-to=origin/main']).catch(() => {})
       o.log(imported ? `imported ${imported} lessons, committed and pushed` : 'initialised the library, committed and pushed')
     }

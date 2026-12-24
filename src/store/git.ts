@@ -3,6 +3,7 @@ import { simpleGit, type SimpleGit } from 'simple-git'
 import { LocalStore } from './local.js'
 import type { LessonStore, MergeResult } from './types.js'
 import type { Lesson } from '../lesson.js'
+import { GitTimeout, remoteGit, type RemoteGit } from '../remote-git.js'
 
 /**
  * Wraps LocalStore with git sync: pull before a read so the library is current,
@@ -17,6 +18,8 @@ export class GitStore implements LessonStore {
     private readonly repoDir: string,
     private readonly subdir: string,
     private readonly remote?: string,
+    /** Runs what talks to the remote, with a time limit; tests pass their own */
+    private readonly remoteRun: RemoteGit = remoteGit,
   ) {
     this.git = simpleGit(repoDir)
     this.local = new LocalStore(join(repoDir, subdir))
@@ -25,9 +28,10 @@ export class GitStore implements LessonStore {
   private async pull(): Promise<void> {
     if (!this.remote) return
     try {
-      await this.git.pull()
+      await this.remoteRun(this.repoDir, ['pull'])
     } catch (e) {
-      if (await this.recoverBrokenCheckout()) return
+      // a remote that does not answer will not answer the fetch either
+      if (!(e instanceof GitTimeout) && await this.recoverBrokenCheckout()) return
       throw new Error(
         `could not pull the lesson library — resolve this before writing, or the ` +
         `next push will conflict: ${(e as Error).message}`,
@@ -46,7 +50,7 @@ export class GitStore implements LessonStore {
    */
   private async recoverBrokenCheckout(): Promise<boolean> {
     try {
-      await this.git.fetch('origin')
+      await this.remoteRun(this.repoDir, ['fetch', 'origin'])
       const branches = await this.git.branch(['-r'])
       const remoteBranches = branches.all.filter(b => b !== 'origin/HEAD')
       if (remoteBranches.length !== 1) return false
@@ -86,9 +90,15 @@ export class GitStore implements LessonStore {
     try {
       const upstream = await this.git.raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
       const branch = upstream.trim().split('/').slice(1).join('/')
-      await this.git.push('origin', `HEAD:refs/heads/${branch}`)
-    } catch {
-      await this.git.push()
+      await this.remoteRun(this.repoDir, ['push', 'origin', `HEAD:refs/heads/${branch}`])
+    } catch (e) {
+      if (e instanceof GitTimeout) {
+        throw new Error(
+          `the change is committed in ${this.repoDir}, but not pushed: ${e.message} ` +
+          `Then run \`git push\` there, or use Sync now on the dashboard.`,
+        )
+      }
+      await this.remoteRun(this.repoDir, ['push'])
     }
   }
 
