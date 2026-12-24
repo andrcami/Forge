@@ -752,13 +752,19 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const lockPath = join(io.home, '.claude', 'forge', 'dashboard.lock')
       if (!(await acquireLock(lockPath))) {
         // Another process is starting a dashboard: wait for it to answer.
-        const end = Date.now() + 10_000
+        // Longer than a starter needs to stop an older one, shorter than the launcher waits (15 s).
+        const end = Date.now() + 12_000
         for (;;) {
           // Read the lock first: once it is gone, an older dashboard still up is one the starter kept.
           const settled = !existsSync(lockPath)
           const r = await find()
           if (r && (settled || !r.older)) { reuse(r.url); return 0 }
-          if (Date.now() >= end) break
+          if (Date.now() >= end) {
+            if (!r) break
+            io.err(`another forge dashboard start did not finish, so this opens the older one (${r.version ?? '0.26.0 or older'})`)
+            reuse(r.url)
+            return 0
+          }
           await new Promise(res => setTimeout(res, 200))
         }
         io.err('another forge dashboard is starting; try again')
@@ -772,7 +778,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
           const name = `the older Forge dashboard (${again.version ?? '0.26.0 or older'})`
           const result = again.older ? await stopIfIdle(io.home, again) : 'current'
           if (result !== 'stopped') {
-            if (result === 'busy') io.err(`kept ${name}: an install, an upgrade or an Optimise run is still running there. Run this again when it is done to get ${FORGE_VERSION}.`)
+            if (result === 'busy') io.err(`kept ${name}: work is still running there (an install, an upgrade, Optimise, Apply or a library sync). Run this again when it is done to get ${FORGE_VERSION}.`)
             if (result === 'failed') io.err(`${name} did not stop. Use Stop in its page, then run this again to get ${FORGE_VERSION}.`)
             reuse(again.url)
             return 0

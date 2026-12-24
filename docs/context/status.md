@@ -36,7 +36,10 @@
 
 - `launcher-replace-old` (0.26.1) — after a Forge update, `forge dashboard`
   (and so the desktop icon) stops an older running dashboard and starts the new
-  one. It keeps the same or a newer version, and one with a run going. The fix is
+  one. It keeps the same or a newer version, and one with work going. Optimise
+  suggestions not yet applied are lost with the old server. Left as is: a stale
+  `dashboard.json` sends its old token to whatever program now has the port
+  (loopback only, as before). The fix is
   in the command, so an icon made earlier gets it without `forge dashboard
   shortcut`. The launcher copy also changed: it now reports a new dashboard that
   fails to start after the old one stopped; that part needs the icon made again.

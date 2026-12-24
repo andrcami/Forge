@@ -91,7 +91,7 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
-const BUSY = 'an install, an upgrade or an Optimise run is still running'
+const BUSY = 'work is still running here (an install, an upgrade, Optimise, Apply or a library sync)'
 const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -170,11 +170,18 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let syncing: Promise<void> = Promise.resolve()
   // Everything that runs git on the clone (pulls and the push after Sync now) queues on `syncing`.
   let pulling: Promise<void> | null = null // the pull that is running or queued, so Sync now can reuse it
+  // The last git work queued on `syncing`, or null when none is left: a server with some is not idle.
+  let gitWork: Promise<void> | null = null
+  const queueGit = (work: Promise<void>) => {
+    syncing = work
+    gitWork = work
+    void work.then(() => { if (gitWork === work) gitWork = null })
+  }
   const startSync = () => {
     const pull: Promise<void> = syncing
       .then(() => sync.start())
       .catch(() => { /* a failed pull is kept in sync.status() */ })
-    syncing = pull
+    queueGit(pull)
     pulling = pull
     void pull.then(() => { if (pulling === pull) pulling = null })
   }
@@ -274,7 +281,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     if (path === '/api/stop') {
       route('POST')
       // A newer Forge that replaces this server must not cut off a run; the page's Stop button may.
-      if (req.headers['x-forge-if-idle'] && (running || applying || switching || installing)) throw new HttpError(409, BUSY)
+      if (req.headers['x-forge-if-idle'] && (running || applying || switching || installing || gitWork)) throw new HttpError(409, BUSY)
       res.once('finish', () => { void close() })
       return json(res, 200, { ok: true })
     }
@@ -430,7 +437,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         }
         return { ...status, pushed }
       })()
-      syncing = job.then(() => undefined, () => undefined)
+      queueGit(job.then(() => undefined, () => undefined))
       return json(res, 200, await job)
     }
 
@@ -474,7 +481,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
           // proposals name lessons of the old library
           proposals.clear()
         })()
-        syncing = job.then(() => undefined, () => undefined)
+        queueGit(job.then(() => undefined, () => undefined))
         await job
       } finally {
         switching = false

@@ -64,31 +64,36 @@ export function healthProof(token: string): string {
 
 /**
  * One call to the dashboard at `url` (as it prints it: `?t=<token>`): the
- * status and the JSON body, or null when it does not answer in time.
+ * status and the JSON body, or null when the whole answer is not there in time
+ * or is too long to be one. What holds the port may be another program.
  */
 function call(url: string, method: 'GET' | 'POST', path: string, headers: Record<string, string>, timeoutMs: number): Promise<{ status: number; body: any } | null> {
-  return new Promise(resolve => {
+  return new Promise(done => {
     let target: URL
-    try { target = new URL(url) } catch { return resolve(null) }
+    try { target = new URL(url) } catch { return done(null) }
+    const resolve = (answer: { status: number; body: any } | null) => { clearTimeout(limit); done(answer); req.destroy() }
+    const limit = setTimeout(() => resolve(null), timeoutMs)
     const req = request({
       host: '127.0.0.1',
       port: target.port,
       path,
       method,
       headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': tokenOf(target), ...headers },
-      timeout: timeoutMs,
     }, res => {
       let text = ''
-      res.setEncoding('utf8').on('data', d => { text += d }).on('end', () => {
+      res.setEncoding('utf8').on('data', d => {
+        text += d
+        if (text.length > MAX_ANSWER) resolve(null)
+      }).on('end', () => {
         try { resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) }) } catch { resolve(null) }
       }).on('error', () => resolve(null))
     })
-    req.on('timeout', () => req.destroy())
     req.on('error', () => resolve(null))
     req.end()
   })
 }
 
+const MAX_ANSWER = 64 * 1024
 const tokenOf = (url: URL) => url.searchParams.get('t') ?? ''
 
 /**
@@ -113,12 +118,16 @@ export const isOlder = (version: string | null, ours: string): boolean => versio
 /**
  * Asks the dashboard in `info` to stop, unless a run is going there, and waits
  * until it is gone and has let go of the running file, so its own clean-up can
- * not delete the file of the server that follows. Call probe() first: only a
- * server that gave the proof may be sent this.
+ * not delete the file of the server that follows. Short work, such as the pull
+ * at start, gets up to 2 s to finish. Call probe() first, so that this is not
+ * sent to a program that took over the port.
  */
-export async function stopIfIdle(home: string, info: RunningInfo, timeoutMs = 5000): Promise<'stopped' | 'busy' | 'failed'> {
-  const r = await call(info.url, 'POST', '/api/stop', { 'x-forge-if-idle': '1' }, 2000)
-  if (r?.status === 409) return 'busy'
+export async function stopIfIdle(home: string, info: RunningInfo, timeoutMs = 4000): Promise<'stopped' | 'busy' | 'failed'> {
+  const busyUntil = Date.now() + 2000
+  while ((await call(info.url, 'POST', '/api/stop', { 'x-forge-if-idle': '1' }, 2000))?.status === 409) {
+    if (Date.now() >= busyUntil) return 'busy'
+    await new Promise(res => setTimeout(res, 200))
+  }
   const end = Date.now() + timeoutMs
   for (;;) {
     const gone = !(await probe(info.url, 500))
