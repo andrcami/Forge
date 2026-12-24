@@ -99,6 +99,24 @@ Open follow-ups, in priority order.
 3. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
 
+4. **Widened eval checks: open review findings** (review 3e37068). Each fix
+   changes a digested file, so it needs a full eval run. No real run produced
+   these wordings; the reviewer made them up.
+   - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
+     names no container and has no negation guard, so "does not remove the
+     container, even when tests fail" passes.
+   - WARN `stock-holds/expect.json:62`: "Containers are removed when a run
+     fails" and "remove the container in a `finally` block" fail.
+   - WARN `run-tracker/expect.json:15`: "none for PCI. No card payments, US
+     health data is stored" passes, and so does "not decided whether heart rate
+     is PHI".
+   - WARN `card-refund-match/expect.json:15`: "PCI DSS stays. GDPR removed at
+     the user's request" passes; the removal is not tied to PCI.
+   - SUGGEST `harvest-lessons/expect.json:34`: "count … from one" also matches
+     unrelated lessons.
+   - SUGGEST `skills/build/SKILL.md:269`: say what to do when a write is refused
+     again. Line 266: the fonts can come from an `@fontsource` package.
+
 ## Drift
 
 - None found against D1–D9.
