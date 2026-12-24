@@ -58,3 +58,7 @@ re-litigate these in code.
      Write the rule in Simplified Technical English: a command verb first,
      20 words or fewer, active voice (Forge's references/writing/ste.md).
      Prune stale lines in the same pass as you add new ones. -->
+
+- Read the output of `forge lessons check` before you run `forge lessons
+  write`. The check exits 0 on a style warning, so a `&&` chain writes the
+  lesson anyway. (PR #77)
