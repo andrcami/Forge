@@ -859,6 +859,33 @@ describe('forge companions upgrade', () => {
     expect(err.join('\n')).toMatch(/claude CLI not found/)
   })
 
+  const installTaste = async (version: string, id = 'taste-skill@taste-skill') => {
+    await mkdir(join(home, '.claude/plugins'), { recursive: true })
+    await writeFile(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ plugins: { [id]: [{ version }] } }))
+  }
+  const refused = async (version: string, id?: string) => {
+    const calls: string[][] = []
+    await installTaste(version, id)
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli: async (a: string[]) => { calls.push(a); return '' } }))).toBe(1)
+    expect(calls).toEqual([])
+    expect(out).toEqual([])
+    return err.join('\n')
+  }
+
+  it('runs nothing when already at the tested version, and names the update command', async () => {
+    const text = await refused(taste().tag.replace(/^v/, ''))
+    expect(text).toContain(`Nothing was run: taste-skill is already at the tested ${taste().tag}.`)
+    expect(text).toContain(`To update it yourself: ${taste().update}`)
+  })
+
+  it('runs nothing when newer than tested', async () => {
+    expect(await refused('99.0.0')).toContain(`Nothing was run: taste-skill 99.0.0 is newer than the tested ${taste().tag}.`)
+  })
+
+  it('runs nothing when installed from another source', async () => {
+    expect(await refused('0.0.1', 'taste-skill@other')).toContain('Nothing was run: taste-skill is installed from another source (taste-skill@other).')
+  })
+
   it('runs the steps, prints their output, then the result', async () => {
     const t = taste()
     const calls: string[][] = []

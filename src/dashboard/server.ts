@@ -350,6 +350,10 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const viaNpx = 'skills' in entry.upgrade
       if (viaNpx ? !deps.runNpx : !deps.runCli) throw new HttpError(503, `${viaNpx ? 'npx' : 'claude CLI'} not found; run the command yourself`)
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
+      // the same predicate as the overview's `offered`, so a stale page cannot run the steps on a row that no longer offers them
+      if (!upgradeOffered(entry, deps.home, { claude: !!deps.runCli, npx: !!deps.runNpx })) {
+        return json(res, 409, { error: `${entry.name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
+      }
       installing = true
       try {
         const outcome = await upgradeCompanion(entry, {

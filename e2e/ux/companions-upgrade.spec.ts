@@ -39,8 +39,9 @@ async function fakeUpgrade(page: Page, outcome: Outcome) {
 
 const card = (page: Page) => page.locator('[data-companion]').first().locator('xpath=ancestor::div[contains(@class,"card")]')
 
-test('the Upgrade button is reached and pressed from the keyboard', async ({ page }) => {
-  await fakeUpgrade(page, 'still behind')
+for (const outcome of ['done', 'still behind'] as const) {
+test(`the Upgrade button is pressed from the keyboard and focus is kept (${outcome})`, async ({ page }) => {
+  await fakeUpgrade(page, outcome)
   await openDashboard(page)
   await showTab(page, COMPANIONS)
   const upgrade = card(page).getByRole('button', { name: 'Upgrade' }).first()
@@ -50,17 +51,51 @@ test('the Upgrade button is reached and pressed from the keyboard', async ({ pag
   await expect(upgrade).toBeFocused()
   expect(await upgrade.evaluate(b => getComputedStyle(b).outlineStyle), 'focus ring').not.toBe('none')
   await page.keyboard.press('Enter')
-  await expect(card(page).getByText(/^The upgrade ran, but /)).toBeVisible()
-  await expect(card(page).locator('pre').first()).toContainText('Nothing to update.')
+  const result = card(page).getByText(outcome === 'done' ? /^Now at / : /^The upgrade ran, but /)
+  await expect(result).toBeVisible()
+  await expect(card(page).locator('pre').first()).toContainText(outcome === 'done' ? 'Updated.' : 'Nothing to update.')
+  // the button if the row still has one, otherwise the result message
+  await expect(outcome === 'done' ? result : upgrade).toBeFocused()
+  expect(await page.evaluate(() => document.activeElement === document.body), 'focus on body').toBe(false)
+  await expect(page.getByRole('status').filter({ hasText: outcome === 'done' ? 'Now at ' : 'The upgrade ran, but ' })).toHaveCount(1)
+})
+}
+
+test('while one upgrade runs, every Upgrade and Install button in the tab is disabled', async ({ page }) => {
+  await fakeUpgrade(page, 'still behind')
+  await page.route(/\/api\/overview$/, async route => {
+    const response = await route.fetch()
+    const o = await response.json()
+    o.installAvailable = true
+    for (const r of o.companions.slice(0, 2)) Object.assign(r, { state: 'behind', installed: '0.0.1', offered: true, action: 'Upgrade' })
+    for (const r of o.optional) Object.assign(r, { state: 'missing' })
+    await route.fulfill({ response, json: o })
+  })
+  let release: () => void = () => {}
+  const gate = new Promise<void>(r => { release = r })
+  await page.route(/\/api\/companions\/upgrade$/, async route => {
+    await gate
+    await route.fulfill({ json: { ok: true, level: 'done', message: 'Now at v1.0.0.', output: '', row: null } })
+  })
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  const buttons = page.locator('#tab-companions').getByRole('button', { name: /^(Upgrade|Upgrading\.\.\.|Install)$/ })
+  await card(page).getByRole('button', { name: 'Upgrade' }).first().click()
+  await expect(card(page).getByRole('button', { name: 'Upgrading...' })).toBeDisabled()
+  expect(await buttons.count()).toBeGreaterThan(2)
+  for (const b of await buttons.all()) await expect(b).toBeDisabled()
+  release()
+  await expect(card(page).getByRole('button', { name: 'Upgrade' }).first()).toBeEnabled()
 })
 
-test('a refused upgrade (409) shows the manual command, never "undefined"', async ({ page }) => {
+test('a refused upgrade (409) says another run is going, never "undefined"', async ({ page }) => {
   await fakeUpgrade(page, 'still behind')
   await page.route(/\/api\/companions\/upgrade$/, route => route.fulfill({ status: 409, json: { error: 'the upgrade is already running' } }))
   await openDashboard(page)
   await showTab(page, COMPANIONS)
   await card(page).getByRole('button', { name: 'Upgrade' }).first().click()
-  await expect(card(page).getByText(/^Upgrade failed\. Run the command yourself: \S/)).toBeVisible()
+  await expect(card(page).getByText('Another install or upgrade is running. Try again when it ends.')).toBeVisible()
+  await expect(card(page).getByText(/Upgrade failed/)).toHaveCount(0)
   expect(await card(page).innerText()).not.toContain('undefined')
 })
 

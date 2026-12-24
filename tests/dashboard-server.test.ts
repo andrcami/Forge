@@ -1189,11 +1189,12 @@ describe('dashboard server: companion upgrade', () => {
 
   it('shares the install lock with Install: 409 while one runs', async () => {
     const cm = loadOptional().find(p => p.name === 'context-mode')!.pin!
-    const pending: (() => void)[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>(r => { release = r })
     let onCall: () => void = () => {}
     const called = new Promise<void>(r => { onCall = r })
     await start(deps({
-      runCli: () => new Promise<string>(r => { pending.push(() => r('')); onCall() }),
+      runCli: async () => { onCall(); await gate; return '' },
       runNpx: null,
       lsRemote: async () => `${cm.commit}\trefs/tags/${cm.tag}\n`,
       checkoutHead: async () => cm.commit,
@@ -1203,7 +1204,25 @@ describe('dashboard server: companion upgrade', () => {
     const second = await post('taste-skill')
     expect(second.status).toBe(409)
     expect(second.json().error).toMatch(/install is still running/)
-    while (pending.length) { pending.shift()!(); await new Promise(r => setTimeout(r, 5)) }
+    release()
     await first
+  })
+
+  it('answers 409 and runs nothing when the row offers no upgrade', async () => {
+    const calls: string[][] = []
+    await installedAs(taste.tag.replace(/^v/, ''))
+    await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
+    const res = await post('taste-skill')
+    expect(res.status).toBe(409)
+    expect(res.json()).toEqual({ error: 'taste-skill has no upgrade to offer right now; reload the page', code: 'not-offered' })
+    expect(calls).toEqual([])
+  })
+
+  it('runs the steps for a row that is behind', async () => {
+    const calls: string[][] = []
+    await installedAs('0.0.1')
+    await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
+    expect((await post('taste-skill')).status).toBe(200)
+    expect(calls.length).toBe(3)
   })
 })

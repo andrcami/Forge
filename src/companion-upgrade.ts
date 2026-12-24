@@ -105,6 +105,13 @@ export function upgradeOffered(r: CompanionRow, home: string, available: { claud
   return missing || r.where === u.plugin
 }
 
+/** Why a row that has upgrade steps and its program is not offered them. */
+export function notOfferedReason(r: CompanionRow): string {
+  if (r.state === 'current') return `${r.name} is already at the tested ${r.tag}`
+  if (r.state === 'newer') return `${r.name} ${r.installed ?? '(version unknown)'} is newer than the tested ${r.tag}`
+  return `${r.name} is installed from another source${r.where ? ` (${r.where})` : ''}`
+}
+
 export function upgradeLabel(r: CompanionRow): 'Install' | 'Upgrade' {
   return r.state === 'missing' ? 'Install' : 'Upgrade'
 }

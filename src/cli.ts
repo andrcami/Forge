@@ -66,7 +66,7 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { npxRunner, upgradeCompanion, type RunNpx } from './companion-upgrade.js'
+import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunNpx } from './companion-upgrade.js'
 import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
 import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
@@ -638,10 +638,18 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         return 1
       }
       const lsRemote = io.lsRemote
+      const runCli = io.runCli === undefined ? cliRunner() : io.runCli
+      const runNpx = io.runNpx === undefined ? npxRunner() : io.runNpx
+      // a missing program is left to upgradeCompanion, which names it
+      const runnable = 'skills' in entry.upgrade ? !!runNpx : !!runCli
+      if (runnable && !upgradeOffered(entry, io.home, { claude: !!runCli, npx: !!runNpx })) {
+        io.err(`Nothing was run: ${notOfferedReason(entry)}.\nTo update it yourself: ${entry.update}`)
+        return 1
+      }
       try {
         const outcome = await upgradeCompanion(entry, {
-          runCli: io.runCli === undefined ? cliRunner() : io.runCli,
-          runNpx: io.runNpx === undefined ? npxRunner() : io.runNpx,
+          runCli,
+          runNpx,
           lsRemote: lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync,
           checkoutHead: io.checkoutHead ?? gitCheckoutHead(io.home),
         }, () => companionRows(io.home, io.cwd).find(r => r.name === name))
