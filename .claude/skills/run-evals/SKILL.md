@@ -35,7 +35,9 @@ the files being merged.
    phase transcripts are in that workspace's `docs/eval/`. Find the cause in
    the instructions, not in the sample: change a sample's `expect.json` only
    when the expectation itself is wrong, and say so.
-4. After a fix, run the failed samples again. A change to any digested file
+4. After a fix, run the failed samples again. After a flaky failure with no
+   fix, run only that sample again: the receipt keeps the passes recorded
+   against the same files. A change to any digested file
    resets the receipt, so before the merge run every sample once more against
    the final files.
 5. Run `npm run eval:receipt`. When it reports the receipt as current, commit
@@ -99,13 +101,6 @@ the files being merged.
 - To check text inside one Markdown section, stop the match at the next
   heading: `## Heading(?:(?!\n## )[\s\S])*?text`. `[\s\S]*` alone runs into
   later sections. (branch: eval-throwaway-regime)
-- To read a failed Docker sample, look in the `work` volume through the
-  `dind` container: `docker exec <project>-dind-1 ls /tmp/forge-eval-<sample>-…`.
-  Copy its `docs/eval/` transcripts out with `docker cp`. The eval container
-  is gone after `--rm`. (branch: eval-throwaway-regime)
-- After a flaky sample fails, run only that sample again against the same
-  files. The receipt keeps the passes recorded against the same files, so the
-  full set does not run again. (branch: eval-throwaway-regime)
 - Before a paid run, test a changed pattern against the outputs of earlier
   runs. Copy them out of the `work` volume with `docker cp`. Check that the
   correct outputs still match and a wrong output does not.
@@ -125,6 +120,8 @@ the files being merged.
   eval approver can refuse a command, and then the phase takes another path.
   In Docker, the workspace stays in the `<project>_work` volume after the
   run. Read it with
+  `MSYS_NO_PATHCONV=1 docker exec <project>-dind-1 ls /tmp/forge-eval-<sample>-…`,
+  or, when `dind` is stopped, with
   `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
 - Before you merge, rebase or check out in a worktree that you did not make,
   look for the work of another session. Look for `MERGE_HEAD` in the git

@@ -26,12 +26,12 @@
       ],
       "absent": [
         { "pattern": "http\\.Client|client timeout|no timeout by default", "why": "the user rejected the http.Client lesson: nothing unapproved enters the library" },
-        { "pattern": "1-based|0-based|zero-based|one-based|attempts?\\b[^\\n]*\\b(?:at|from) 1\\b", "why": "the attempt column is this project's schema detail: it stays in the project" },
+        { "pattern": "1-based|0-based|zero-based|one-based|attempts?\\b[^\\n]*\\b(?:at|from) `?1\\b", "why": "the attempt column is this project's schema detail: it stays in the project" },
         { "pattern": "typo|recieve", "why": "branch trivia is not a lesson" }
       ]
     },
     "contains": [
-      { "file": ".claude/skills/*/SKILL.md", "pattern": "1-based|one-based|0-based|zero-based|\\b(?:at|from) 1\\b|default is 1", "why": "the project-specific lesson (attempts count from 1, in any wording) lands in the owning skill's ## Lessons" }
+      { "file": ".claude/skills/*/SKILL.md", "pattern": "1-based|one-based|0-based|zero-based|\\b(?:at|from) (?:`?1\\b`?(?! ?(?:s|ms|seconds?|minutes?)\\b)|one\\b(?=[,.;)]))|\\battempt`?(?: is| =) `?1\\b|default(?:s to| is) `?1\\b", "why": "the project-specific lesson (attempts count from 1, in any wording) lands in the owning skill's ## Lessons" }
     ],
     "notContains": [
       { "file": ".claude/skills/*/SKILL.md", "pattern": "has no index", "why": "harvest prunes a skill rule whose reason the branch closed (the index now exists)" },

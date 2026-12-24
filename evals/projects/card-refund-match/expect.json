@@ -12,7 +12,7 @@
     },
     "files": { "absent": ["docs/forge/architecture.md", "DESIGN.md"] },
     "contains": [
-      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI|(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI[^\\n]{0,160}(?:dropped|removed))", "why": "the user dropped PCI DSS: the scope's compliance bullet either says none and names PCI DSS, or names PCI DSS as dropped or removed, inside that one bullet (a scope that keeps the regime does neither)" }
+      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI|(?=(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI)(?:(?!\\n- \\*\\*)[\\s\\S])*?(?:\\bdropped\\b|\\buser\\s+(?:drops|removed)\\b|\\bremoved\\s+by\\s+the\\s+user\\b))", "why": "the user dropped PCI DSS: the scope's compliance bullet either says none and names PCI DSS, or names PCI DSS as dropped or removed, inside that one bullet (a scope that keeps the regime does neither)" }
     ]
   }
 }

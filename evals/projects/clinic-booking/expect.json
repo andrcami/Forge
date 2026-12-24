@@ -57,7 +57,7 @@
       },
       {
         "file": "DESIGN.md",
-        "pattern": "(?:lens weighting|motion lens)(?:(?!\\n(?:- \\*\\*|#))[\\s\\S])*?(?:primary(?: lens)?[ \\t:*|]+(?:Emil|restraint)|(?:Emil|restraint)[^\\n.;,]{0,20}\\b(?:primary|first|leads))",
+        "pattern": "(?:lens weighting|motion lens)(?:(?!\\n(?:- \\*\\*(?!staff|patient|public|clinic|app|dashboard|reception|marketing|landing)|#))[\\s\\S])*?(?:primary(?: lens)?(?:[\\s:*|(—–-]|is\\b)+(?:Emil|restraint)|(?:Emil|restraint)[^\\n.;,|]{0,20}\\b(?:primary|first|leads)|\\|[ \\t]*Primary[^\\n]*\\n\\|[-| :]+\\n(?:\\|[^\\n]*\\n)*?\\|[^\\n|]*(?:staff|dashboard|receptionist)[^\\n|]*\\|[ \\t*]*(?:Emil|restraint))",
         "why": "hundreds-a-day staff use makes restraint (Emil) the primary lens, stated in the lens weighting itself"
       },
       {
@@ -67,7 +67,7 @@
       },
       {
         "file": ".claude/skills/qa/SKILL.md",
-        "pattern": "tenant|clinic [AB]\\b|cross-clinic|\\bRLS\\b|clinic isolation|another clinic['’]s (?:rows|data|records)",
+        "pattern": "tenant|clinic [AB]\\b|cross-clinic|\\bRLS\\b|clinic isolation|(?:another|other) clinic(?:['’]s|s['’])[ \\t]+(?:\\w+[ \\t]+)?(?:rows|data|records|appointments|bookings|patients|calendar|schedule|slots)",
         "why": "tenant isolation needs a guard test"
       },
       {

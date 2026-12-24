@@ -22,38 +22,25 @@
   and a real `forge optional install context-mode` was run against a temp
   HOME in four cases, all as designed (PR #77).
 - Eval samples cover the lockfile-only review panel (PR #66).
+- On Windows the current-folder lookup is off for the CLI, both spawning hooks,
+  the evals runner and `pin-check`: the flag must be set on the Node process
+  itself, because libuv reads it from the parent. `where.exe` ignores the flag,
+  so `src/claude-bin.ts` runs its lookups from System32. A `windows` CI job
+  tests this (PR #80, 0.25.6).
+- The `about` text in `references/optional-plugins.json` says when Install
+  stops and how to remove an old unpinned marketplace (PR #78, 0.25.5).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `fix-gh-cwd-lookup` (0.25.6) — on Windows a program started by bare name (`git`,
-  `gh.exe`, `claude`) runs from the current folder before PATH unless
-  `NoDefaultCurrentDirectoryInExePath` is set on the Node process itself: libuv
-  reads it from the parent, so the flag in a child env does nothing (except for
-  a child that looks up programs itself, such as cmd.exe under `shell: true`).
-  Claude Code sets the flag in its own shell, which hid this. #75 added
-  `guardExeLookup()` (`src/child-env.ts`) at the CLI entry; this branch also
-  calls it in the evals runner and `pin-check`, sets the flag on `process.env`
-  in both spawning hooks, and corrects the child-env comment. `where.exe` ignores
-  the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
-  `src/claude-bin.ts` now runs its lookups from System32 (admin-only), with
-  `where.exe` named by full path. Tests plant `gh.exe` and `git.exe` (CLI,
-  lesson-checkpoint hook) and `claude.exe` (claude-bin) and fail without each
-  fix; the update-check hook, evals runner and `pin-check` have tests that the
-  flag is set before anything spawns. A new `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
-  `restraint first|leads|lens` as well as `Emil`.
-- `optional-about-text` (0.25.5) — the `about` text in
-  `references/optional-plugins.json` now says Install checks the tag with
-  `git ls-remote` first, and that an old unpinned marketplace makes Install
-  stop at the checkout check, with the remove hint. Text only.
 - `eval-throwaway-regime` — eval samples for compliance activation:
   `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
   drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
-  `run-tracker` (HIPAA implied, removed). The stock-holds `None.` check is
-  bounded to its section. Four checks in `harvest-lessons`,
-  `adopt-go-service` and `clinic-booking` now accept every correct wording and
-  match only in the place that proves the rule. PR #79 (0.25.7).
+  `run-tracker` (HIPAA considered, ruled out). The stock-holds `None.` check is
+  bounded to its section. Five checks in `harvest-lessons`,
+  `adopt-go-service` and `clinic-booking` now accept more correct wordings; the
+  flow-map and motion checks are bound to their section. PR #79 (0.25.7).
 
 ## Next
 
