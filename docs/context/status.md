@@ -12,6 +12,8 @@
 - The dashboard fits a 390px screen on every tab (PR #70). Optional plugins
   (context-mode) are in the README, `/forge:setup`, `forge optional` and the
   Companions tab (PR #71).
+- Library lesson `adopt-say-asbuilt-changes-no-code` now starts with a
+  command verb (rewritten in place with `forge lessons merge`).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
@@ -47,16 +49,14 @@
 
 Open follow-ups, in priority order.
 
-1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
-   style warning: its rule starts with "Before", not a command verb.
-2. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+1. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
    - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
      test runs a real `claude plugin install`. Run `forge optional install
      context-mode` once by hand against a temp home folder.
    - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
      by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
      path, and contrast (`design-system` review gate).
-3. **`optional-plugins.json` `about` text is incomplete** (origin: review of
+2. **`optional-plugins.json` `about` text is incomplete** (origin: review of
    `eval-pattern-pin`, SUGGEST) — it says an unpinned marketplace that was
    already added is skipped, but not that Install then stops at the checkout
    check (`src/optional.ts`, README says it). Add one sentence. `references/`
