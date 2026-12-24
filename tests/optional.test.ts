@@ -355,6 +355,22 @@ describe('dashboard: optional plugins', () => {
     expect(calls).toEqual([])
   })
 
+  it('runs nothing for a plugin that a project has installed too: the remove would delete its data', async () => {
+    const calls: string[][] = []
+    const both = (version: string) => [{ scope: 'user', version }, { scope: 'project', projectPath: '/work/app', version }]
+    await installedAs({ 'context-mode@context-mode': both('1.0.89'), 'taste-skill@taste-skill': both('0.0.1') })
+    await start(async a => { calls.push(a); return '' })
+    for (const [path, name] of [['optional', 'context-mode'], ['companions', 'taste-skill']]) {
+      const res = await send(`/api/${path}/upgrade`, 'POST', { name })
+      expect(res.status).toBe(409)
+      expect(res.json().code).toBe('not-offered')
+      expect(res.json().error).toContain(`installed in project scope (/work/app)`)
+      expect(res.json().error).toContain(`claude plugin uninstall ${name}@${name} --scope project --keep-data`)
+    }
+    expect(calls).toEqual([])
+    expect(optionalRows(home).find(r => r.name === 'context-mode')!.command).toMatch(/^claude plugin uninstall context-mode@context-mode --scope project --keep-data && /)
+  })
+
   it('answers 409 and runs nothing when the run that held the lock had upgraded the companion', async () => {
     const calls: string[][] = []
     const taste = companionRows(home, home).find(r => r.name === 'taste-skill')!

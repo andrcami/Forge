@@ -4,9 +4,10 @@
  * Upgrade button.
  *
  * A plugin is re-pinned (repinPlugin): it is uninstalled with its data folder
- * kept, its marketplace is removed and added again at the tested tag, the pin and the checkout are checked (installOptional), then the
- * plugin is installed. A plugin marked `update` (one from a shared marketplace)
- * is updated through its marketplace instead. A skill is installed from a
+ * kept, its marketplace is removed and added again at the tested tag, the pin and
+ * the checkout are checked (installOptional), then the plugin is installed. A
+ * plugin marked `update` (one from a shared marketplace) is updated through its
+ * marketplace instead. A skill is installed from a
  * local checkout of its tested commit (after the tag check), by the pinned
  * version of the `skills` package, so what gets installed is the commit that
  * was tested and not whatever the tag names by then.
@@ -183,7 +184,7 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
     } else {
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
       out.push(...await repinPlugin(repin, runCli, runners.lsRemote, runners.checkoutHead,
-        r.state !== 'missing', () => reread()?.state === 'missing', 'references/companions.json'))
+        { installed: r.state !== 'missing', other: r.otherScope, missing: () => reread()?.state === 'missing' }, 'references/companions.json'))
     }
   }
   const after = reread()

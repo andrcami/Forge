@@ -36,6 +36,9 @@ export interface OptionalPlugin {
   pin?: { tag: string; commit: string; checked: string }
 }
 
+/** Where a plugin is installed when that is not the user scope: 'project' or 'local', and the project's folder. */
+export interface InstallScope { scope: string; project?: string }
+
 export interface OptionalRow {
   name: string; repo: string; plugin: string; why: string; note?: string
   /** 'behind': installed, and older than the pinned release */
@@ -44,6 +47,8 @@ export interface OptionalRow {
   pinned: string | null
   /** the installed version, when Claude Code records one */
   installed: string | null
+  /** an install outside the user scope, which an upgrade cannot replace */
+  otherScope?: InstallScope
   /** the install or upgrade steps as one command line, for people who run it themselves */
   command: string
 }
@@ -68,11 +73,21 @@ function installedPlugins(home: string): Map<string, { version: string; commit: 
   return out
 }
 
+/** The first install of `name@marketplace` outside the user scope, when there is one. */
+export function otherScopeOf(home: string, id: string): InstallScope | undefined {
+  const v = readJson(join(home, '.claude', 'plugins', 'installed_plugins.json'))?.plugins?.[id]
+  const e = (Array.isArray(v) ? v : [v]).find(e => typeof e?.scope === 'string' && e.scope !== 'user')
+  return e && { scope: e.scope, ...(typeof e.projectPath === 'string' ? { project: e.projectPath } : {}) }
+}
+
+/** Nothing was run: the plugin is installed outside the user scope too. */
+export class OtherScope extends Error {}
+
 export const commandLine = (p: OptionalPlugin, before: string[][] = []) => [...before, ...p.install].map(step => ['claude', ...step].join(' ')).join(' && ')
 
 const marketplaceOf = (p: OptionalPlugin) => p.plugin.split('@')[1] ?? p.name
 // removing a marketplace uninstalls its plugins and deletes their data; uninstalled this way first, the data folder stays
-const uninstallStep = (p: OptionalPlugin) => ['plugin', 'uninstall', p.plugin, '--keep-data']
+const uninstallStep = (p: OptionalPlugin, other?: InstallScope) => ['plugin', 'uninstall', p.plugin, ...(other ? ['--scope', other.scope] : []), '--keep-data']
 const removeStep = (p: OptionalPlugin) => ['plugin', 'marketplace', 'remove', marketplaceOf(p)]
 
 /** Each optional plugin and whether it is installed on this machine. Local files only. */
@@ -82,12 +97,14 @@ export function optionalRows(home: string = homedir(), root: string = ROOT): Opt
     const at = installed.get(p.plugin)
     // the commit decides when it is the pinned one: a release can carry an old number in its manifest
     const behind = !!at && !!p.pin && at.commit !== p.pin.commit.toLowerCase() && (compareInstalled(at.version, p.pin.tag) ?? 0) < 0
+    const other = at && otherScopeOf(home, p.plugin)
     return {
       name: p.name, repo: p.repo, plugin: p.plugin, why: p.why, ...(p.note ? { note: p.note } : {}),
       state: !at ? 'not installed' : behind ? 'behind' : 'installed',
       installed: at?.version || null,
       pinned: p.pin?.tag ?? null,
-      command: commandLine(p, behind ? [uninstallStep(p), removeStep(p)] : []),
+      command: commandLine(p, behind ? [uninstallStep(p, other), removeStep(p)] : []),
+      ...(other ? { otherScope: other } : {}),
     }
   })
 }
@@ -178,15 +195,20 @@ export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
  * `installed`), its marketplace is removed and added again at the pinned tag, and
  * the plugin installed from there. The pin is checked first: offline or a moved
  * tag must leave everything in place. A failed uninstall stops the run, because
- * the remove would then delete the data. Claude Code deletes the plugin's saved
+ * the remove would then delete the data; so does an install in another scope,
+ * which the uninstall leaves in place. Claude Code deletes the plugin's saved
  * options either way. Returns each step with its output; a failure throws with
  * the output so far, and says so when `missing` finds an installed plugin gone.
  */
-export async function repinPlugin(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync, checkoutHead: CheckoutHead, installed: boolean, missing: () => boolean, pinFile?: string): Promise<string[]> {
+export async function repinPlugin(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync, checkoutHead: CheckoutHead, at: { installed: boolean; other?: InstallScope; missing: () => boolean }, pinFile?: string): Promise<string[]> {
+  const { installed, other, missing } = at
+  if (installed && other) {
+    throw new OtherScope(`Nothing was run: ${p.name} is installed in ${other.scope} scope${other.project ? ` (${other.project})` : ''}, and an upgrade would delete its data. In that project, run \`claude ${uninstallStep(p, other).join(' ')}\`, then try again.`)
+  }
   await checkPin(p, lsRemote, pinFile)
   const out: string[] = []
   const failed = (e: unknown) => new Error([
-    installed && missing() ? `${p.name} is not installed any more: it was uninstalled for the upgrade, and a later step failed. Install it again when the cause below is fixed.` : '',
+    installed && missing() ? `${p.name} is not installed any more: it was uninstalled for the upgrade, and the upgrade did not finish. Install it again when the cause below is fixed.` : '',
     ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
   if (installed) {
     out.push(`$ claude ${uninstallStep(p).join(' ')}`)
@@ -234,7 +256,7 @@ export async function upgradeOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
   if (!p.pin) throw new Error(`${p.name} has no pinned release to upgrade to`)
   const before = reread()
   if (before?.state !== 'behind') throw notBehind(p.name, before)
-  const out = await repinPlugin(p, run, lsRemote, checkoutHead, true, () => reread()?.state === 'not installed')
+  const out = await repinPlugin(p, run, lsRemote, checkoutHead, { installed: true, other: before.otherScope, missing: () => reread()?.state === 'not installed' })
   const row = reread() ?? null
   const ok = row?.state === 'installed'
   return {

@@ -15,7 +15,7 @@ import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
-import { gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, NotBehind, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
+import { gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, NotBehind, OtherScope, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { NotOffered, upgradeIfOffered, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
 import { INSTALL_RUNNING, InstallRunning, withInstallLock } from '../install-lock.js'
@@ -361,6 +361,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         const output = await withInstallLock(deps.home, () => installOptional(plugin, runCli, lsRemote, checkoutHead))
         return json(res, 200, { ok: true, output, row: row() ?? null })
       } catch (e) {
+        if (e instanceof OtherScope) return json(res, 409, { error: e.message, code: 'not-offered' })
         if (e instanceof NotBehind) return notOffered() // upgraded by the run that held the lock
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING) // the CLI runs one
         return json(res, 502, { error: message(e) })
@@ -390,6 +391,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         }, () => companions().find(r => r.name === name)))
         return json(res, 200, { ok: true, ...outcome })
       } catch (e) {
+        if (e instanceof OtherScope) return json(res, 409, { error: e.message, code: 'not-offered' })
         if (e instanceof NotOffered) return notOffered() // upgraded by the run that held the lock
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING)
         return json(res, 502, { error: message(e) })

@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.9: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.10: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -91,20 +91,23 @@
   four checks tie the removal, the regime or the data to the right words, so
   the wrong wordings that the review found fail. Build stops and names the
   missing files when a write is refused twice.
-
-## In flight
-
-- `eval-realtime-brief` (0.26.9) — the `realtime-contradiction` brief says when
+- Realtime brief (PR #89, 0.26.9): the `realtime-contradiction` brief says when
   a cut resolves the contradiction, so architect no longer has to guess whether
   the user accepted it. The `about` text in `references/optional-plugins.json`
   covers `behind` and Upgrade.
+
+## In flight
+
 - `keep-plugin-data` (0.26.10) — a re-pin uninstalls the plugin with
   `--keep-data` first, so its data folder stays; a failed uninstall stops the
-  run before anything is removed. The companion upgrade reads the row again
+  run before anything is removed, and so does an install in project or local
+  scope, whose data the removal would delete. The companion upgrade reads the row again
   inside the install lock (`upgradeIfOffered`). Left: Claude Code still deletes
   the options and secrets set for the plugin, with or without `--keep-data`, and
   has no way to change a marketplace's tag without removing it (checked with
-  2.1.347). The page, the command and the README say so.
+  2.1.347). The page, the command and the README say so (secrets: the README). The
+  `about` text in `references/optional-plugins.json` still says that the data is
+  deleted: change it in the next PR that runs the evals.
 
 ## Next
 

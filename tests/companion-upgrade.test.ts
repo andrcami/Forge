@@ -79,6 +79,13 @@ describe('companion upgrade: steps', () => {
     expect(cli.length).toBe(1)
   })
 
+  it('stops after a time limit on the marketplace remove, and says that the plugin is gone', async () => {
+    const { r, cli } = runners()
+    r.runCli = async a => { cli.push(a); if (a[2] === 'remove') throw new ProgramTimeout('claude timed out after 120s'); return 'ok' }
+    await expect(upgradeCompanion(TASTE, r, () => ({ ...TASTE, state: 'missing' }))).rejects.toThrow(/^taste-skill is not installed any more[\s\S]*timed out/)
+    expect(cli.map(c => c[1])).toEqual(['uninstall', 'marketplace'])
+  })
+
   it('does not uninstall a plugin that is missing', async () => {
     const { r, cli } = runners()
     await upgradeCompanion(rowOf('taste-skill', { state: 'missing', installed: null }), r, () => undefined)
@@ -266,6 +273,8 @@ describe('companion rows', () => {
     expect(row({ version: TASTE.tag.slice(1), gitCommitSha: TASTE.commit }).shown).toBeUndefined()
     expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) })).toMatchObject({ state: 'behind', installed: '2.1.0' })
     expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) }).shown).toBeUndefined()
+    expect(row({ version: '2.1.0', scope: 'user' }).otherScope).toBeUndefined()
+    expect(row({ version: '2.1.0', scope: 'local', projectPath: '/p' }).otherScope).toEqual({ scope: 'local', project: '/p' })
   })
 })
 
