@@ -91,7 +91,7 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
-const BUSY = 'work is still running here (an install, an upgrade, Optimise, Apply or a library sync)'
+const BUSY = 'work is still running here (an install, an upgrade, Optimise, Apply, or a library sync or switch)'
 const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 

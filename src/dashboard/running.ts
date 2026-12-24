@@ -72,14 +72,18 @@ function call(url: string, method: 'GET' | 'POST', path: string, headers: Record
     let target: URL
     try { target = new URL(url) } catch { return done(null) }
     const resolve = (answer: { status: number; body: any } | null) => { clearTimeout(limit); done(answer); req.destroy() }
+    let req: ReturnType<typeof request>
+    try {
+      req = request({
+        host: '127.0.0.1',
+        port: target.port,
+        path,
+        method,
+        headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': tokenOf(target), ...headers },
+      })
+    } catch { return done(null) } // a damaged token can not be sent as a header
     const limit = setTimeout(() => resolve(null), timeoutMs)
-    const req = request({
-      host: '127.0.0.1',
-      port: target.port,
-      path,
-      method,
-      headers: { host: `127.0.0.1:${target.port}`, 'x-forge-token': tokenOf(target), ...headers },
-    }, res => {
+    req.on('response', res => {
       let text = ''
       res.setEncoding('utf8').on('data', d => {
         text += d

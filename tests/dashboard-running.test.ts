@@ -210,6 +210,10 @@ describe('isHealthy', () => {
     expect(Date.now() - from).toBeLessThan(3000)
   })
 
+  it('is false for a token that can not be sent as a header', async () => {
+    expect(await isHealthy('http://127.0.0.1:1/?t=a%0Ab')).toBe(false)
+  })
+
   it('is false for a closed port', async () => {
     const probe = createServer()
     await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))

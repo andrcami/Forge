@@ -778,7 +778,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
           const name = `the older Forge dashboard (${again.version ?? '0.26.0 or older'})`
           const result = again.older ? await stopIfIdle(io.home, again) : 'current'
           if (result !== 'stopped') {
-            if (result === 'busy') io.err(`kept ${name}: work is still running there (an install, an upgrade, Optimise, Apply or a library sync). Run this again when it is done to get ${FORGE_VERSION}.`)
+            if (result === 'busy') io.err(`kept ${name}: work is still running there (an install, an upgrade, Optimise, Apply, or a library sync or switch). Run this again when it is done, or use Stop in its page first, to get ${FORGE_VERSION}.`)
             if (result === 'failed') io.err(`${name} did not stop. Use Stop in its page, then run this again to get ${FORGE_VERSION}.`)
             reuse(again.url)
             return 0

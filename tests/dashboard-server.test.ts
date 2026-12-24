@@ -731,7 +731,7 @@ describe('forge dashboard (CLI)', () => {
       expect(b.err.join('\n')).toMatch(/did not stop/)
       expect(existsSync(join(home, '.claude', 'forge', 'dashboard.lock'))).toBe(false)
     } finally { await old.close() }
-  })
+  }, 20_000) // it waits out the whole 4 s that an older server gets to stop
 
   describe('while another start holds the lock', () => {
     const lock = () => join(home, '.claude', 'forge', 'dashboard.lock')
