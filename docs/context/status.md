@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.0: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.1: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -29,54 +29,32 @@
   tests this (PR #80, 0.25.6).
 - The `about` text in `references/optional-plugins.json` says when Install
   stops and how to remove an old unpinned marketplace (PR #78, 0.25.5).
+- Compliance activation has eval samples: `card-refund-match`,
+  `newsletter-signups` and `run-tracker` (PR #79).
+- Each companion has an Upgrade or Install button on the Companions tab, and
+  `forge companions upgrade <name>`; the target is the tested version only
+  (`src/companion-upgrade.ts`). A real run by hand upgraded `taste-skill` and
+  installed `archify` on Windows (PR #79, 0.26.0).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `eval-throwaway-regime` — eval samples for compliance activation:
-  `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
-  drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
-  `run-tracker` (HIPAA considered, ruled out). The stock-holds `None.` check is
-  bounded to its section. Five checks in `harvest-lessons`,
-  `adopt-go-service` and `clinic-booking` now accept more correct wordings; the
-  flow-map and motion checks are bound to their section. PR #79.
-- `companion-upgrade` (0.26.0, ships in PR #79) — Upgrade/Install button on each companion on
-  the Companions tab, and `forge companions upgrade <name>`. Target is the
-  tested tag only. Plugins re-pin their marketplace to the tested tag; superpowers
-  updates through its marketplace; a skill is installed from a checkout of its
-  tested commit by `skills@1.9.0`. Real run by hand against a temp HOME, on
-  Windows (2026-12-24):
-  - `taste-skill`: installed at v2.5.1 (`claude plugin marketplace add
-    leonxlnx/taste-skill#v2.5.1`, `claude plugin install`), `forge companions`
-    showed BEHIND. `forge companions upgrade taste-skill` ran marketplace
-    remove (also uninstalled the plugin), marketplace add `#v2.6.0`, plugin
-    install, then printed `Now at v2.6.0. Start a new Claude Code session to
-    load it.`, exit 0.
-  - `archify`: printed the git clone (`--no-checkout --filter=blob:none`),
-    `checkout --detach 50e924b...`, `rev-parse HEAD` (= tested commit), then
-    `npx skills@1.9.0 add ./checkout/archify --skill archify -g -a claude-code
-    -y` (Found 6 skills, installed to `~\.claude\skills\archify`), then `Now at
-    v3.4.0. Start a new Claude Code session to load it.`, exit 0. The whole run
-    took 19 s, so the 120 s npx timeout is not close. The `checkout\archify`
-    folder was gone afterwards.
-  - The server and the CLI refuse an upgrade that the card does not offer
-    (`upgradeOffered`). Open review findings are under Next.
+- `eval-checks-build-drop` (0.26.1) — build checks its files on disk before the
+  handoff and on a resume, and writes each file with its own Write call. Cause
+  of the lost `docs/context/status.md`: one refused command held 16 files, 15
+  were written again, and the summary listed all 16 from memory. Four eval
+  checks accept more correct wordings: `run-tracker`, `harvest-lessons`,
+  `card-refund-match` and `stock-holds`.
 
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Build drops a file after a refused batch write** — the build wrote 16
-   files in one 22 KB heredoc; the eval approver refused it; the build rewrote
-   the files with Write but left out `docs/context/status.md`, and the resume
-   said nothing was left. Seen once in 3 `run-tracker` runs
-   (eval-throwaway-regime). Fix in `skills/build/SKILL.md`: write files one at
-   a time, or check each file after a refused command. Needs a full eval run.
-2. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
+1. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
    that the "predates the framework sections" notice prints when a
    lockfile-only diff runs the `security` reviewer, after `5771d32`.
-3. **Companion upgrade: open review SUGGESTs** (review 62dac12, line numbers of
+2. **Companion upgrade: open review SUGGESTs** (review 62dac12, line numbers of
    541795a):
    - A plugin whose re-pin fails after `marketplace remove` stays removed, and
      the error does not say so. Install on the reloaded page restores it.
@@ -98,20 +76,8 @@ Open follow-ups, in priority order.
    - Card details: the output `pre` takes no keyboard focus, "Upgrade failed"
      also shows for Install, the stacked result is bold under 700px, and the
      Help list and glossary use old state words.
-4. **Optional plugins card shows one primary button per Install row**, against
+3. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
-5. **Four eval checks can fail a correct output** (three from the qa review of
-   eada344, not seen in a run; `stock-holds` failed once on 2026-12-24). Fix in the next PR that runs the full set:
-   - `run-tracker` scope check: "no card payments, …, US health data (PHI)"
-     (the gap stops at a comma), "no US health data" without "(PHI)", and
-     "US health data (PHI): not applicable".
-   - `harvest-lessons` skill check: "from one (PR #12)" and "attempt 1, not 0".
-   - `card-refund-match` scope check: "removed at the user's request" and "named,
-     then removed", when the line does not start with "none".
-   - `stock-holds` teardown check: "removes its container by ID, also when
-     startup fails". The generated `globalSetup` did return a teardown; the qa
-     skill did not use that word. Or make the template ask for the word
-     (`references/templates/qa-skill.md:67`).
 
 ## Drift
 

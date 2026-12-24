@@ -249,6 +249,23 @@ a generated `SKILL.md` or `CLAUDE.md`.
   the pinned Playwright Docker image for visual baselines. CI runs every layer;
   e2e uploads its report and traces on failure
 
+## Check the files on disk
+
+Write each file with its own Write call. Do not write many files in one shell
+command: when that command is refused or fails, all of its files can be missing.
+
+Do this check before the handoff, and again each time you resume a build:
+
+1. List the path of every file that this phase must leave: the `SKILL.md` of each
+   concern skill, `docs/context/status.md`, `docs/context/decisions.md`,
+   `docs/context/README.md`, `CLAUDE.md`, `docs/forge/commands.json`, the harness
+   files, and the tokens file when UI is in scope.
+2. Run `ls` with all of these paths in one command. It names each missing path.
+3. Write each missing file. Then run `ls` again, until no path is missing.
+
+Take the list of created files in your summary from this output, not from
+memory. Do not say that the build is done while a path is missing.
+
 ## Optional skill detection
 
 Detect, use when present, degrade when absent. **State which path you took.**
@@ -295,6 +312,7 @@ rule. Each rule below names the adopt item id it produces.
 - Commit `docs/forge/` and `DESIGN.md` with item `docs`.
 - When the graph was built, add its output folder (`graphify-out/`) to `.gitignore`. Item `gitignore`.
 - Write `docs/context/status.md` last, with the follow-ups. Item `status`.
+- In "Check the files on disk", check only the files of the current item, before you commit it.
 - Skip **Handoff**. There is no implementation plan.
 
 ## Handoff
