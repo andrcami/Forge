@@ -216,6 +216,18 @@ describe('two machines, and a push that failed', () => {
     expect((await simpleGit(work).raw(['rev-parse', 'main'])).trim()).toBe(kept)
   }, 20_000)
 
+  it('a write fails when the branch tracks a local branch, not the remote', async () => {
+    await gitconfig('[push]\n\tdefault = current\n')
+    await simpleGit(work).raw(['checkout', '-q', '-b', 'look', '--track', 'main'])
+    await expect(new GitStore(work, 'lessons', remote).write(third)).rejects.toThrow(/not pushed.*tracks main/s)
+  }, 20_000)
+
+  it('store init does not say to delete a clone that holds an unpushed lesson', async () => {
+    await expect(new GitStore(work, 'lessons', remote, failFirstPush()).write(lesson)).rejects.toThrow(/not pushed/)
+    await simpleGit(work).raw(['checkout', '-q', '--orphan', 'blank'])
+    await expect(initStore({ home: join(root, 'home'), repo: remote, path: work, log: () => {} })).rejects.toThrow(/do not delete it/)
+  }, 20_000)
+
   it('Sync now fails when the remote refuses the push, and makes no new branch there', async () => {
     await gitconfig('[push]\n\tdefault = current\n')
     await simpleGit(work).raw(['branch', '-m', 'main', 'master'])

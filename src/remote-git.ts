@@ -56,14 +56,14 @@ const groups = new Set<() => void>()
 let endGroups: (() => void) | null = null
 
 /**
- * Ctrl+C and kill reach Forge, but not a git in another process group: pass
+ * Ctrl+C, kill and a closed terminal reach Forge, but not a git in another process group: pass
  * them on. Node ends by itself on these signals only while nobody listens, so
  * when no one else does, the signal is sent again after this listener is gone.
  */
 function track(stop: () => void): () => void {
   groups.add(stop)
   if (!endGroups) {
-    const names = ['SIGINT', 'SIGTERM'] as const
+    const names = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
     const others = new Map(names.map(n => [n, process.listenerCount(n) > 0]))
     const stopAll = () => { for (const s of groups) s() }
     const onSignal = (name: NodeJS.Signals) => {

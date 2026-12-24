@@ -181,7 +181,11 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   const remoteEmpty = found ? (await runGit(o.path, ['ls-remote', '--heads', 'origin'])).trim() === '' : empty
   if (!remoteEmpty && !(await isBorn(o.path))) {
     // cloned while the remote was empty, or stopped early, or the remote's HEAD names a branch it lacks
-    if (!(await checkoutRemoteBranch(o.path, runGit))) throw new Error(`could not check out the library in ${o.path} — delete that folder and run this again`)
+    if (!(await checkoutRemoteBranch(o.path, runGit))) {
+      throw new Error(`could not check out the library in ${o.path} — ` + (empty
+        ? 'delete that folder and run this again'
+        : 'it may hold lessons that are not pushed, so do not delete it. Check out its main branch, then run this again'))
+    }
     empty = false
   } else if (empty) await git.raw(['checkout', '-q', '-B', 'main'])
   else {

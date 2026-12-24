@@ -44,7 +44,11 @@ export async function pushHead(repoDir: string, runGit: RemoteGit): Promise<void
   const upstream = await simpleGit(repoDir)
     .raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
     .then(s => s.trim(), () => '')
-  const branch = upstream.split('/').slice(1).join('/')
+  if (upstream && !upstream.startsWith('origin/')) {
+    // it tracks a branch of this same clone, so a bare push would go nowhere and report success
+    throw new Error(`the branch checked out in ${repoDir} tracks ${upstream}, not a branch of origin — check out the library's main branch there.`)
+  }
+  const branch = upstream.slice('origin/'.length)
   await runGit(repoDir, branch ? ['push', 'origin', `HEAD:refs/heads/${branch}`] : ['push'])
 }
 
