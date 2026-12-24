@@ -203,6 +203,13 @@ describe('apply', () => {
     expect(new Set(keys).size).toBe(keys.length)
     expect(merged.evidence).toHaveLength(2)
   })
+  it('checks the sources as the merge finds them, not as a read before it did', async () => {
+    const { dir, store } = await storeWith(a, { ...b, body: b.body + ' Edited.' })
+    const before = Object.create(store, { read: { value: async (id: string) => [a, b].find(l => l.id === id) ?? null } }) as LocalStore
+    before.merge = (into, from, check) => store.merge(into, from, check)
+    await expect(apply(toProposal([a, b], mergeReply()), before)).rejects.toThrow('lessons changed since')
+    expect((await readdir(dir)).sort()).toEqual([`${a.id}.md`, `${b.id}.md`].sort())
+  })
   it('refuses when a source body changed on disk, and writes nothing', async () => {
     const { dir, store } = await storeWith(a, b)
     const p = toProposal([a, b], mergeReply())

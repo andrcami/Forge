@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { access, mkdir, readFile, readdir, rm, writeFile, copyFile } from 'node:fs/promises'
-import { dirname, join, relative, isAbsolute } from 'node:path'
+import { dirname, join, relative, isAbsolute, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { simpleGit } from 'simple-git'
 import { LocalStore } from './store/local.js'
 import { parseLesson } from './lesson.js'
 import type { StoreConfig } from './store/types.js'
 import { FIRST_CONTACT_MS, GitTimeout, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
+import { withLibraryLock, withLock } from './store/lock.js'
 import { checkoutRemoteBranch, isBorn, pullLibrary, pushHead } from './store/remote.js'
 
 const run = promisify(execFile)
@@ -151,6 +152,17 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   const runGit = o.runGit ?? remoteGit
   const remote = await resolveRemote(o.repo, !!o.create, o.log, o.runGh ?? ghRunner, runGit)
 
+  // Beside the folder, not in it: until the clone is whole there is no safe place inside.
+  const found = await withLock(`${resolve(o.path)}.forge-lock`, () => ensureClone(o, remote, runGit))
+  await withLibraryLock(o.path, () => prepareClone(o, found, runGit))
+
+  const store: StoreConfig = { backend: 'git', path: o.path, remote, subdir: 'lessons' }
+  o.log(`config written: ${await writeConfig(o.home, store, !!o.force, o.log, o.projectDir)}`)
+  return store
+}
+
+/** Clones the library into `o.path`, or checks the clone that is there. True when there was one. */
+async function ensureClone(o: InitOptions, remote: string, runGit: RemoteGit): Promise<boolean> {
   const found = await exists(join(o.path, '.git'))
   if (found) {
     const origin = (await simpleGit(o.path).getRemotes(true)).find(r => r.name === 'origin')?.refs.fetch
@@ -173,7 +185,11 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     }
     o.log(`cloned ${remote} → ${o.path}`)
   }
+  return found
+}
 
+/** Brings a clone up to date, seeds an empty library, imports lessons, and pushes. Runs under the library lock. */
+async function prepareClone(o: InitOptions, found: boolean, runGit: RemoteGit): Promise<void> {
   const git = simpleGit(o.path)
   // no commits anywhere: a freshly created repo (git exits silently non-zero on an unborn HEAD)
   let empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
@@ -236,8 +252,4 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     o.log(!committed ? 'pushed the commits that an earlier run left'
       : imported ? `imported ${imported} lessons, committed and pushed` : 'initialised the library, committed and pushed')
   }
-
-  const store: StoreConfig = { backend: 'git', path: o.path, remote, subdir: 'lessons' }
-  o.log(`config written: ${await writeConfig(o.home, store, !!o.force, o.log, o.projectDir)}`)
-  return store
 }

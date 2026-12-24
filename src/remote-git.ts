@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { withNoCwdExe } from './child-env.js'
 import { systemRoot } from './dashboard/system-root.js'
+import { noteGit } from './store/lock.js'
 
 export const REMOTE_GIT_MS = 120_000
 /** For the first contact with a remote (setup): a clone, or a browser sign-in with a second factor. */
@@ -90,6 +91,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
     const windows = process.platform === 'win32'
     const group = !windows && ownGroup
     const child = spawn('git', args, { cwd, windowsHide: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv() })
+    noteGit(child.pid ?? null)
     let stdout = '', stderr = '', timedOut = false, exited = false
     let last: NodeJS.Timeout | undefined, output: NodeJS.Timeout | undefined
     child.stdout.setEncoding('utf8').on('data', d => { stdout += d })
@@ -120,6 +122,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
       if (timedOut && group) signal('SIGKILL') // a helper that ignored SIGTERM
       clearTimeout(output)
       untrack()
+      if (exited) noteGit(null)
       clearTimeout(limit)
       clearTimeout(last)
       child.stdout.destroy()

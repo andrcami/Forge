@@ -980,14 +980,12 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       if (!file) throw new UsageError('lessons write needs a lesson file')
       const lesson = parseLesson(await readFile(resolve(io.cwd, file), 'utf8'))
       for (const w of styleWarnings(lesson.body)) io.err(`style: ${w}`)
-      const before = await store.read(lesson.id)
-      await store.write(lesson)
-      const after = await store.read(lesson.id)
-      const id = after?.id ?? lesson.id
+      const { before, after } = await store.write(lesson)
+      const id = after.id
       const via = id !== lesson.id ? ` (${lesson.id} was merged into it)` : ''
-      const outcome = !before ? `added ${id} as ${after?.status}`
-        : before.status !== after?.status ? `promoted ${id}: ${before.status} → ${after?.status}${via}`
-        : `updated ${id} (${after?.status}, ${after?.evidence.length} evidence)${via}`
+      const outcome = !before ? `added ${id} as ${after.status}`
+        : before.status !== after.status ? `promoted ${id}: ${before.status} → ${after.status}${via}`
+        : `updated ${id} (${after.status}, ${after.evidence.length} evidence)${via}`
       io.out(`${outcome}${config.store.backend === 'git' && config.store.remote ? ' — committed and pushed' : ''}`)
       return 0
     }
