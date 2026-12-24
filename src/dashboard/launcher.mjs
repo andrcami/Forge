@@ -283,6 +283,7 @@ export async function launch(deps) {
     }
 
     await mkdir(forgeDir, { recursive: true }) // the child's output goes to the log in here
+    const before = await readRunning(home)
     const child = deps.spawnChild(node, [tsx, cli, 'dashboard'], { cwd: root, detached: true, windowsHide: true, logPath })
     /** @type {number | undefined} */
     let exitCode
@@ -291,7 +292,10 @@ export async function launch(deps) {
     const deadline = now() + START_LIMIT_MS
     for (;;) {
       const running = await readRunning(home)
-      if (running && await deps.isHealthy(running.url)) return 'running'
+      // The child may replace a server that was already up with a newer one: that
+      // server counts only once the child has exited 0, which means it reused it.
+      const settled = running?.startedAt !== before?.startedAt || exitCode === 0
+      if (running && settled && await deps.isHealthy(running.url)) return 'running'
       if (exitCode !== undefined && exitCode !== 0) {
         return await fail(`The Forge dashboard process exited with code ${exitCode} before it answered. Its output is above.`)
       }

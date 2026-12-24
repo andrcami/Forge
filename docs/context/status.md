@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.0: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.1: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -34,34 +34,17 @@
 
 ## In flight
 
-- `eval-throwaway-regime` — eval samples for compliance activation:
-  `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
-  drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
-  `run-tracker` (HIPAA considered, ruled out). The stock-holds `None.` check is
-  bounded to its section. Five checks in `harvest-lessons`,
-  `adopt-go-service` and `clinic-booking` now accept more correct wordings; the
-  flow-map and motion checks are bound to their section. PR #79.
-- `companion-upgrade` (0.26.0, ships in PR #79) — Upgrade/Install button on each companion on
-  the Companions tab, and `forge companions upgrade <name>`. Target is the
-  tested tag only. Plugins re-pin their marketplace to the tested tag; superpowers
-  updates through its marketplace; a skill is installed from a checkout of its
-  tested commit by `skills@1.9.0`. Real run by hand against a temp HOME, on
-  Windows (2026-12-24):
-  - `taste-skill`: installed at v2.5.1 (`claude plugin marketplace add
-    leonxlnx/taste-skill#v2.5.1`, `claude plugin install`), `forge companions`
-    showed BEHIND. `forge companions upgrade taste-skill` ran marketplace
-    remove (also uninstalled the plugin), marketplace add `#v2.6.0`, plugin
-    install, then printed `Now at v2.6.0. Start a new Claude Code session to
-    load it.`, exit 0.
-  - `archify`: printed the git clone (`--no-checkout --filter=blob:none`),
-    `checkout --detach 50e924b...`, `rev-parse HEAD` (= tested commit), then
-    `npx skills@1.9.0 add ./checkout/archify --skill archify -g -a claude-code
-    -y` (Found 6 skills, installed to `~\.claude\skills\archify`), then `Now at
-    v3.4.0. Start a new Claude Code session to load it.`, exit 0. The whole run
-    took 19 s, so the 120 s npx timeout is not close. The `checkout\archify`
-    folder was gone afterwards.
-  - The server and the CLI refuse an upgrade that the card does not offer
-    (`upgradeOffered`). Open review findings are under Next.
+- `launcher-replace-old` (0.26.1) — after a Forge update, `forge dashboard`
+  (and so the desktop icon) stops an older running dashboard and starts the new
+  one. It keeps the same or a newer version, and one with work going. Optimise
+  suggestions not yet applied are lost with the old server. Left as is: a stale
+  `dashboard.json` sends its old token to whatever program now has the port
+  (loopback only, as before); a `git pull` that hangs keeps the old server busy
+  until the user presses Stop, because the library git calls have no timeout; and
+  no test covers the 12 s limit of a start that waits for another (origin:
+  review d738bc3). The fix is in the command, so an icon made earlier gets it
+  without `forge dashboard shortcut`. The launcher copy also changed: it now reports a new dashboard that
+  fails to start after the old one stopped; that part needs the icon made again.
 
 ## Next
 

@@ -199,6 +199,21 @@ describe('isHealthy', () => {
     expect(healthProof('abc')).not.toContain('abc')
   })
 
+  it('is false in time for a server that keeps sending bytes', async () => {
+    plain = createServer((_req, res) => {
+      const drip = setInterval(() => res.write(' '), 20)
+      res.on('close', () => clearInterval(drip))
+    })
+    await new Promise<void>(r => plain!.listen(0, '127.0.0.1', r))
+    const from = Date.now()
+    expect(await isHealthy(`http://127.0.0.1:${(plain.address() as AddressInfo).port}/?t=x`, 300)).toBe(false)
+    expect(Date.now() - from).toBeLessThan(3000)
+  })
+
+  it('is false for a token that can not be sent as a header', async () => {
+    expect(await isHealthy('http://127.0.0.1:1/?t=a%0Ab')).toBe(false)
+  })
+
   it('is false for a closed port', async () => {
     const probe = createServer()
     await new Promise<void>(r => probe.listen(0, '127.0.0.1', r))
