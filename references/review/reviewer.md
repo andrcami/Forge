@@ -28,7 +28,8 @@ already checks: lint, typecheck, format.
 For the `security` reviewer, also apply the verdict rules in
 `references/security/frameworks.md`: a compliance rule marked `gap` is a
 `WARN`; a finding with an estimated CVSS base score of 9.0 or higher is a
-`BLOCK`.
+`BLOCK`; a line that breaks an **Always on** checklist item is a `WARN` or
+higher.
 
 **Output format, exactly.** One block per finding:
 
@@ -68,7 +69,9 @@ coverage block first.
 For the `security` reviewer, add the path that runs: `security-audit` in
 guidance mode, `/security-review`, or the built-in checklist in
 `references/security/skills.md` (resolve it to an absolute path). It merges
-that output into findings in the format above.
+that output into findings in the format above. Whichever path runs, also attach
+the **Always on** items of that checklist. The reviewer checks the diff against
+them.
 
 ## Example
 

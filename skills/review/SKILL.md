@@ -96,7 +96,8 @@ the supply chain row, else no reviewer. Else:
   binding decisions it enforces.
 - The `security` reviewer uses the first path that is present:
   `security-audit` in guidance mode, then `/security-review`, then the built-in
-  checklist in `references/security/skills.md`. Say which path ran. It tags
+  checklist in `references/security/skills.md`. Say which path ran. On every
+  path it also runs the **Always on** items of that checklist. It tags
   each finding and writes the coverage table per
   `references/security/frameworks.md`.
 - When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, run

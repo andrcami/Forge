@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.6: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -75,6 +75,14 @@
 
 ## In flight
 
+- `security-checklist-gaps` (0.26.6) — five new items (12–16) in the built-in
+  security checklist: request-body fields, atomic check-and-change, workflow
+  order and amounts, uploads and deserialization, untrusted CI code and private
+  packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
+  on every path, and a break is at least a `WARN`. The gaps came from a
+  comparison with `SnailSploit/Claude-Red`; no text was copied and it is not a
+  companion (it is written for attacks on live targets). Still to do: the eval
+  receipt, `/forge:review`, the harvest. No eval sample covers items 12–16 yet.
 - `companion-upgrade-fixes` (0.26.5) — the open findings of review 62dac12.
   One install or upgrade at a time on a machine, CLI and dashboard together
   (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude

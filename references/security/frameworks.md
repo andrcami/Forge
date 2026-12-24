@@ -121,6 +121,9 @@ These add to the BLOCK, WARN, and SUGGEST rules in
   `Compliance` line. A compliance `gap` never blocks a merge alone.
 - A compliance rule that the diff does not touch gets no finding.
 - A finding with an estimated CVSS base score of 9.0 or higher is a `BLOCK`.
+- An **Always on** item of the built-in checklist in
+  `references/security/skills.md` is a named rule. A diff line that breaks it is
+  a `WARN` or higher. Write the rule as `security checklist <n>`.
 
 ## Not applicable
 
