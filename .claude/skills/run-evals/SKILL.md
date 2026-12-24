@@ -131,5 +131,9 @@ the files being merged.
 - When a `contains` check fails, read the generated file before you debug
   the skill. The phase can state the rule in words that the pattern does not
   match. In clinic-booking, the qa skill had a clinic isolation guard ("another
-  clinic's rows"), but the pattern needs `tenant`, `cross-clinic` or `RLS`.
+  clinic's rows"), but the pattern needed `tenant`, `cross-clinic` or `RLS`.
   (branch: optional-context-mode)
+- When an eval pattern names a word that only an optional skill writes, also
+  accept the same rule in the built-in words. In clinic-booking, the pattern
+  needed "Emil", but without design-motion-principles the design phase wrote
+  "restraint first". (branch: fix-gh-cwd-lookup)
