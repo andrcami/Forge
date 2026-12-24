@@ -3,10 +3,11 @@
  * steps in references/companions.json, shared by the CLI and the dashboard's
  * Upgrade button.
  *
- * A plugin is re-pinned: its marketplace is removed and added again at the
- * tested tag, the pin and the checkout are checked (installOptional), then the
- * plugin is installed. A plugin marked `update` (one from a shared marketplace)
- * is updated through its marketplace instead. A skill is installed from a
+ * A plugin is re-pinned (repinPlugin): it is uninstalled with its data folder
+ * kept, its marketplace is removed and added again at the tested tag, the pin and
+ * the checkout are checked (installOptional), then the plugin is installed. A
+ * plugin marked `update` (one from a shared marketplace) is updated through its
+ * marketplace instead. A skill is installed from a
  * local checkout of its tested commit (after the tag check), by the pinned
  * version of the `skills` package, so what gets installed is the commit that
  * was tested and not whatever the tag names by then.
@@ -20,7 +21,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { binExists, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { withNoCwdExe } from './child-env.js'
 import type { CompanionRow } from './companions.js'
-import { checkPin, installOptional, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
+import { checkPin, repinPlugin, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
 import type { LsRemoteAsync } from './pin-check.js'
 import { gitEnv } from './remote-git.js'
 import { ProgramTimeout, runProgram } from './run-program.js'
@@ -182,32 +183,27 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
       await runSteps('claude', runCli, [['plugin', missing ? 'install' : 'update', u.plugin]], out)
     } else {
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
-      // before the remove: offline or a moved tag must leave the installed marketplace in place
-      await checkPin(repin, runners.lsRemote, 'references/companions.json')
-      const failed = (e: unknown) => {
-        // the remove below can take the installed plugin with it
-        const lost = r.state !== 'missing' && reread()?.state === 'missing'
-        return new Error([lost ? `${r.name} is not installed any more: its marketplace was removed, and a later step failed. Install it again when the cause below is fixed.` : '', ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
-      }
-      const remove = ['plugin', 'marketplace', 'remove', u.marketplace]
-      const line = `$ claude ${remove.join(' ')}`
-      try {
-        out.push(line, (await runCli(remove)).trim())
-      } catch (e) {
-        if (e instanceof ProgramTimeout) { out.push(line); throw failed(e) } // it may still run
-        // not added yet, or added under another name: the add below decides
-        out.push(line, `(skipped: ${(e instanceof Error ? e.message : String(e)).trim()})`)
-      }
-      try {
-        // installOptional checks the pin again (the tag may move in between), then the checkout
-        out.push(await installOptional(repin, runCli, runners.lsRemote, runners.checkoutHead, 'references/companions.json'))
-      } catch (e) {
-        throw failed(e)
-      }
+      out.push(...await repinPlugin(repin, runCli, runners.lsRemote, runners.checkoutHead,
+        { installed: r.state !== 'missing', other: r.otherScope, missing: () => reread()?.state === 'missing' }, 'references/companions.json'))
     }
   }
   const after = reread()
   return { ...upgradeResult(r, after), output: out.filter(Boolean).join('\n'), row: after ?? null }
+}
+
+/** Nothing was run: the companion has no upgrade to offer (any more). */
+export class NotOffered extends Error {}
+
+/**
+ * Reads the row and upgrades it when an upgrade is offered. Call it inside the
+ * install lock: a run that held the lock may have upgraded the companion.
+ * A missing program is left to upgradeCompanion, which names it.
+ */
+export async function upgradeIfOffered(home: string, runners: UpgradeRunners, read: () => CompanionRow | undefined): Promise<UpgradeOutcome> {
+  const r = read()
+  if (!r) throw new NotOffered('Nothing was run: unknown companion.')
+  if (!upgradeOffered(r, home, { claude: true, npx: true })) throw new NotOffered(`Nothing was run: ${notOfferedReason(r)}.\nTo update it yourself: ${r.update}`)
+  return upgradeCompanion(r, runners, read)
 }
 
 /** What the row read after the steps says, in words. */

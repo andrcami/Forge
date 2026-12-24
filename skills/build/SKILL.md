@@ -263,10 +263,13 @@ when the build stopped before it generated a skill.
    concern skill, `docs/context/status.md`, `docs/context/decisions.md`,
    `docs/context/README.md`, `CLAUDE.md`, `docs/forge/commands.json`, the package
    manifest, `.gitignore`, the CI workflow, and the harness files. When UI is in
-   scope, add the tokens file, the fonts, and the entry page. Add each file from
-   a refused or failed command.
+   scope, add the tokens file, the entry page, and the font files that you
+   commit (an `@fontsource` package has none). Add each file from a refused or
+   failed command.
 2. Run `ls` with all of these paths in one command. It names each missing path.
-3. Write each missing file. Then run `ls` again, until no path is missing.
+3. Write each missing file. Then run `ls` again, until no path is missing. When
+   the write of a file is refused a second time, stop. Tell the user which files
+   are missing and why.
 
 Take the list of created files in your summary from this output, not from
 memory. Do not say that the build is done while a path is missing.

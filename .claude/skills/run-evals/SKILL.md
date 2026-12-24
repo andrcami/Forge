@@ -151,6 +151,10 @@ the files being merged.
 - Run the review panel before you start the full eval run on a change to
   digested files. A review fix to a digested file makes the run out of date,
   and the full set must run again. (branch: optional-about-text)
+- Review the review fixes too, before you start a full run. In PR #84 the
+  second review came after the run, and its findings cost another full run. On
+  the next branch, two reviews before the run found correct wordings that the
+  new checks rejected. (branch: eval-check-findings)
 - Print both results of the main check before a full run:
   `git merge-base --is-ancestor origin/main HEAD && echo HAS_MAIN || echo MISSING_MAIN`.
   In a plain `&&` chain a false result prints nothing and looks like success.
@@ -159,3 +163,8 @@ the files being merged.
   for it with `docker wait <container>`, and save `docker logs <container>`
   before it exits: the `--rm` container deletes its log. Do not start the run
   again; the receipt is still written. (branch: fix-gh-cwd-lookup)
+- State in a sample's brief exactly when the simulated user approves a phase.
+  If the user can refuse, say what the refusal names. In
+  realtime-contradiction, "until the contradiction is resolved" had two
+  readings. Architect then stopped with no approval and no escalation, and the
+  sample failed. (branch: eval-realtime-brief)

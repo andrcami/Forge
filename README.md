@@ -135,6 +135,12 @@ Companions tab, or run the command yourself:
 claude plugin marketplace add mksglu/context-mode#v2.2.24 && claude plugin install context-mode@context-mode
 ```
 
+When the installed one is older than the release Forge pins, the list says so.
+Press **Upgrade** on the same tab, or run `forge optional upgrade context-mode`. The upgrade keeps the
+plugin's data folder, but Claude Code deletes the options and secrets you set
+for it, so set those again. This is also true for the companion plugins that
+come from their own marketplace.
+
 Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
 once, when it is not installed.
 
@@ -147,8 +153,8 @@ check fails, it stops. A context-mode marketplace you added before without the
 pin is left as it is, so Install stops there; run
 `claude plugin marketplace remove context-mode` and install again.
 
-After the install, Forge does not check the version; later updates are yours,
-through context-mode's own `/ctx-upgrade`.
+After the install, Forge only compares the version with its pinned release. For a
+release newer than the pin, use context-mode's own `/ctx-upgrade`.
 
 ### Architecture diagrams
 

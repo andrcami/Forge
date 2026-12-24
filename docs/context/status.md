@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.7: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.11: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -79,42 +79,46 @@
   superpowers adds the official marketplace when it is not there. An error says
   so when a failed re-pin left the plugin uninstalled. The Companions tab
   announces installs, keeps focus, and has no primary button per row.
-- `forge review mark` adds the old-skill notice on a lockfile-only diff that
-  `security` reviewed. A security skill from before 0.24.0 has no supply chain
-  row, so there nobody reviews such a diff; the saved report says that and names
-  the refresh (PR #86, 0.26.6).
+- Old-skill notice (PR #86, 0.26.6): `forge review mark` adds the
+  old-skill notice on a lockfile-only diff that `security` reviewed. A security
+  skill from before 0.24.0 has no supply chain row, so there nobody reviews such
+  a diff; the saved report now says that and names the refresh.
+- Optional upgrade (PR #87, 0.26.7): an optional plugin older than its pin shows
+  "behind" and has an Upgrade button and `forge optional upgrade <name>`: the
+  re-pin steps of the companions (`repinPlugin` in `src/optional.ts`). A
+  companion at the tested commit whose manifest has another number shows both.
+- Tighter eval checks (PR #88, 0.26.8), for the review findings of 3e37068: the
+  four checks tie the removal, the regime or the data to the right words, so
+  the wrong wordings that the review found fail. Build stops and names the
+  missing files when a write is refused twice.
+- Realtime brief (PR #89, 0.26.9): the `realtime-contradiction` brief says when
+  a cut resolves the contradiction, so architect no longer has to guess whether
+  the user accepted it. The `about` text in `references/optional-plugins.json`
+  covers `behind` and Upgrade.
+- Kept plugin data (PR #90, 0.26.10): a re-pin uninstalls the plugin with
+  `--keep-data` first, so its data folder stays; a failed uninstall stops the
+  run before anything is removed, and so does an install in project or local
+  scope, whose data the removal would delete. The companion upgrade reads the row again
+  inside the install lock (`upgradeIfOffered`). Left: Claude Code still deletes
+  the options and secrets set for the plugin, with or without `--keep-data`, and
+  has no way to change a marketplace's tag without removing it (checked with
+  2.1.347). The page, the command and the README say so (secrets: the README).
 
 ## In flight
 
-- `security-checklist-gaps` (0.26.7) — five new items (12–16) in the built-in
+- `security-checklist-gaps` (0.26.11) — five new items (12–16) in the built-in
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
   with each security skill, and a break is at least a `WARN`. The `review-always-on` sample
   covers item 12; no sample covers items 13–16. Still to do: the full eval run
-  and the harvest.
+  and the harvest. The `about` text in
+  `references/optional-plugins.json` now says that an upgrade keeps the plugin's
+  data folder.
 
 ## Next
 
-Open follow-ups, in priority order.
-
-1. **Widened eval checks: open review findings** (review 3e37068). Each fix
-   changes a digested file, so it needs a full eval run. No real run produced
-   these wordings; the reviewer made them up.
-   - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
-     names no container and has no negation guard, so "does not remove the
-     container, even when tests fail" passes.
-   - WARN `stock-holds/expect.json:62`: "Containers are removed when a run
-     fails" and "remove the container in a `finally` block" fail.
-   - WARN `run-tracker/expect.json:15`: "none for PCI. No card payments, US
-     health data is stored" passes, and so does "not decided whether heart rate
-     is PHI".
-   - WARN `card-refund-match/expect.json:15`: "PCI DSS stays. GDPR removed at
-     the user's request" passes; the removal is not tied to PCI.
-   - SUGGEST `harvest-lessons/expect.json:34`: "count … from one" also matches
-     unrelated lessons.
-   - SUGGEST `skills/build/SKILL.md:269`: say what to do when a write is refused
-     again. Line 266: the fonts can come from an `@fontsource` package.
+No open follow-ups. Items marked "Left" or "Open" above stay as they are.
 
 ## Drift
 

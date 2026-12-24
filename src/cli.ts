@@ -25,7 +25,7 @@
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
  *   forge companions upgrade <name>   (re-install a companion at the version Forge was tested with)
- *   forge optional [--json] | optional install <name>   (plugins that help but Forge does not need)
+ *   forge optional [--json] | optional install|upgrade <name>   (plugins that help but Forge does not need)
  *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
  *   forge flow next [--json]               (the stage to run next)
  *   forge flow check                       (validate docs/forge/blueprint.json)
@@ -66,10 +66,10 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunGit, type RunNpx } from './companion-upgrade.js'
+import { npxRunner, upgradeIfOffered, type RunGit, type RunNpx } from './companion-upgrade.js'
 import { withInstallLock } from './install-lock.js'
-import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
-import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
+import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, type CheckoutHead, type RunCli } from './optional.js'
+import { gitLsRemote, gitLsRemoteAsync, type LsRemote, type LsRemoteAsync } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
@@ -95,7 +95,7 @@ function describeCompanions(rows: CompanionRow[]): string[] {
   const latest = (r: CompanionRow) => !looked ? ''
     : r.latestTested === null ? ' latest ?        '
     : ` latest ${(r.latest ?? '').padEnd(9)}`
-  const lines = rows.map(r => `${r.name.padEnd(26)} ${(r.installed ?? '-').padEnd(10)} tested ${r.tag.padEnd(9)}${latest(r)} ${STATE_TEXT[r.state] ?? r.state}`)
+  const lines = rows.map(r => `${r.name.padEnd(26)} ${(r.shown ?? r.installed ?? '-').padEnd(10)} tested ${r.tag.padEnd(9)}${latest(r)} ${STATE_TEXT[r.state] ?? r.state}`)
   for (const r of rows.filter(r => r.state === 'behind')) lines.push(`update ${r.name}: ${r.update}`)
   const untested = rows.filter(r => r.latestTested === false)
   for (const r of untested) lines.push(`${r.name} ${r.latest} is out; Forge is tested with ${r.tag}. Installing it is your call until Forge's pin moves.`)
@@ -208,6 +208,7 @@ const USAGE = `usage:
   forge companions upgrade <name>
   forge optional [--json]
   forge optional install <name>
+  forge optional upgrade <name>
   forge flow [--json | --mermaid]
   forge flow next [--json]
   forge flow check
@@ -645,14 +646,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const lsRemote = io.lsRemote
       const runCli = io.runCli === undefined ? cliRunner() : io.runCli
       const runNpx = io.runNpx === undefined ? npxRunner() : io.runNpx
-      // a missing program is left to upgradeCompanion, which names it
-      const runnable = 'skills' in entry.upgrade ? !!runNpx : !!runCli
-      if (runnable && !upgradeOffered(entry, io.home, { claude: !!runCli, npx: !!runNpx })) {
-        io.err(`Nothing was run: ${notOfferedReason(entry)}.\nTo update it yourself: ${entry.update}`)
-        return 1
-      }
       try {
-        const outcome = await withInstallLock(io.home, () => upgradeCompanion(entry, {
+        const outcome = await withInstallLock(io.home, () => upgradeIfOffered(io.home, {
           runCli,
           runNpx,
           runGit: io.runGit,
@@ -678,7 +673,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     }
 
     if (argv[0] === 'optional') {
-      if (argv[1] === 'install') {
+      if (argv[1] === 'install' || argv[1] === 'upgrade') {
         const name = argv[2]
         const plugin = loadOptional().find(p => p.name === name)
         if (!plugin) {
@@ -687,9 +682,23 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         }
         const run = io.runCli === undefined ? cliRunner() : io.runCli
         if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
+        const sync = io.lsRemote
+        const lsRemote: LsRemoteAsync = sync ? async (repo, flags, patterns) => sync(repo, flags, patterns) : gitLsRemoteAsync
+        const checkoutHead = io.checkoutHead ?? gitCheckoutHead(io.home)
+        const row = () => optionalRows(io.home).find(r => r.name === name)
         try {
-          const lsRemote = io.lsRemote
-          io.out(await withInstallLock(io.home, () => installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home))))
+          if (argv[1] === 'upgrade') {
+            const outcome = await withInstallLock(io.home, () => upgradeOptional(plugin, run, lsRemote, checkoutHead, row))
+            io.out(outcome.output)
+            io.out(outcome.message)
+            return 0
+          }
+          const now = row()!
+          if (now.state === 'behind') { // installing again would not move it to the pin
+            io.err(`Nothing was run: ${name} ${now.installed} is installed and older than the pinned ${now.pinned}. Run: forge optional upgrade ${name}`)
+            return 1
+          }
+          io.out(await withInstallLock(io.home, () => installOptional(plugin, run, lsRemote, checkoutHead)))
         } catch (e) {
           io.err(e instanceof Error ? e.message : String(e))
           return 1
@@ -700,9 +709,10 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const rows = optionalRows(io.home)
       if (parseArgs(argv.slice(1)).bools.has('--json')) { io.out(JSON.stringify(rows, null, 2)); return 0 }
       for (const r of rows) {
-        io.out(`${r.name.padEnd(26)} ${r.state === 'installed' ? `installed ${r.installed ?? ''}`.trim() : 'not installed'}`)
+        io.out(`${r.name.padEnd(26)} ${r.state === 'not installed' ? r.state : `installed ${r.installed ?? ''}`.trim()}${r.state === 'behind' ? `, BEHIND the pinned ${r.pinned}` : ''}`)
         io.out(`  ${r.why}`)
-        if (r.state !== 'installed') io.out(`  install: forge optional install ${r.name}   (or: ${r.command})`)
+        if (r.state !== 'installed') io.out(`  ${r.state === 'behind' ? 'upgrade' : 'install'}: forge optional ${r.state === 'behind' ? 'upgrade' : 'install'} ${r.name}   (or: ${r.command})`)
+        if (r.state === 'behind') io.out('  The upgrade keeps the data folder of the plugin, but Claude Code deletes the options set for it.')
       }
       return 0
     }

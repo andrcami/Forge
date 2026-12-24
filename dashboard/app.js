@@ -474,6 +474,7 @@ function donut(parts) {
 }
 
 const stateClass = st => (st === 'current' ? 'good' : st === 'behind' || st === 'missing' || st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
+const optionalClass = st => (st === 'installed' ? 'good' : st === 'behind' ? 'bad' : 'mut')
 const needsUpdate = r => r.update && r.state !== 'current' && r.state !== 'newer'
 
 function renderFloorRow() {
@@ -521,7 +522,7 @@ function renderFloorRow() {
   }
   for (const r of o.optional || []) {
     cc.append(h('div', { class: 'comp', 'data-optional': r.name }, h('span', { text: r.name }),
-      h('span', { class: `pill ${r.state === 'installed' ? 'good' : 'mut'}`, text: r.state === 'installed' ? 'installed' : 'optional' })))
+      h('span', { class: `pill ${optionalClass(r.state)}`, text: r.state === 'not installed' ? 'optional' : r.state })))
   }
   cc.append(h('button', { class: 'linklike small', type: 'button', text: comps.length > 6 ? `All ${comps.length} and update commands` : 'Versions and update commands',
     onclick: () => showTab('companions') }))
@@ -742,7 +743,7 @@ function renderCompanions() {
   if (!o) return
   const rows = o.companions || []
   const card = h('div', { class: 'card', id: 'companions-card' }, h('h2', { text: 'Companion skills' }),
-    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. A companion from the official marketplace gets the version the marketplace has now. Start a new Claude Code session after an upgrade.'))
+    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. A companion from the official marketplace gets the version the marketplace has now. For the other plugins, Upgrade keeps the plugin\'s data folder, but Claude Code deletes the options set for it. Start a new Claude Code session after an upgrade.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No companions reported.' })); root.append(card); return }
   const body = h('tbody')
   const busy = runGoing()
@@ -755,7 +756,7 @@ function renderCompanions() {
     body.append(h('tr', { 'data-companion': r.name },
       h('td', { text: r.name }),
       h('td', { text: r.tag }),
-      h('td', { text: r.installed || '-' }),
+      h('td', { text: r.shown || r.installed || '-' }),
       h('td', { class: 'latest', text: '...' }),
       h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
       h('td', null, action)))
@@ -824,39 +825,39 @@ function focusAfterRun(kind, name) {
 
 // Optional plugins: help in a Forge session, not needed by Forge, not part of the evals.
 // The install result survives re-renders, so a refresh does not hide what happened.
-const installs = {} // name → { running, done, output, error, busy }
-const INSTALLED = 'Installed. Start a new Claude Code session to load it.'
+const installs = {} // name → { action, running, level, message, output, error }
 
 function optionalCard(o) {
   const rows = o.optional || []
   const card = h('div', { class: 'card', id: 'optional-plugins' }, h('h2', { text: 'Optional plugins' }),
-    hint('Not needed by Forge, and not used in its evals. They help in long sessions. Each one changes every Claude Code session on this machine, not only Forge projects.'))
+    hint('Not needed by Forge, and not used in its evals. They help in long sessions. Each one changes every Claude Code session on this machine, not only Forge projects. Install and Upgrade bring the release Forge pins. Upgrade keeps the plugin\'s data folder, but Claude Code deletes the options set for it.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No optional plugins listed.' })); return card }
   const body = h('tbody')
   for (const r of rows) {
     const run = installs[r.name] || {}
-    const installed = r.state === 'installed'
-    const action = installed ? null
+    const behind = r.state === 'behind'
+    const word = behind ? 'Upgrade' : 'Install'
+    const action = r.state === 'installed' ? null
       : o.installAvailable
-        ? h('button', { class: 'btn', type: 'button', disabled: runGoing(), text: run.running ? 'Installing...' : 'Install',
-          onclick: () => installOptional(r.name) })
+        ? h('button', { class: 'btn', type: 'button', disabled: runGoing(), text: run.running ? (run.action === 'Upgrade' ? 'Upgrading...' : 'Installing...') : word,
+          onclick: () => installOptional(r.name, word) })
         : h('code', { text: r.command })
     body.append(h('tr', { 'data-optional': r.name },
       h('td', null, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noopener noreferrer', text: r.name })),
       h('td', null, h('div', { text: r.why }), r.note ? h('div', { class: 'muted small', text: r.note }) : null),
-      h('td', null, h('span', { class: `pill ${installed ? 'good' : 'mut'}`, text: installed ? `installed${r.installed ? ' ' + r.installed : ''}` : 'optional' })),
+      h('td', null, h('span', { class: `pill ${optionalClass(r.state)}`, text: r.state === 'not installed' ? 'optional' : `${r.state}${r.installed ? ' ' + r.installed : ''}` }),
+        behind ? h('div', { class: 'muted small', text: `pinned ${r.pinned}` }) : null),
       h('td', null, action)))
-    if (run.done || run.error || run.busy) {
+    if (run.message || run.error) {
       body.append(h('tr', { 'data-result': r.name }, h('td', { colspan: '4' },
-        run.busy ? h('p', { class: 'warn small', tabindex: '-1', text: RUN_GOING })
-          : run.error
-            ? h('p', { class: 'bad small', tabindex: '-1', text: 'Install failed. Run the command yourself: ' + r.command })
-            : h('p', { class: 'good small', tabindex: '-1', text: INSTALLED }),
-        run.busy || !(run.error || run.output) ? null : outputBox(r.name, run.error || run.output))))
+        run.error
+          ? h('p', { class: 'bad small', tabindex: '-1', text: `${run.action} failed. Run the command yourself: ${r.command}` })
+          : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, tabindex: '-1', text: run.message }),
+        run.error || run.output ? outputBox(r.name, run.error || run.output) : null)))
     }
   }
   card.append(tableWrap(h('table', null,
-    h('thead', null, h('tr', null, ['Plugin', 'What it does', 'State', 'Add'].map(t => h('th', { scope: 'col', text: t })))),
+    h('thead', null, h('tr', null, ['Plugin', 'What it does', 'State', 'Action'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   if (!o.installAvailable && rows.some(r => r.state !== 'installed')) {
     card.append(h('p', { class: 'muted small', text: 'The claude CLI was not found, so the dashboard cannot install. Copy the command into a terminal.' }))
@@ -864,20 +865,22 @@ function optionalCard(o) {
   return card
 }
 
-async function installOptional(name) {
+async function installOptional(name, action) {
   if (runGoing()) return
-  installs[name] = { running: true }
+  installs[name] = { action, running: true }
   const status = $('companion-status')
   status.textContent = ''
   renderCompanions()
   try {
-    const r = await api('/api/optional/install', { method: 'POST', body: { name } })
-    installs[name] = { done: true, output: r.output || '' }
+    const r = await api(action === 'Upgrade' ? '/api/optional/upgrade' : '/api/optional/install', { method: 'POST', body: { name } })
+    installs[name] = { action, level: r.level || 'done', message: r.message || 'Installed. Start a new Claude Code session to load it.', output: r.output || '' }
   } catch (e) {
-    installs[name] = lockHeld(e) ? { busy: true } : { error: errText(e) }
+    installs[name] = lockHeld(e) ? { action, level: 'warn', message: RUN_GOING }
+      : e.status === 409 ? { action, level: 'warn', message: errText(e) }
+      : { action, error: errText(e) }
   }
   await loadOverview()
-  status.textContent = `${name}: ${installs[name].busy ? RUN_GOING : installs[name].error ? 'Install failed.' : INSTALLED}`
+  status.textContent = `${name}: ${installs[name].error ? `${action} failed.` : installs[name].message}`
   if (currentTab === 'companions') {
     renderCompanions()
     focusAfterRun('optional', name)
@@ -1486,6 +1489,9 @@ function todoItems() {
   for (const r of (o.companions || []).filter(needsUpdate)) {
     const word = r.state === 'missing' ? 'Install' : 'Upgrade'
     items.push(r.offered ? [`${word} ${r.name}. `, `Press ${r.action} on the Companions tab.`] : [`${word} ${r.name}. `, 'Run ', h('code', { text: r.update })])
+  }
+  for (const r of (o.optional || []).filter(r => r.state === 'behind')) {
+    items.push([`Upgrade ${r.name}. `, ...(o.installAvailable ? ['Press Upgrade on the Companions tab.'] : ['Run ', h('code', { text: r.command }), ' This keeps the data folder of the plugin, but deletes the options set for it.'])])
   }
   for (const p of state.projects || []) {
     const e = p.state && p.state.escalation

@@ -4,7 +4,8 @@
  * The status itself comes from hooks/companion-check.mjs.
  */
 // @ts-expect-error — a plain .mjs hook, no type declarations
-import { companionStatus } from '../hooks/companion-check.mjs'
+import { companionStatus, compareInstalled } from '../hooks/companion-check.mjs'
+import { otherScopeOf, type InstallScope } from './optional.js'
 import { newestTag, type LsRemote, type LsRemoteAsync } from './pin-check.js'
 
 /** The fixed steps that upgrade one companion: a plugin's marketplace and id, or the version of the `skills` package that installs a skill from a checkout of its tested commit. */
@@ -15,6 +16,10 @@ export type CompanionUpgrade =
 export interface CompanionRow {
   kind: 'plugin' | 'skill'; skill?: string; upgrade?: CompanionUpgrade
   name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
+  /** the installed version in words, when it is the tested release but its own manifest says another number */
+  shown?: string
+  /** an install outside the user scope, which a re-pin cannot replace */
+  otherScope?: InstallScope
   /** upstream's newest release tag, when looked up */
   latest?: string | null
   /** whether that release is the one Forge was tested with; null when upstream could not be read */
@@ -24,7 +29,14 @@ export interface CompanionRow {
 
 /** Each companion as installed on this machine (local files only, no network). */
 export function companionRows(home: string, cwd: string): CompanionRow[] {
-  return companionStatus({ home, cwd }) as CompanionRow[]
+  return (companionStatus({ home, cwd }) as CompanionRow[]).map(r => {
+    const otherScope = r.kind === 'plugin' && r.where ? otherScopeOf(home, r.where) : undefined
+    return {
+      ...r,
+      ...(r.state === 'current' && compareInstalled(r.installed, r.tag) ? { shown: `${r.tag} (reports ${r.installed})` } : {}),
+      ...(otherScope ? { otherScope } : {}),
+    }
+  })
 }
 
 /** One row with upstream's newest release filled in from `git ls-remote --tags` output. */

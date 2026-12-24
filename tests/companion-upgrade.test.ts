@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { spawn } from 'node:child_process'
-import type { CompanionRow } from '../src/companions.js'
+import { companionRows, type CompanionRow } from '../src/companions.js'
 import type { ClaudeBinDeps } from '../src/claude-bin.js'
 import { main } from '../src/cli.js'
 import { INSTALL_RUNNING, withInstallLock } from '../src/install-lock.js'
@@ -52,10 +52,10 @@ function runners(over: Partial<UpgradeRunners> = {}, head?: string) {
 }
 
 describe('companion upgrade: steps', () => {
-  it('re-pins a plugin: remove, add at the tested tag, check the checkout, install', async () => {
+  it('re-pins a plugin: uninstall with its data kept, remove, add at the tested tag, check the checkout, install', async () => {
     const { r, cli, remote } = runners()
     const res = await upgradeCompanion(TASTE, r, () => ({ ...TASTE, state: 'current', installed: '2.6.0' }))
-    expect(cli).toEqual([['plugin', 'marketplace', 'remove', 'taste-skill'], ['plugin', 'marketplace', 'add', 'leonxlnx/taste-skill#v2.6.0'], ['plugin', 'install', 'taste-skill@taste-skill']])
+    expect(cli).toEqual([['plugin', 'uninstall', 'taste-skill@taste-skill', '--keep-data'], ['plugin', 'marketplace', 'remove', 'taste-skill'], ['plugin', 'marketplace', 'add', 'leonxlnx/taste-skill#v2.6.0'], ['plugin', 'install', 'taste-skill@taste-skill']])
     // once before the remove, once more inside installOptional
     expect(remote).toEqual(['leonxlnx/taste-skill', 'leonxlnx/taste-skill'])
     expect(res).toMatchObject({ level: 'done', message: 'Now at v2.6.0. Start a new Claude Code session to load it.', row: { state: 'current' } })
@@ -67,9 +67,29 @@ describe('companion upgrade: steps', () => {
     const { r, cli } = runners()
     r.runCli = async a => { cli.push(a); if (a[2] === 'remove') throw new Error('not found'); return 'ok' }
     const res = await upgradeCompanion(TASTE, r, () => undefined)
-    expect(cli.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin marketplace remove', 'plugin marketplace add', 'plugin install taste-skill@taste-skill'])
+    expect(cli.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin uninstall taste-skill@taste-skill', 'plugin marketplace remove', 'plugin marketplace add', 'plugin install taste-skill@taste-skill'])
     expect(res.output).toContain('(skipped: not found)')
     expect(res.row).toBeNull()
+  })
+
+  it('stops when the uninstall fails: the remove would delete the data', async () => {
+    const { r, cli } = runners()
+    r.runCli = async a => { cli.push(a); throw new Error('is installed in project scope, not user') }
+    await expect(upgradeCompanion(TASTE, r, () => TASTE)).rejects.toThrow(/^\$ claude plugin uninstall taste-skill@taste-skill --keep-data\nis installed in project scope/)
+    expect(cli.length).toBe(1)
+  })
+
+  it('stops after a time limit on the marketplace remove, and says that the plugin is gone', async () => {
+    const { r, cli } = runners()
+    r.runCli = async a => { cli.push(a); if (a[2] === 'remove') throw new ProgramTimeout('claude timed out after 120s'); return 'ok' }
+    await expect(upgradeCompanion(TASTE, r, () => ({ ...TASTE, state: 'missing' }))).rejects.toThrow(/^taste-skill is not installed any more[\s\S]*timed out/)
+    expect(cli.map(c => c[1])).toEqual(['uninstall', 'marketplace'])
+  })
+
+  it('does not uninstall a plugin that is missing', async () => {
+    const { r, cli } = runners()
+    await upgradeCompanion(rowOf('taste-skill', { state: 'missing', installed: null }), r, () => undefined)
+    expect(cli.map(c => c[1])).toEqual(['marketplace', 'marketplace', 'install'])
   })
 
   it('refuses when the checkout is not at the tested commit', async () => {
@@ -118,7 +138,7 @@ describe('companion upgrade: steps', () => {
   })
 
   it('stops after a time limit: the step may still run, so no fallback and no next step', async () => {
-    for (const [row, kind] of [[rowOf('superpowers', { state: 'missing', installed: null }), 'update'], [TASTE, 'remove']] as const) {
+    for (const [row, kind] of [[rowOf('superpowers', { state: 'missing', installed: null }), 'update'], [TASTE, 'taste-skill@taste-skill']] as const) {
       const { r, cli } = runners()
       r.runCli = async a => { cli.push(a); throw new ProgramTimeout('claude timed out after 120s') }
       await expect(upgradeCompanion(row, r, () => row)).rejects.toThrow(/timed out/)
@@ -242,6 +262,20 @@ describe('the install lock', () => {
     expect(await withInstallLock(home, async () => 'ran')).toBe('ran')
     expect(existsSync(lock)).toBe(false)
   }, 20_000)
+})
+
+describe('companion rows', () => {
+  it('shows the tested tag beside another number in the manifest of the tested commit', () => {
+    const home = dirname(npxDir), file = join(home, '.claude', 'plugins', 'installed_plugins.json')
+    mkdirSync(dirname(file), { recursive: true })
+    const row = (e: object) => { writeFileSync(file, JSON.stringify({ plugins: { 'taste-skill@taste-skill': [e] } })); return companionRows(home, home).find(r => r.name === 'taste-skill')! }
+    expect(row({ version: '2.1.0', gitCommitSha: TASTE.commit })).toMatchObject({ state: 'current', shown: `${TASTE.tag} (reports 2.1.0)` })
+    expect(row({ version: TASTE.tag.slice(1), gitCommitSha: TASTE.commit }).shown).toBeUndefined()
+    expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) })).toMatchObject({ state: 'behind', installed: '2.1.0' })
+    expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) }).shown).toBeUndefined()
+    expect(row({ version: '2.1.0', scope: 'user' }).otherScope).toBeUndefined()
+    expect(row({ version: '2.1.0', scope: 'local', projectPath: '/p' }).otherScope).toEqual({ scope: 'local', project: '/p' })
+  })
 })
 
 describe('companion upgrade: the result', () => {
