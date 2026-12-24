@@ -17,9 +17,9 @@ bringing a companion up to date is one click.
    release Forge's evals passed with (`tag`/`commit` in
    `references/companions.json`). It never moves to a newer, untested release.
    So the button shows only while the newest upstream release *is* the tested
-   one (`latestTested === true`). When upstream has a newer untested release,
-   no button: the row keeps the copy command and says the newest release is
-   untested.
+   one. Because every step pins the tested tag explicitly (plugin
+   marketplace `#<tag>`, skill `<repo>@<tag>`), a newer untested upstream
+   release does not hide the button: Upgrade still aims at the tested one.
 3. **Plugins re-pin their marketplace to the tested tag.** Today
    `taste-skill` is pinned to `#v2.5.1` and `ui-ux-pro-max-skill` to
    `#v2.15.0`, so a marketplace update can never reach a newer tested tag; and
@@ -30,9 +30,13 @@ bringing a companion up to date is one click.
    plugin. The user accepted that this rewrites the marketplace entry and that
    the plugin is briefly uninstalled between remove and install.
 2. **Approach 3′: the existing commands, as fixed argument lists.** Plugins and
-   skills get a button (superpowers excepted, see Non-goals). Its steps are stored in
+   skills get a button. Its steps are stored in
    `companions.json` as argument arrays and run without building a shell
    string from data (security skill, child processes row).
+4. **A button on every companion that is not current.** The user asked for
+   this after seeing that the first draft left superpowers and
+   design-motion-principles without one. States `behind` and `unknown` get
+   **Upgrade**; `missing` gets **Install** (the same steps).
 
 ## Goals
 
@@ -46,14 +50,17 @@ bringing a companion up to date is one click.
 ## Non-goals
 
 - Upgrading to a release newer than the tested one.
-- Installing a missing companion (state `missing`). The copy command stays.
-  Can follow later with the same steps.
+- Moving a `newer` companion back to the tested version (a downgrade). No
+  button for `newer`.
 - Automatic or background updates. The SessionStart companion check stays
   read-only.
 - Changing which marketplace a plugin comes from. superpowers stays on
-  `claude-plugins-official` (the user's choice) and gets **no** `upgrade`
-  field and no button: re-pinning would mean leaving that marketplace. Its row
-  keeps the hint.
+  `claude-plugins-official` (the user's choice), so it does **not** re-pin:
+  its `upgrade` is `{ "update": true, "marketplace": "claude-plugins-official",
+  "plugin": "superpowers@claude-plugins-official" }`, which runs
+  `claude plugin marketplace update claude-plugins-official` then
+  `claude plugin update superpowers@claude-plugins-official`. While that
+  marketplace offers an older version, the result says so ("still behind").
 
 ## Anti-goals (a failure even if it works)
 
@@ -115,9 +122,13 @@ Read the companion's status again (`companionRows`). Answer:
 - `current` → "Now at <tag>. Start a new Claude Code session to load it."
 - `newer` → a warning, never success: "Now at <installed>, newer than the
   tested <tag>."
-- still `behind` / `unknown` → "Ran the upgrade, but <name> is at
-  <installed>, not the tested <tag>." plus the step output. Not an error: the
-  steps ran; the result is reported honestly.
+- still `behind` → "Ran the upgrade, but <name> is at <installed>, not the
+  tested <tag>." plus the step output (for superpowers, the marketplace still
+  offers the older version). Not an error: the steps ran; the result is
+  reported honestly.
+- `unknown` (a skill whose SKILL.md has no version) → "Installed <repo>@<tag>.
+  The installed version cannot be read, so the dashboard cannot confirm it."
+  Never "now at <tag>".
 
 ## Server and CLI
 
@@ -133,19 +144,19 @@ Read the companion's status again (`companionRows`). Answer:
 
 The Update column becomes the action column:
 
-- state `behind`, `latestTested === true`, the entry has `upgrade`, the
-  runner is available, and the installed copy is the one the steps replace
-  (plugin: installed key equals `upgrade.plugin`; skill: `where` is under
-  `~/.claude/skills`) → **Upgrade** button (`Upgrading...` while it runs).
-- state `behind` but the newest release is not the tested one → the
-  copy command plus "newest release untested".
+- state `behind` or `unknown` → **Upgrade**; state `missing` → **Install**
+  (`Upgrading...` / `Installing...` while it runs). Shown when the entry has
+  `upgrade`, the runner is available, and (for an installed companion) the
+  installed copy is the one the steps replace (plugin: installed key equals
+  `upgrade.plugin`; skill: `where` is under `~/.claude/skills`).
+- state `newer` or `current` → nothing.
 - no runner available → the copy command, as today.
 - After a run, a result row under the companion (as the Optional plugins card
   does), then the overview is fetched again so the State and Installed columns
   update.
 
-The button appears only after the latest-release lookup answers (it already
-runs when the tab opens), because the rule needs `latestTested`.
+The button does not wait for the latest-release lookup: the target is the
+tested tag, not the newest release.
 
 ## Tests
 
@@ -170,14 +181,15 @@ runs when the tab opens), because the rule needs `latestTested`.
 
 ## Calls made by the designer (not asked of the user)
 
-- A skill whose version cannot be read (state `unknown`, such as
-  design-motion-principles today) gets no button: after a run the dashboard
-  could not confirm the result.
+- `missing` gets an Install button with the same steps; `newer` gets none
+  (going back would be a downgrade).
 - A skill gets a button only when its copy is in `~/.claude/skills`, where
   `-g -a claude-code` writes; a project or `.agents` copy would shadow it.
 - Marketplace names are fixed in the data; the button hides when the
   installed plugin comes from another marketplace.
 - A `newer` result is a warning, not success.
+- superpowers updates through its marketplace instead of re-pinning, to keep
+  the user's choice of the official marketplace.
 
 ## Left to the builder
 
