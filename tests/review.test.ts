@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile, readFile, realpath } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { allMarkers, headSha, OLD_SECURITY_SKILL_NOTICE, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
+import { allMarkers, headSha, LOCKFILE_NOT_REVIEWED, OLD_SECURITY_SKILL_NOTICE, markHarvested, readMarker, reviewDir, reviewStatus, unharvested, writeMarker, type ReviewFinding } from '../src/review.js'
 
 let dir: string
 const dirs: string[] = []
@@ -82,6 +83,47 @@ describe('review marker', () => {
       expect(await written(['security'])).toBe('Intent: aligned\nPanel:  security\nBLOCK 0')
       await skill('# Security standard\n')
       expect(await written(['backend', 'qa'])).toBe('Intent: aligned\nPanel:  security\nBLOCK 0')
+    })
+
+    describe('when no reviewer ran', () => {
+      const REPORT = 'Intent: aligned\nPanel:  none\nBLOCK 0'
+      /** An old skill at the base, then a commit for each file name; the report as saved. */
+      const reviewed = async (files: string[], over: Record<string, unknown> = {}, body = '# Security standard\n') => {
+        await skill(body)
+        await commit(dir, 'base')
+        const from = await headSha(dir)
+        for (const f of files) { await mkdir(dirname(join(dir, f)), { recursive: true }); await commit(dir, f) }
+        const path = await writeMarker(dir, base({ panel: [], base: from, ...over }), REPORT)
+        return readFile(path.replace(/\.json$/, '.md'), 'utf8')
+      }
+
+      it('says so for a change to lockfiles only, also in a subfolder', async () => {
+        expect(await reviewed(['go.sum', 'web/package-lock.json']))
+          .toBe(`Intent: aligned\nPanel:  none\n${LOCKFILE_NOT_REVIEWED} ${OLD_SECURITY_SKILL_NOTICE}\nBLOCK 0`)
+      })
+
+      it.each<[string, string[], Record<string, unknown>, string?]>([
+        ['another file changed too', ['go.sum', 'README.md'], {}],
+        ['only docs changed', ['README.md'], {}],
+        ['nothing changed', [], {}],
+        ['the review stopped as misaligned', ['go.sum'], { verdict: 'misaligned', intent: 'misaligned' }],
+        ['another reviewer ran', ['go.sum'], { panel: ['qa'] }],
+        ['the base is not a commit', ['go.sum'], { base: 'nope' }],
+        ['the base looks like an option', ['go.sum'], { base: '--output=x' }],
+        ['the skill has a Frameworks section', ['go.sum'], {}, '# Security standard\n\n## Frameworks\n'],
+      ])('leaves the report alone when %s', async (_name, files, over, body) => {
+        expect(await reviewed(files, over, body)).toBe(REPORT)
+        // what `--output=x` would write if git took the base for an option
+        expect(existsSync(join(dir, 'x...HEAD'))).toBe(false)
+      })
+
+      it('counts files outside the current folder, whatever the git config says', async () => {
+        await reviewed(['README.md', 'web/go.sum'])
+        await simpleGit(dir).addConfig('diff.relative', 'true')
+        const from = (await simpleGit(dir).revparse(['HEAD~2'])).trim()
+        const path = await writeMarker(join(dir, 'web'), base({ panel: [], base: from }), REPORT)
+        expect(await readFile(path.replace(/\.json$/, '.md'), 'utf8')).toBe(REPORT)
+      })
     })
 
     it('does not add the notice twice', async () => {

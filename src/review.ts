@@ -71,21 +71,49 @@ function validate(m: Omit<ReviewMarker, 'sha' | 'reviewedAt' | 'harvested'>): vo
 export const OLD_SECURITY_SKILL_NOTICE =
   'Security skill predates the framework sections: run the refresh in /forge:build (Refresh an existing security skill).'
 
+/** Added when only lockfiles changed and nobody reviewed them. */
+export const LOCKFILE_NOT_REVIEWED = 'No security reviewer is recorded for this lockfile change.'
+
+const LOCKFILES = new Set([
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb', 'deno.lock',
+  'go.sum', 'go.work.sum', 'Cargo.lock', 'Gemfile.lock', 'composer.lock', 'poetry.lock', 'Pipfile.lock', 'pdm.lock', 'uv.lock',
+  'packages.lock.json', 'gradle.lockfile', 'mix.lock', 'pubspec.lock', 'Podfile.lock', 'Package.resolved', 'flake.lock', '.terraform.lock.hcl',
+  'Chart.lock', 'MODULE.bazel.lock', 'pylock.toml', 'pixi.lock', 'rebar.lock', 'paket.lock', 'Cartfile.resolved', 'buildscript-gradle.lockfile',
+])
+
+/** Whether every file changed since `base` is a lockfile. False when git cannot tell. */
+async function onlyLockfiles(cwd: string, base: string): Promise<boolean> {
+  try {
+    // the user's git config must not hide a changed file: diff.relative and diff.ignoreSubmodules can
+    const out = await simpleGit(cwd).raw(['diff', '--name-only', '--no-renames', '--no-relative', '--ignore-submodules=none', '-z', '--end-of-options', `${base}...HEAD`, '--'])
+    const files = out.split('\0').filter(Boolean)
+    return files.length > 0 && files.every(f => LOCKFILES.has(f.slice(f.lastIndexOf('/') + 1)))
+  } catch { return false }
+}
+
 /**
  * A security skill generated before the framework sections has no `## Frameworks`
  * heading. When the security reviewer ran against one, the report must say so:
  * the notice goes after the `Panel:` line, or first when there is none.
+ *
+ * Such a skill normally has no supply chain row either (both came with 0.24.0), so a
+ * change to lockfiles only gets no reviewer at all. The report then says that too.
+ * A misaligned review stops before the panel, for a reason of its own.
  */
-async function withOldSkillNotice(cwd: string, panel: string[], report: string): Promise<string> {
-  if (!panel.includes('security') || report.includes(OLD_SECURITY_SKILL_NOTICE)) return report
+async function withOldSkillNotice(cwd: string, m: Pick<ReviewMarker, 'panel' | 'verdict' | 'base'>, report: string): Promise<string> {
+  if (report.includes(OLD_SECURITY_SKILL_NOTICE)) return report
+  const reviewed = m.panel.includes('security')
+  if (!reviewed && (m.panel.length > 0 || m.verdict === 'misaligned')) return report
   const top = (await simpleGit(cwd).revparse(['--show-toplevel'])).trim()
   let skill: string
   try { skill = await readFile(join(top, '.claude', 'skills', 'security', 'SKILL.md'), 'utf8') } catch { return report }
   if (/^##\s+Frameworks\b/m.test(skill)) return report
+  if (!reviewed && !(await onlyLockfiles(cwd, m.base))) return report
+  const notice = reviewed ? OLD_SECURITY_SKILL_NOTICE : `${LOCKFILE_NOT_REVIEWED} ${OLD_SECURITY_SKILL_NOTICE}`
   const lines = report.split('\n')
   const at = lines.findIndex(l => /^Panel:/.test(l))
-  if (at < 0) return `${OLD_SECURITY_SKILL_NOTICE}\n\n${report}`
-  lines.splice(at + 1, 0, OLD_SECURITY_SKILL_NOTICE)
+  if (at < 0) return `${notice}\n\n${report}`
+  lines.splice(at + 1, 0, notice)
   return lines.join('\n')
 }
 
@@ -101,7 +129,7 @@ export async function writeMarker(cwd: string, m: Omit<ReviewMarker, 'sha' | 're
   const marker: ReviewMarker = { ...m, sha, reviewedAt: new Date().toISOString(), harvested: null }
   const path = join(dir, `${sha.toLowerCase()}.json`)
   await writeFile(path, JSON.stringify(marker, null, 2) + '\n')
-  if (report !== undefined) await writeFile(join(dir, `${sha.toLowerCase()}.md`), await withOldSkillNotice(cwd, m.panel, report))
+  if (report !== undefined) await writeFile(join(dir, `${sha.toLowerCase()}.md`), await withOldSkillNotice(cwd, m, report))
   return path
 }
 
