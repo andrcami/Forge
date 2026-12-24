@@ -116,6 +116,40 @@ Install it by following the graphify skill's own instructions. The graph is
 built through the skill (`/graphify`) and written to `graphify-out/`. Generated
 `CLAUDE.md` files mention the graph only when it was built.
 
+### Optional plugins
+
+These help in a Forge session, but Forge does not need them and its evals run
+without them. They are listed in `references/optional-plugins.json`.
+
+- [context-mode](https://github.com/mksglu/context-mode) keeps long command
+  output (test runs, diffs, logs) out of the context window. Commands run in a
+  sandbox and only a summary comes back, so long sessions compact less. Its
+  hooks apply in every Claude Code session on the machine, not only Forge
+  projects.
+
+`forge optional` shows which ones are installed. To install one, run
+`forge optional install context-mode`, press **Install** on the dashboard's
+Companions tab, or run the command yourself:
+
+```
+claude plugin marketplace add mksglu/context-mode#v2.2.24 && claude plugin install context-mode@context-mode
+```
+
+Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
+once, when it is not installed.
+
+The marketplace is added at a pinned release tag (`#v2.2.24`), so Install gets
+that release, not whatever upstream holds that day. Forge moves the pin on
+purpose, in `references/optional-plugins.json`. Before it installs, Forge checks
+that the tag still names the reviewed commit. After the marketplace step, it
+checks that Claude Code's copy of the marketplace is at that commit. If either
+check fails, it stops. A context-mode marketplace you added before without the
+pin is left as it is, so Install stops there; run
+`claude plugin marketplace remove context-mode` and install again.
+
+After the install, Forge does not check the version; later updates are yours,
+through context-mode's own `/ctx-upgrade`.
+
 ### Architecture diagrams
 
 The architecture phase draws the chosen modules and the contracts between them.

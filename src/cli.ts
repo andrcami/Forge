@@ -24,6 +24,7 @@
  *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
+ *   forge optional [--json] | optional install <name>   (plugins that help but Forge does not need)
  *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
  *   forge flow next [--json]               (the stage to run next)
  *   forge flow check                       (validate docs/forge/blueprint.json)
@@ -60,11 +61,12 @@ import { addProjectRoot, loadConfig, removeProjectRoot, resolveConfig, PROJECT_F
 import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonStatus } from './lesson.js'
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
-import { initStore } from './setup.js'
+import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { gitLsRemote, type LsRemote } from './pin-check.js'
+import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
+import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
@@ -75,6 +77,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
+import { guardExeLookup } from './child-env.js'
 import { adoptDir, adoptSettings, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
 import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
@@ -105,6 +108,8 @@ export interface CliIO {
   err: (s: string) => void
   /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
   lsRemote?: LsRemote
+  /** where a marketplace checkout is; tests replace it */
+  checkoutHead?: CheckoutHead
   /** for `forge dashboard`: opens the URL; defaults to the system browser */
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
@@ -117,6 +122,10 @@ export interface CliIO {
   now?: () => string
   /** for `forge score`: replaces the `claude -p` judge (tests inject a fake) */
   judge?: JudgeRunner
+  /** for `forge optional install`: runs `claude` with fixed arguments; null means no claude binary (tests inject a fake) */
+  runCli?: RunCli | null
+  /** for `forge store init` with a GitHub slug: runs `gh`; defaults to the GitHub CLI (tests inject a fake) */
+  runGh?: RunGh
 }
 
 /**
@@ -187,6 +196,8 @@ const USAGE = `usage:
   forge projects roots list
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
+  forge optional [--json]
+  forge optional install <name>
   forge flow [--json | --mermaid]
   forge flow next [--json]
   forge flow check
@@ -596,6 +607,8 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
 }
 
 export async function main(argv: string[], io: CliIO): Promise<number> {
+  // before any child process: no bare-name program comes from the current folder (see child-env.ts)
+  guardExeLookup()
   try {
     // `chat-style` takes its choice where other groups take a subcommand
     if (argv[0] === 'chat-style') {
@@ -616,6 +629,36 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       let rows: CompanionRow[] = companionRows(io.home, io.cwd)
       if (!flags.has('--offline')) rows = withLatest(rows, io.lsRemote ?? gitLsRemote)
       io.out(flags.has('--json') ? JSON.stringify(rows, null, 2) : describeCompanions(rows).join('\n'))
+      return 0
+    }
+
+    if (argv[0] === 'optional') {
+      if (argv[1] === 'install') {
+        const name = argv[2]
+        const plugin = loadOptional().find(p => p.name === name)
+        if (!plugin) {
+          io.err(`unknown optional plugin: ${name ?? '(none)'}; known: ${loadOptional().map(p => p.name).join(', ')}`)
+          return 1
+        }
+        const run = io.runCli === undefined ? cliRunner() : io.runCli
+        if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
+        try {
+          const lsRemote = io.lsRemote
+          io.out(await installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home)))
+        } catch (e) {
+          io.err(e instanceof Error ? e.message : String(e))
+          return 1
+        }
+        io.out(`${name} installed. Start a new Claude Code session to load it.`)
+        return 0
+      }
+      const rows = optionalRows(io.home)
+      if (parseArgs(argv.slice(1)).bools.has('--json')) { io.out(JSON.stringify(rows, null, 2)); return 0 }
+      for (const r of rows) {
+        io.out(`${r.name.padEnd(26)} ${r.state === 'installed' ? `installed ${r.installed ?? ''}`.trim() : 'not installed'}`)
+        io.out(`  ${r.why}`)
+        if (r.state !== 'installed') io.out(`  install: forge optional install ${r.name}   (or: ${r.command})`)
+      }
       return 0
     }
 
@@ -682,7 +725,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       }
       let dash: Awaited<ReturnType<typeof startDashboard>>
       try {
-        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner() }, port)
+        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), runCli: io.runCli === undefined ? cliRunner() : io.runCli }, port)
         try {
           await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
         } catch (e) { await dash.close().catch(() => {}); throw e }
@@ -727,7 +770,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       await initStore({
         home: io.home, repo, path: expand(path), local, projectDir,
         create: args.bools.has('--create'), force: args.bools.has('--force'),
-        importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out,
+        importFrom: one('--import') ? expand(one('--import')!) : undefined, log: io.out, runGh: io.runGh,
       })
       return main(['store', 'info'], io)
     }

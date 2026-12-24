@@ -518,6 +518,10 @@ function renderFloorRow() {
   for (const r of comps.slice(0, 6)) {
     cc.append(h('div', { class: 'comp' }, h('span', { text: r.name }), h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })))
   }
+  for (const r of o.optional || []) {
+    cc.append(h('div', { class: 'comp', 'data-optional': r.name }, h('span', { text: r.name }),
+      h('span', { class: `pill ${r.state === 'installed' ? 'good' : 'mut'}`, text: r.state === 'installed' ? 'installed' : 'optional' })))
+  }
   cc.append(h('button', { class: 'linklike small', type: 'button', text: comps.length > 6 ? `All ${comps.length} and update commands` : 'Versions and update commands',
     onclick: () => showTab('companions') }))
 
@@ -753,7 +757,63 @@ function renderCompanions() {
     h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   root.append(card)
+  root.append(optionalCard(o))
   loadLatest()
+}
+
+// Optional plugins: help in a Forge session, not needed by Forge, not part of the evals.
+// The install result survives re-renders, so a refresh does not hide what happened.
+const installs = {} // name → { running, output, error }
+
+function optionalCard(o) {
+  const rows = o.optional || []
+  const card = h('div', { class: 'card', id: 'optional-plugins' }, h('h2', { text: 'Optional plugins' }),
+    hint('Not needed by Forge, and not used in its evals. They help in long sessions. Each one changes every Claude Code session on this machine, not only Forge projects.'))
+  if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No optional plugins listed.' })); return card }
+  const body = h('tbody')
+  for (const r of rows) {
+    const run = installs[r.name] || {}
+    const installed = r.state === 'installed'
+    const action = installed ? null
+      : o.installAvailable
+        ? h('button', { class: 'btn primary', type: 'button', disabled: !!run.running, text: run.running ? 'Installing...' : 'Install',
+          onclick: () => installOptional(r.name) })
+        : h('code', { text: r.command })
+    body.append(h('tr', { 'data-optional': r.name },
+      h('td', null, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noopener noreferrer', text: r.name })),
+      h('td', null, h('div', { text: r.why }), r.note ? h('div', { class: 'muted small', text: r.note }) : null),
+      h('td', null, h('span', { class: `pill ${installed ? 'good' : 'mut'}`, text: installed ? `installed${r.installed ? ' ' + r.installed : ''}` : 'optional' })),
+      h('td', null, action)))
+    if (run.output || run.error) {
+      body.append(h('tr', null, h('td', { colspan: '4' },
+        run.error
+          ? h('p', { class: 'bad small', text: 'Install failed. Run the command yourself: ' + r.command })
+          : h('p', { class: 'good small', text: 'Installed. Start a new Claude Code session to load it.' }),
+        h('pre', { text: run.error || run.output }))))
+    }
+  }
+  card.append(tableWrap(h('table', null,
+    h('thead', null, h('tr', null, ['Plugin', 'What it does', 'State', 'Add'].map(t => h('th', { scope: 'col', text: t })))),
+    body)))
+  if (!o.installAvailable && rows.some(r => r.state !== 'installed')) {
+    card.append(h('p', { class: 'muted small', text: 'The claude CLI was not found, so the dashboard cannot install. Copy the command into a terminal.' }))
+  }
+  return card
+}
+
+async function installOptional(name) {
+  if (installs[name] && installs[name].running) return
+  installs[name] = { running: true }
+  renderCompanions()
+  try {
+    const r = await api('/api/optional/install', { method: 'POST', body: { name } })
+    installs[name] = { output: r.output || '' }
+  } catch (e) {
+    installs[name] = { error: errText(e) }
+  }
+  await loadOverview()
+  if (currentTab === 'companions') renderCompanions()
+  else if (currentTab === 'floor') renderFloor()
 }
 
 /**

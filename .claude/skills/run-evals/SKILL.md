@@ -142,3 +142,8 @@ the files being merged.
   folder can be up to 900 MB, and after many runs they can fill the disk.
   When the run is complete, remove the folders of that run, or tell the user
   to remove old folders. (disk cleanup, 2026-12-23)
+- When a `contains` check fails, read the generated file before you debug
+  the skill. The phase can state the rule in words that the pattern does not
+  match. In clinic-booking, the qa skill had a clinic isolation guard ("another
+  clinic's rows"), but the pattern needs `tenant`, `cross-clinic` or `RLS`.
+  (branch: optional-context-mode)

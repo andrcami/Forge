@@ -1,21 +1,48 @@
 # Status
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-24
 
 ## Current state
 
-- Forge 0.24.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.5: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
 - How Forge works is a step rail and step sheet (DESIGN.md direction B, PR #69).
-- The dashboard fits a 390px screen on every tab (PR #70).
+- The dashboard fits a 390px screen on every tab (PR #70). Optional plugins
+  (context-mode) are in the README, `/forge:setup`, `forge optional` and the
+  Companions tab (PR #71).
 - Eval samples cover the lockfile-only review panel (PR #66).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
+- `fix-windows-tests` — the full vitest suite passes on Windows (1025 passed,
+  twice). Causes: the 5s default timeout was too short for git-heavy tests under
+  the parallel run (Windows only: 20s); `bin/forge` is a sh script that Windows
+  cannot spawn (the pipe test runs node there); a path regex expected `/`; the
+  fake `gh` shell script was never used on Windows, so the real GitHub CLI ran
+  (gh is now passed in: `RunGh` in `src/setup.ts`, `runGh` on the CLI io; 0.25.2). The dashboard CLI tests now wait for the
+  ready line, not only for `dashboard.json`: a race seen once in CI.
+- `eval-pattern-pin` (0.25.3) — widens the `clinic-booking` qa pattern to
+  accept `clinic isolation|another clinic`, and adds the context-mode
+  marketplace at the pinned tag `v2.2.24` (commit `d1c6a98`). Install stops
+  unless the tag still names that commit (`git ls-remote`, no branch of that
+  name) and, after the marketplace step, Claude Code's checkout is at it; an
+  old unpinned marketplace is left alone, and Install says to remove it.
+  Evals 28/28.
+- `spawn-no-cwd-exe` (0.25.4) — Windows: no program Forge starts by bare name
+  comes from the current folder. `forge` sets `NoDefaultCurrentDirectoryInExePath`
+  in `process.env` before any command (`src/child-env.ts`), the judge and
+  `pin-check` pass it in their own env, and the dashboard launcher sets it at
+  its entry. Checked by hand on Node 25: `execFile` never searched the current
+  folder, but `shell: true` did (`cmd.exe` ran a planted `npm.exe` for
+  `npm root -g` in `claude-bin.ts`); with the variable set it ran the real npm.
+  `hooks/update-check.mjs` passes it to both auto-update shells, which run in
+  the project folder. This also covers `ghRunner` in
+  `src/setup.ts` (old follow-up: `gh.exe` found in the current folder). Evals
+  28/28.
 - `eval-throwaway-regime` — eval samples for compliance activation:
   `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
   drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
@@ -26,54 +53,34 @@
 
 ## Next
 
-Follow-ups from the adopt survey, in priority order. Adopt did not act on them.
+Open follow-ups, in priority order.
 
-1. **Windows test failures** — 3 tests fail on Windows, and a 4th is flaky
-   there; all pass in CI (Ubuntu):
-   - `tests/setup.test.ts` "clones an empty repo, seeds it, pushes, writes the
-     config, and the library works" — flaky: 5000ms timeout, then `EBUSY` on
-     rmdir of the temp clone.
-   - `tests/cli.test.ts` "writes all of a large --json output to a pipe before
-     it exits" — `spawn ...\bin\forge ENOENT` (a shell script cannot be spawned
-     directly on Windows).
-   - `tests/setup.test.ts` "creates a missing repo as private with --create" —
-     the `gh` stub path.
-   - `tests/setup.test.ts` "init --project writes a portable .forge.json" —
-     the path regex expects `/`.
-   - `tests/dashboard-server.test.ts` "one run at a time: a second optimise
-     while one runs is 409" — flaky in the full suite only (explainer-ux,
-     2026-12-23); passes alone.
-   Run: `npx vitest run tests/cli.test.ts tests/setup.test.ts`.
-2. **No browser tests for the dashboard** — no Playwright config. Core flow
-   "Lessons and dashboard" is covered only at the server level. Add a
-   Playwright + axe suite (`references/qa/playwright.md`) that runs the
-   `design-system` review gate.
-3. **CI checks adopt could not run** — `npm run verify` (ran as its two parts),
-   `npm run eval:receipt`, `npx --yes @anthropic-ai/claude-code plugin validate
-   --strict .claude-plugin/plugin.json`, `npm ci`: refused by the adopt check
-   gate. CI runs them on the PR.
-4. **Register the main checkout** — `forge projects add` registered
-   `C:/dev-Projects/Forge-adopt`. After merge, run `forge projects add
-   C:/dev-Projects/Forge` and remove the worktree entry.
-5. **Worktree `node_modules` is a junction** — `C:/dev-Projects/Forge-adopt/node_modules`
-   links to the main checkout's `node_modules`. Before you remove the worktree,
-   remove the junction alone (`cmd /c rmdir node_modules`), never with a
-   recursive delete. Before an eval run in Docker here, replace it with an
-   empty folder (`run-evals` lesson).
-6. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
+1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
-7. **Build drops a file after a refused batch write** — the build wrote 16
+2. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
+     test runs a real `claude plugin install`. Run `forge optional install
+     context-mode` once by hand against a temp home folder.
+   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
+     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
+     path, and contrast (`design-system` review gate).
+3. **`optional-plugins.json` `about` text is incomplete** (origin: review of
+   `eval-pattern-pin`, SUGGEST) — it says an unpinned marketplace that was
+   already added is skipped, but not that Install then stops at the checkout
+   check (`src/optional.ts`, README says it). Add one sentence. `references/`
+   is digested, so do it in a PR that runs the full eval set anyway.
+4. **Build drops a file after a refused batch write** — the build wrote 16
    files in one 22 KB heredoc; the eval approver refused it; the build rewrote
    the files with Write but left out `docs/context/status.md`, and the resume
    said nothing was left. Seen once in 3 `run-tracker` runs
    (eval-throwaway-regime). Fix in `skills/build/SKILL.md`: write files one at
    a time, or check each file after a refused command. Needs a full eval run.
-8. **`adopt-go-service` pattern too narrow** — its `expect.json` wants
+5. **`adopt-go-service` pattern too narrow** — its `expect.json` wants
    `handlers_test.go` in the qa flow map; a correct map that names
    `TestRejectsMissingKey` (`internal/handlers`) fails. Failed once in the
    eval-throwaway-regime full run, passed on rerun. Also accept the package
    path. Needs a full eval run.
-9. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
+6. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
    that the "predates the framework sections" notice prints when a
    lockfile-only diff runs the `security` reviewer, after `5771d32`.
 

@@ -25,6 +25,8 @@ export interface InitOptions {
   force?: boolean
   /** Write the config to this project's .forge.json instead of the machine config. */
   projectDir?: string
+  /** Replaces the GitHub CLI (tests inject a fake); defaults to ghRunner */
+  runGh?: RunGh
   log: (s: string) => void
 }
 
@@ -50,12 +52,15 @@ export function ghCommand(platform: NodeJS.Platform = process.platform): string 
   return platform === 'win32' ? 'gh.exe' : 'gh'
 }
 
-async function gh(args: string[]): Promise<string | null> {
+/** Runs the GitHub CLI: its trimmed stdout, or null when it fails or is not installed. */
+export type RunGh = (args: string[]) => Promise<string | null>
+
+export const ghRunner: RunGh = async args => {
   try { return (await run(ghCommand(), args)).stdout.trim() } catch { return null }
 }
 
 /** Resolves a slug to a clone URL, creating the repo (private) if asked. */
-async function resolveRemote(repo: string, create: boolean, log: (s: string) => void): Promise<string> {
+async function resolveRemote(repo: string, create: boolean, log: (s: string) => void, gh: RunGh): Promise<string> {
   if (!SLUG.test(repo)) {
     try { await run('git', ['ls-remote', repo]) } catch {
       throw new Error(`cannot reach ${repo} — check the URL and your git credentials`)
@@ -139,7 +144,7 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   }
   if (!o.repo) throw new Error('store init needs --repo <owner/name|git-url>, or --local')
 
-  const remote = await resolveRemote(o.repo, !!o.create, o.log)
+  const remote = await resolveRemote(o.repo, !!o.create, o.log, o.runGh ?? ghRunner)
 
   if (await exists(join(o.path, '.git'))) {
     const origin = (await simpleGit(o.path).getRemotes(true)).find(r => r.name === 'origin')?.refs.fetch

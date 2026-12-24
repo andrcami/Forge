@@ -15,6 +15,7 @@ import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
+import { gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
@@ -34,6 +35,8 @@ export interface DashboardDeps {
   runClaude: RunClaude | null
   /** reads upstream tags without blocking the event loop; defaults to async `git ls-remote` */
   lsRemote?: LsRemoteAsync
+  /** where a marketplace checkout is; tests replace it */
+  checkoutHead?: CheckoutHead
   /** injected in tests */
   sync?: ReturnType<typeof createSync>
   /** injected in tests; defaults to the configured store */
@@ -44,6 +47,10 @@ export interface DashboardDeps {
   initStore?: typeof initStore
   /** injected in tests; the Forge repo folder the explainer reads, defaulting to this install */
   explainerRoot?: string
+  /** runs `claude` for an optional plugin's install steps; null or absent → Install disabled */
+  runCli?: RunCli | null
+  /** injected in tests; the Forge root that holds references/optional-plugins.json */
+  optionalRoot?: string
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -78,6 +85,7 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
+const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
@@ -149,6 +157,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let running: string | null = null
   let applying = false
   let switching = false
+  let installing = false
   let boundPort = 0
   // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
   let syncing: Promise<void> = Promise.resolve()
@@ -200,6 +209,9 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   const library = () => readLibrary(config.store)
   const companions = (): CompanionRow[] => {
     try { return companionRows(deps.home, process.cwd()) } catch { return [] }
+  }
+  const optional = (): OptionalRow[] => {
+    try { return optionalRows(deps.home, deps.optionalRoot) } catch { return [] }
   }
 
   async function findProject(id: string): Promise<ProjectInfo | null> {
@@ -277,6 +289,8 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         projectLessonTotal,
         ...(projectsError ? { projectsError } : {}),
         companions: companions(),
+        optional: optional(),
+        installAvailable: !!deps.runCli,
         sync: sync.status(),
         optimiseAvailable: deps.runClaude !== null,
       })
@@ -299,6 +313,26 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     if (path === '/api/companions/latest') {
       route('GET')
       return json(res, 200, await withLatestAsync(companions(), deps.lsRemote ?? gitLsRemoteAsync))
+    }
+
+    if (path === '/api/optional/install') {
+      route('POST')
+      const body = await readBody(req) as { name?: unknown } | null
+      const name = typeof body?.name === 'string' ? body.name : ''
+      // The steps come from the reference file, looked up by name; nothing from the request reaches a command line.
+      const plugin = loadOptional(deps.optionalRoot).find(p => p.name === name)
+      if (!plugin) throw new HttpError(404, 'unknown optional plugin')
+      if (!deps.runCli) throw new HttpError(503, 'claude CLI not found; run the command yourself')
+      if (installing) throw new HttpError(409, INSTALL_RUNNING)
+      installing = true
+      try {
+        const output = await installOptional(plugin, deps.runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home))
+        return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
+      } catch (e) {
+        return json(res, 502, { error: message(e) })
+      } finally {
+        installing = false
+      }
     }
 
     if (path === '/api/lessons') {
