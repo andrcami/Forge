@@ -82,7 +82,8 @@
   on every path, and a break is at least a `WARN`. The gaps came from a
   comparison with `SnailSploit/Claude-Red`; no text was copied and it is not a
   companion (it is written for attacks on live targets). Still to do: the eval
-  receipt, `/forge:review`, the harvest. No eval sample covers items 12–16 yet.
+  receipt, `/forge:review`, the harvest. The `review-always-on` sample covers
+  item 12; no sample covers items 13–16.
 - `companion-upgrade-fixes` (0.26.5) — the open findings of review 62dac12.
   One install or upgrade at a time on a machine, CLI and dashboard together
   (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
