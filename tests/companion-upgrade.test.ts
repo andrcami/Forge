@@ -8,7 +8,10 @@ import { dirname, join } from 'node:path'
 import type { spawn } from 'node:child_process'
 import type { CompanionRow } from '../src/companions.js'
 import type { ClaudeBinDeps } from '../src/claude-bin.js'
-import { npxRunner, upgradeCompanion, upgradeLabel, upgradeOffered, upgradeResult, type UpgradeRunners } from '../src/companion-upgrade.js'
+import { main } from '../src/cli.js'
+import { INSTALL_RUNNING, withInstallLock } from '../src/install-lock.js'
+import { ProgramTimeout } from '../src/run-program.js'
+import { gitRunner, npxRunner, upgradeCompanion, upgradeLabel, upgradeOffered, upgradeResult, type UpgradeRunners } from '../src/companion-upgrade.js'
 
 // the shipped entries, as rows in a given state: no network, no real installs
 const ENTRIES: any[] = JSON.parse(readFileSync(join(__dirname, '..', 'references', 'companions.json'), 'utf8')).companions
@@ -106,6 +109,42 @@ describe('companion upgrade: steps', () => {
     expect(cli).toEqual([['plugin', 'marketplace', 'update', 'claude-plugins-official'], ['plugin', 'install', 'superpowers@claude-plugins-official']])
   })
 
+  it('adds the official marketplace on a machine that does not have it, then installs', async () => {
+    const { r, cli } = runners()
+    r.runCli = async a => { cli.push(a); if (a[2] === 'update') throw new Error('not found'); return 'ok' }
+    const res = await upgradeCompanion(rowOf('superpowers', { state: 'missing', installed: null }), r, () => undefined)
+    expect(cli.slice(1)).toEqual([['plugin', 'marketplace', 'add', 'anthropics/claude-plugins-official'], ['plugin', 'install', 'superpowers@claude-plugins-official']])
+    expect(res.output).toContain('(failed: not found)')
+  })
+
+  it('stops after a time limit: the step may still run, so no fallback and no next step', async () => {
+    for (const [row, kind] of [[rowOf('superpowers', { state: 'missing', installed: null }), 'update'], [TASTE, 'remove']] as const) {
+      const { r, cli } = runners()
+      r.runCli = async a => { cli.push(a); throw new ProgramTimeout('claude timed out after 120s') }
+      await expect(upgradeCompanion(row, r, () => row)).rejects.toThrow(/timed out/)
+      expect(cli.map(c => c[2])).toEqual([kind])
+    }
+  })
+
+  it('does not add a marketplace for a plugin that is installed: the failed update is the error', async () => {
+    const { r, cli } = runners()
+    r.runCli = async a => { cli.push(a); throw new Error('offline') }
+    await expect(upgradeCompanion(rowOf('superpowers'), r, () => undefined)).rejects.toThrow(/offline/)
+    expect(cli).toHaveLength(1)
+  })
+
+  it('says that the plugin is gone when a step after the remove fails', async () => {
+    const { r } = runners({ checkoutHead: async () => null })
+    await expect(upgradeCompanion(TASTE, r, () => ({ ...TASTE, state: 'missing', installed: null }))).rejects.toThrow(/^taste-skill is not installed any more/)
+    await expect(upgradeCompanion(TASTE, r, () => TASTE)).rejects.toThrow(/^\$ claude/)
+  })
+
+  it('names companions.json when the tag moves between the two pin checks', async () => {
+    let asked = 0
+    const { r } = runners({ lsRemote: async repo => ++asked === 1 ? listingFor(repo) : MOVED(repo) })
+    await expect(upgradeCompanion(TASTE, r, () => TASTE)).rejects.toThrow(/move the pin in references\/companions\.json/)
+  })
+
   it('stops an update at the failing step, with the output so far', async () => {
     const { r, cli } = runners()
     r.runCli = async a => { cli.push(a); if (a[1] === 'marketplace') throw new Error('exited with code 1: offline'); return 'ok' }
@@ -165,6 +204,44 @@ describe('companion upgrade: steps', () => {
     await expect(upgradeCompanion(rowOf('archify'), runners({ runNpx: null }).r, () => undefined)).rejects.toThrow(/npx not found/)
     await expect(upgradeCompanion(TASTE, runners({ runCli: null }).r, () => undefined)).rejects.toThrow(/claude CLI not found/)
   })
+})
+
+describe('companion upgrade: git', () => {
+  it('runs git in the given folder, without an inherited GIT_DIR, and names its error', async () => {
+    const dir = dirname(npxDir)
+    const git = gitRunner(dir)
+    await git(['init', '-q', 'a'])
+    process.env.GIT_DIR = join(dir, 'elsewhere')
+    try { expect((await git(['-C', 'a', 'rev-parse', '--git-dir'])).trim()).toBe('.git') } finally { delete process.env.GIT_DIR }
+    await expect(git(['-C', 'a', 'checkout', 'nope'])).rejects.toThrow(/^git exited with code 1: .*nope/)
+  })
+})
+
+describe('forge companions upgrade', () => {
+  it('upgrades a skill through git and npx, and refuses while another install runs', async () => {
+    const home = dirname(npxDir), out: string[] = [], err: string[] = []
+    const { r, npx } = runners()
+    const io = { home, cwd: home, out: (s: string) => out.push(s), err: (s: string) => err.push(s), lsRemote: listingFor, runCli: null, runNpx: r.runNpx, runGit: r.runGit, npxDir }
+    expect(await main(['companions', 'upgrade', 'archify'], io), err.join()).toBe(0)
+    expect(npx[0].slice(1, 3)).toEqual(['add', './checkout/archify'])
+    await withInstallLock(home, async () => {
+      expect(await main(['companions', 'upgrade', 'archify'], io)).toBe(1)
+      expect(await main(['optional', 'install', 'context-mode'], { ...io, runCli: async () => '' })).toBe(1)
+    })
+    expect(err).toEqual([INSTALL_RUNNING, INSTALL_RUNNING])
+    expect(npx).toHaveLength(1)
+  })
+})
+
+describe('the install lock', () => {
+  it('waits for the lock of a run that was stopped, and does not refuse', async () => {
+    const home = dirname(npxDir), lock = join(home, '.claude', 'forge', 'plugin-install.lock')
+    mkdirSync(dirname(lock), { recursive: true })
+    // counts for 2 more seconds; no process has this pid
+    writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() - 28_000 }))
+    expect(await withInstallLock(home, async () => 'ran')).toBe('ran')
+    expect(existsSync(lock)).toBe(false)
+  }, 20_000)
 })
 
 describe('companion upgrade: the result', () => {

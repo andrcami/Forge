@@ -15,6 +15,7 @@ import { FORGE_VERSION } from '../src/version.js'
 import { loadOptional } from '../src/optional.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
+import { withInstallLock } from '../src/install-lock.js'
 import type { initStore, InitOptions } from '../src/setup.js'
 
 function lesson(id: string, body: string, tags: string[], project: string, status: Lesson['status'] = 'observed'): Lesson {
@@ -1391,9 +1392,47 @@ describe('dashboard server: companion upgrade', () => {
     await called
     const second = await post('taste-skill')
     expect(second.status).toBe(409)
-    expect(second.json().error).toMatch(/install is still running/)
+    expect(second.json().error).toMatch(/install or upgrade is still running/)
     release()
     await first
+  })
+
+  it('refuses Install while an upgrade runs, and is free again after one that failed', async () => {
+    let fail: () => void = () => {}
+    const gate = new Promise<void>((_, reject) => { fail = () => reject(new Error('boom')) })
+    let onCall: () => void = () => {}
+    const called = new Promise<void>(r => { onCall = r })
+    await start(deps({ runCli: async () => { onCall(); await gate; return '' }, runNpx: null }))
+    const first = post('taste-skill')
+    await called
+    const second = await send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })
+    expect(second.status).toBe(409)
+    fail()
+    expect((await first).status).toBe(502)
+    expect((await post('taste-skill')).status).toBe(502) // not 409
+  })
+
+  it('answers 409 to Upgrade and Install while the CLI runs one', async () => {
+    const calls: string[][] = []
+    await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
+    await withInstallLock(home, async () => {
+      expect((await post('taste-skill')).status).toBe(409)
+      expect((await send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })).status).toBe(409)
+    })
+    expect(calls).toEqual([])
+    expect((await post('taste-skill')).status).toBe(200)
+  })
+
+  it('upgrades a skill through git and npx, from a checkout in the npx folder', async () => {
+    const git: string[][] = [], npx: string[][] = []
+    const npxDir = join(tmp, 'npx')
+    await start(deps({
+      runCli: null, runNpx: async a => { npx.push(a); return 'added' }, npxDir,
+      runGit: async a => { git.push(a); return a[2] === 'rev-parse' ? design.commit : '' },
+    }))
+    expect((await post(design.name)).status).toBe(200)
+    expect(git[0].at(-1)).toBe(join(npxDir, 'checkout', design.name))
+    expect(npx).toEqual([[`skills@${design.upgrade.skills}`, 'add', `./checkout/${design.name}`, '--skill', design.name, '-g', '-a', 'claude-code', '-y']])
   })
 
   it('answers 409 and runs nothing when the row offers no upgrade', async () => {

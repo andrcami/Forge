@@ -49,7 +49,12 @@ test('the Install button is reached and pressed from the keyboard', async ({ pag
   expect(await install.evaluate(b => getComputedStyle(b).outlineStyle), 'focus ring').not.toBe('none')
   await page.keyboard.press('Enter')
   await expect(card(page).getByText(/^Install failed\. Run the command yourself:/)).toBeVisible()
-  await expect(card(page).locator('pre')).toContainText('not the reviewed commit')
+  const output = card(page).locator('pre')
+  await expect(output).toContainText('not the reviewed commit')
+  await expect(page.locator('#companion-status')).toHaveText(/: Install failed\.$/)
+  await expect(install).toBeFocused() // kept across the re-render
+  await output.focus()
+  await expect(output).toBeFocused()
 })
 
 test('a refused install (409) says another run is going, on the card and to a screen reader', async ({ page }) => {
@@ -80,7 +85,11 @@ for (const outcome of ['installed', 'failed'] as const) {
         expect(results0.violations.map(v => `${v.id}: ${v.nodes[0]?.target.join(' ')}`), 'before install').toEqual([])
         await card(page).getByRole('button', { name: 'Install' }).first().click()
         await expect(card(page).getByText(outcome === 'installed' ? 'Installed. Start a new Claude Code session to load it.' : /^Install failed\./)).toBeVisible()
+        const result = card(page).locator('tr[data-result] td')
+        expect(await result.evaluate(td => getComputedStyle(td).fontWeight), 'the result is not bold').toBe('400')
         if (outcome === 'installed') {
+          await expect(page.locator('#companion-status')).toHaveText(/: Installed\. Start a new Claude Code session/)
+          await expect(result.locator('p'), 'the button is gone, so the result has the focus').toBeFocused()
           await expect(card(page).locator('.pill', { hasText: 'installed 2.2.24' }).first()).toBeVisible()
           await expect(card(page).getByRole('button', { name: 'Install' })).toHaveCount(0)
         } else {

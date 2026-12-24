@@ -392,6 +392,8 @@ dl.concepts dt:target, dl.concepts dt:target + dd { background: var(--color-acce
   .table-wrap td { border: 0; padding: 2px 0; overflow-wrap: anywhere; }
   /* the first cell names the row; the others show their column name beside the value */
   .table-wrap td:first-child { font-weight: 600; padding-bottom: 4px; }
+  /* a result row has one wide cell: it is text, not a name */
+  .table-wrap tr[data-result] td:first-child { font-weight: 400; }
   .table-wrap td[data-label]:not(:first-child) { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: baseline; }
   .table-wrap td[data-label]:not(:first-child) > * { justify-self: start; }
   .table-wrap td[data-label]:not(:first-child)::before { content: attr(data-label); font-size: 12px; font-weight: 600; color: var(--color-muted); }
