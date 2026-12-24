@@ -7,7 +7,13 @@
 import { companionStatus } from '../hooks/companion-check.mjs'
 import { newestTag, type LsRemote, type LsRemoteAsync } from './pin-check.js'
 
+/** The fixed steps that upgrade one companion: a plugin's marketplace and id, or a skill's npx arguments. */
+export type CompanionUpgrade =
+  | { marketplace: string; plugin: string; update?: true }   // plugin; update: true = marketplace update, no re-pin
+  | { npx: string[] }                                         // skill
+
 export interface CompanionRow {
+  kind: 'plugin' | 'skill'; skill?: string; upgrade?: CompanionUpgrade
   name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
   /** upstream's newest release tag, when looked up */
   latest?: string | null

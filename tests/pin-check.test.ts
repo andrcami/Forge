@@ -76,7 +76,7 @@ describe('movePins', () => {
     }
     await put('evals/projects/one/expect.json', { harness: { plugins: [{ name: 'x', repo: 'o/x', ref: A, track: 'tags' }, { name: 'y', repo: 'o/y', ref: C, track: 'tags' }] } })
     await put('evals/projects/two/expect.json', { harness: { plugins: [{ name: 'x', repo: 'o/x', ref: A, track: 'tags' }] } })
-    await put('references/companions.json', { companions: [{ name: 'x', repo: 'o/x', tag: 'v1.0.0', commit: A }, { name: 'y', repo: 'o/y', tag: 'v3.0.0', commit: C }] })
+    await put('references/companions.json', { companions: [{ name: 'x', repo: 'o/x', tag: 'v1.0.0', commit: A, upgrade: { npx: ['skills@1.9.0', 'add', 'o/x@v1.0.0', '--skill', 'x'] } }, { name: 'y', repo: 'o/y', tag: 'v3.0.0', commit: C }] })
     await put('.claude-plugin/plugin.json', { name: 'forge', version: '0.16.9' })
     await put('package.json', { name: 'forge', version: '0.16.9' })
     await put('package-lock.json', { name: 'forge', version: '0.16.9', packages: { '': { name: 'forge', version: '0.16.9' } } })
@@ -94,7 +94,7 @@ describe('movePins', () => {
     expect([lock.version, lock.packages[''].version]).toEqual(['0.16.10', '0.16.10'])
     expect((await json(root, 'evals/projects/one/expect.json')).harness.plugins.map((p: { ref: string }) => p.ref)).toEqual([B, C])
     expect((await json(root, 'evals/projects/two/expect.json')).harness.plugins[0].ref).toBe(B)
-    expect((await json(root, 'references/companions.json')).companions).toMatchObject([{ tag: 'v2.0.0', commit: B }, { tag: 'v3.0.0', commit: C }])
+    expect((await json(root, 'references/companions.json')).companions).toMatchObject([{ tag: 'v2.0.0', commit: B, upgrade: { npx: ['skills@1.9.0', 'add', 'o/x@v2.0.0', '--skill', 'x'] } }, { tag: 'v3.0.0', commit: C }])
     expect((await json(root, '.claude-plugin/plugin.json')).version).toBe('0.16.10')
   })
 

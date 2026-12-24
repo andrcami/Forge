@@ -7,7 +7,8 @@
       "kind": "plugin",
       "tag": "v7.1.0",
       "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
-      "update": "/plugin marketplace update, then /plugin update superpowers"
+      "update": "/plugin marketplace update, then /plugin update superpowers",
+      "upgrade": { "update": true, "marketplace": "claude-plugins-official", "plugin": "superpowers@claude-plugins-official" }
     },
     {
       "name": "ui-ux-pro-max",
@@ -15,7 +16,8 @@
       "kind": "plugin",
       "tag": "v2.15.0",
       "commit": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
-      "update": "/plugin marketplace update ui-ux-pro-max-skill, then /plugin update ui-ux-pro-max@ui-ux-pro-max-skill"
+      "update": "/plugin marketplace update ui-ux-pro-max-skill, then /plugin update ui-ux-pro-max@ui-ux-pro-max-skill",
+      "upgrade": { "marketplace": "ui-ux-pro-max-skill", "plugin": "ui-ux-pro-max@ui-ux-pro-max-skill" }
     },
     {
       "name": "taste-skill",
@@ -23,7 +25,8 @@
       "kind": "plugin",
       "tag": "v2.6.0",
       "commit": "7de35f0ae302b709f3d3e402d637288bd0298632",
-      "update": "/plugin marketplace update taste-skill, then /plugin update taste-skill@taste-skill"
+      "update": "/plugin marketplace update taste-skill, then /plugin update taste-skill@taste-skill",
+      "upgrade": { "marketplace": "taste-skill", "plugin": "taste-skill@taste-skill" }
     },
     {
       "name": "design-motion-principles",
@@ -32,7 +35,8 @@
       "skill": "design-motion-principles",
       "tag": "v2.1.1",
       "commit": "57e6fe2416d5f417ab731d247b6ab606eb408c9a",
-      "update": "npx skills add kylezantos/design-motion-principles"
+      "update": "npx skills add kylezantos/design-motion-principles",
+      "upgrade": { "npx": ["skills@1.9.0", "add", "kylezantos/design-motion-principles@v2.1.1", "--skill", "design-motion-principles", "-g", "-a", "claude-code", "-y"] }
     },
     {
       "name": "archify",
@@ -41,7 +45,8 @@
       "skill": "archify",
       "tag": "v3.4.0",
       "commit": "50e924bcff4a9c89feb831b3ba94539e9cd84f72",
-      "update": "npx skills@1.9.0 add tt-a1i/archify --skill archify"
+      "update": "npx skills@1.9.0 add tt-a1i/archify --skill archify",
+      "upgrade": { "npx": ["skills@1.9.0", "add", "tt-a1i/archify@v3.4.0", "--skill", "archify", "-g", "-a", "claude-code", "-y"] }
     }
   ]
 }

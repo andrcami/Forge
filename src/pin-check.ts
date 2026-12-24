@@ -175,7 +175,11 @@ export async function movePins(root: string, statuses: PinStatus[]): Promise<str
       const s = behind.find(b => b.repo === c.repo && b.pinned === c.commit)
       if (!s) continue
       c.commit = s.latest
-      if (s.tag) c.tag = s.tag
+      if (s.tag) {
+        // a skill's npx arguments name the release too: keep them on the pin
+        if (Array.isArray(c.upgrade?.npx)) c.upgrade.npx = c.upgrade.npx.map((a: string) => a === `${c.repo}@${c.tag}` ? `${c.repo}@${s.tag}` : a)
+        c.tag = s.tag
+      }
       any = true
     }
     return any
