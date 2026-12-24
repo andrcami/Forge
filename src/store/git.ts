@@ -3,6 +3,8 @@ import { simpleGit, type SimpleGit } from 'simple-git'
 import { LocalStore } from './local.js'
 import type { LessonStore, MergeResult } from './types.js'
 import type { Lesson } from '../lesson.js'
+import { GitTimeout, remoteGit, type RemoteGit } from '../remote-git.js'
+import { checkoutRemoteBranch, pullLibrary, pushHead } from './remote.js'
 
 /**
  * Wraps LocalStore with git sync: pull before a read so the library is current,
@@ -17,6 +19,8 @@ export class GitStore implements LessonStore {
     private readonly repoDir: string,
     private readonly subdir: string,
     private readonly remote?: string,
+    /** Runs what talks to the remote, with a time limit; tests pass their own */
+    private readonly remoteRun: RemoteGit = remoteGit,
   ) {
     this.git = simpleGit(repoDir)
     this.local = new LocalStore(join(repoDir, subdir))
@@ -25,36 +29,14 @@ export class GitStore implements LessonStore {
   private async pull(): Promise<void> {
     if (!this.remote) return
     try {
-      await this.git.pull()
+      await pullLibrary(this.repoDir, this.remoteRun)
     } catch (e) {
-      if (await this.recoverBrokenCheckout()) return
+      // a remote that does not answer will not answer the fetch either
+      if (!(e instanceof GitTimeout) && await checkoutRemoteBranch(this.repoDir, this.remoteRun)) return
       throw new Error(
         `could not pull the lesson library — resolve this before writing, or the ` +
         `next push will conflict: ${(e as Error).message}`,
       )
-    }
-  }
-
-  /**
-   * A fresh clone can land with no commits and no branch tracking a remote
-   * ref — e.g. the bare remote's HEAD symref points at a branch (named per
-   * whichever machine's init.defaultBranch initialized it) that was never
-   * pushed, so the clone's checkout fails silently and `git pull` has no
-   * upstream to resolve. If exactly one remote branch exists, that's
-   * unambiguous: fetch and check it out rather than erroring on a state
-   * every other GitStore operation would also hit.
-   */
-  private async recoverBrokenCheckout(): Promise<boolean> {
-    try {
-      await this.git.fetch('origin')
-      const branches = await this.git.branch(['-r'])
-      const remoteBranches = branches.all.filter(b => b !== 'origin/HEAD')
-      if (remoteBranches.length !== 1) return false
-      const name = remoteBranches[0].replace(/^origin\//, '')
-      await this.git.checkout(['-B', name, '--track', `origin/${name}`])
-      return true
-    } catch {
-      return false
     }
   }
 
@@ -70,25 +52,19 @@ export class GitStore implements LessonStore {
     await this.git.add(this.subdir)
     const status = await this.git.status()
     const staged = status.staged.filter(p => p.startsWith(`${this.subdir}/`))
-    if (staged.length === 0) return
-    await this.git.commit(message, [this.subdir])
-    if (this.remote) await this.push()
+    if (staged.length > 0) await this.git.commit(message, [this.subdir])
+    // Also with nothing to commit: an earlier write may have committed and then failed to push.
+    if (this.remote && (staged.length > 0 || status.ahead > 0)) await this.push()
   }
 
-  /**
-   * A bare `git push` relies on push.default and a local branch name that
-   * matches its upstream — neither holds when the clone's default branch
-   * (e.g. "master", per the user's init.defaultBranch) differs from the
-   * remote's branch (e.g. "main"), which git then refuses as ambiguous.
-   * Pushing HEAD to the tracked upstream's branch name sidesteps that.
-   */
   private async push(): Promise<void> {
     try {
-      const upstream = await this.git.raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
-      const branch = upstream.trim().split('/').slice(1).join('/')
-      await this.git.push('origin', `HEAD:refs/heads/${branch}`)
-    } catch {
-      await this.git.push()
+      await pushHead(this.repoDir, this.remoteRun)
+    } catch (e) {
+      throw new Error(
+        `the change is committed in ${this.repoDir}, but not pushed: ${(e as Error).message} ` +
+        'The next write pushes it too, and so does Sync now on the dashboard.',
+      )
     }
   }
 

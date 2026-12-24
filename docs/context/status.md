@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.1: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.2: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -29,22 +29,30 @@
   tests this (PR #80, 0.25.6).
 - The `about` text in `references/optional-plugins.json` says when Install
   stops and how to remove an old unpinned marketplace (PR #78, 0.25.5).
+- After a Forge update, `forge dashboard` (and so the desktop icon) replaces an
+  older running dashboard, unless work is going there. Optimise suggestions not
+  yet applied are lost with it (PR #81, 0.26.1). Left as is: a stale
+  `dashboard.json` sends its old token to whatever program now has the port
+  (loopback only), and no test covers the 12 s limit of a start that waits for
+  another (origin: review d738bc3).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `launcher-replace-old` (0.26.1) — after a Forge update, `forge dashboard`
-  (and so the desktop icon) stops an older running dashboard and starts the new
-  one. It keeps the same or a newer version, and one with work going. Optimise
-  suggestions not yet applied are lost with the old server. Left as is: a stale
-  `dashboard.json` sends its old token to whatever program now has the port
-  (loopback only, as before); a `git pull` that hangs keeps the old server busy
-  until the user presses Stop, because the library git calls have no timeout; and
-  no test covers the 12 s limit of a start that waits for another (origin:
-  review d738bc3). The fix is in the command, so an icon made earlier gets it
-  without `forge dashboard shortcut`. The launcher copy also changed: it now reports a new dashboard that
-  fails to start after the old one stopped; that part needs the icon made again.
+- `library-git-timeout` (0.26.2) — git commands that talk to the library's
+  remote (pull, push, fetch, clone, `ls-remote`) stop after 2 minutes, a clone
+  after 5, with git's helper processes (`src/remote-git.ts`). A retry after a
+  push that failed now pushes the commit it left: a lesson write, and `forge
+  store init`, which also handles a remote that is still empty. Two older ways
+  to lose a lesson are closed (`src/store/remote.ts`): the repair after a failed
+  pull no longer resets a branch with a commit that is not pushed, and setup
+  refuses a half clone instead of committing its missing files as deleted. Before, a pull that
+  hung kept the dashboard busy until Stop. simple-git's own timeout leaves
+  `git pull` running on Windows, so it is not used. Local git commands have no
+  limit: a kill in the middle of one can leave an `index.lock`. So a local
+  `commit` that waits for a GPG passphrase can still hang. In a terminal on
+  Linux or macOS, the CLI stops git but maybe not its network helper.
 
 ## Next
 
