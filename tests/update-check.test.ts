@@ -177,8 +177,10 @@ describe('update shell env', () => {
 
   it('every shell spawn in the hook uses it', () => {
     const src = readFileSync(join(import.meta.dirname, '..', 'hooks', 'update-check.mjs'), 'utf8')
-    const shellSpawns = src.match(/spawn(Sync)?\([^\n]*shell: true[^\n]*/g) ?? []
-    expect(shellSpawns.length).toBe(2)
-    for (const s of shellSpawns) expect(s).toContain('env: updateEnv()')
+    // count across lines too: a shell spawn split over several lines must not slip past
+    const shells = src.match(/shell:\s*true/g) ?? []
+    const guarded = src.match(/shell:\s*true[^)]*?env:\s*updateEnv\(\)/gs) ?? []
+    expect(shells.length).toBe(2)
+    expect(guarded.length).toBe(shells.length)
   })
 })
