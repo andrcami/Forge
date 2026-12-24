@@ -100,6 +100,12 @@ describe('companion upgrade: steps', () => {
     expect(remote).toEqual([])
   })
 
+  it('installs (not updates) a missing update-style plugin, after the marketplace update', async () => {
+    const { r, cli } = runners()
+    await upgradeCompanion(rowOf('superpowers', { state: 'missing', installed: null as any }), r, () => undefined)
+    expect(cli).toEqual([['plugin', 'marketplace', 'update', 'claude-plugins-official'], ['plugin', 'install', 'superpowers@claude-plugins-official']])
+  })
+
   it('stops an update at the failing step, with the output so far', async () => {
     const { r, cli } = runners()
     r.runCli = async a => { cli.push(a); if (a[1] === 'marketplace') throw new Error('exited with code 1: offline'); return 'ok' }

@@ -163,17 +163,17 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
     const runNpx = runners.runNpx
     if (!runNpx) throw new Error('npx not found')
     const skill = r.skill ?? r.name
-    await checkPin(pinned(skill, []), runners.lsRemote)
+    await checkPin(pinned(skill, []), runners.lsRemote, 'references/companions.json')
     await installSkill(r, skill, u.skills, runNpx, runners.runGit, runners.npxDir ?? NPX_DIR, out)
   } else {
     const runCli = runners.runCli
     if (!runCli) throw new Error('claude CLI not found')
     if (u.update) {
-      await runSteps('claude', runCli, [['plugin', 'marketplace', 'update', u.marketplace], ['plugin', 'update', u.plugin]], out)
+      await runSteps('claude', runCli, [['plugin', 'marketplace', 'update', u.marketplace], ['plugin', r.state === 'missing' ? 'install' : 'update', u.plugin]], out)
     } else {
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
       // before the remove: offline or a moved tag must leave the installed marketplace in place
-      await checkPin(repin, runners.lsRemote)
+      await checkPin(repin, runners.lsRemote, 'references/companions.json')
       const remove = ['plugin', 'marketplace', 'remove', u.marketplace]
       const line = `$ claude ${remove.join(' ')}`
       try {

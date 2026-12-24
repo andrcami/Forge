@@ -54,6 +54,16 @@ test('the Upgrade button is reached and pressed from the keyboard', async ({ pag
   await expect(card(page).locator('pre').first()).toContainText('Nothing to update.')
 })
 
+test('a refused upgrade (409) shows the manual command, never "undefined"', async ({ page }) => {
+  await fakeUpgrade(page, 'still behind')
+  await page.route(/\/api\/companions\/upgrade$/, route => route.fulfill({ status: 409, json: { error: 'the upgrade is already running' } }))
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  await card(page).getByRole('button', { name: 'Upgrade' }).first().click()
+  await expect(card(page).getByText(/^Upgrade failed\. Run the command yourself: \S/)).toBeVisible()
+  expect(await card(page).innerText()).not.toContain('undefined')
+})
+
 for (const outcome of ['done', 'still behind'] as const) {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {

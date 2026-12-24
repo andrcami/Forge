@@ -760,7 +760,7 @@ function renderCompanions() {
     if (run.message || run.error) {
       body.append(h('tr', null, h('td', { colspan: '6' },
         run.error
-          ? h('p', { class: 'bad small', text: 'Upgrade failed. Run the command yourself: ' + r.update })
+          ? h('p', { class: 'bad small', text: r.update ? 'Upgrade failed. Run the command yourself: ' + r.update : 'Upgrade failed.' })
           : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, text: run.message }),
         run.error || run.output ? h('pre', { text: run.error || run.output }) : null)))
     }
