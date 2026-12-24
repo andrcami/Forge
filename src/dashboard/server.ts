@@ -324,7 +324,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
       installing = true
       try {
-        const output = await installOptional(plugin, deps.runCli)
+        const output = await installOptional(plugin, deps.runCli, deps.lsRemote ?? gitLsRemoteAsync)
         return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
       } catch (e) {
         return json(res, 502, { error: message(e) })

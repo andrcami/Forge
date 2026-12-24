@@ -139,8 +139,9 @@ Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
 once, when it is not installed.
 
 The marketplace is added at a pinned release tag (`#v2.2.24`), so Install gets
-that release, not whatever upstream holds that day. Forge moves the pin on
-purpose, in `references/optional-plugins.json`. A context-mode marketplace you
+that release, not whatever upstream holds that day. Before it installs, Forge
+checks that the tag still names the reviewed commit, and refuses if it was
+moved. Forge moves the pin on purpose, in `references/optional-plugins.json`. A context-mode marketplace you
 added before without a pin stays unpinned: the add step fails as already added,
 and Forge skips it. After the install, Forge does not check the version; later
 updates are yours, through context-mode's own `/ctx-upgrade`.

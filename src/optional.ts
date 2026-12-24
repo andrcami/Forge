@@ -13,6 +13,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
+import { gitLsRemoteAsync, type LsRemoteAsync } from './pin-check.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -75,12 +76,36 @@ export function optionalRows(home: string = homedir(), root: string = ROOT): Opt
 }
 
 /**
- * Runs one plugin's install steps in order, and returns their output. Stops at
- * the first failing step. Adding a marketplace that is already added fails in
- * some Claude Code versions; that step's failure is ignored when the install
- * step after it succeeds.
+ * Refuses unless the pinned tag still names the commit the reference file
+ * records. A tag can be moved upstream; the commit cannot. An annotated tag is
+ * checked by the commit it points to (the peeled `^{}` line). Any failure to
+ * ask the remote refuses too: the install does not go ahead unchecked.
  */
-export async function installOptional(p: OptionalPlugin, run: RunCli): Promise<string> {
+export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitLsRemoteAsync): Promise<void> {
+  if (!p.pin) return
+  const ref = `refs/tags/${p.pin.tag}`
+  let listing: string
+  try {
+    listing = await lsRemote(p.repo, ['--tags'], [ref, `${ref}^{}`])
+  } catch (e) {
+    throw new Error(`could not check ${p.repo} tag ${p.pin.tag} against commit ${p.pin.commit}: ${e instanceof Error ? e.message.trim() : String(e)}`)
+  }
+  const shas = new Map(listing.split(/\r?\n/).map(l => l.trim().split(/\s+/)).filter(([sha, r]) => sha && r).map(([sha, r]) => [r, sha.toLowerCase()]))
+  const found = shas.get(`${ref}^{}`) ?? shas.get(ref)
+  if (!found) throw new Error(`${p.repo} has no tag ${p.pin.tag}; not installing`)
+  if (found !== p.pin.commit.toLowerCase()) {
+    throw new Error(`${p.repo} tag ${p.pin.tag} now names ${found}, not the reviewed commit ${p.pin.commit}; not installing. Check the release, then move the pin in references/optional-plugins.json.`)
+  }
+}
+
+/**
+ * Checks the pin (checkPin), then runs one plugin's install steps in order,
+ * and returns their output. Stops at the first failing step. Adding a
+ * marketplace that is already added fails in some Claude Code versions; that
+ * step's failure is ignored when the install step after it succeeds.
+ */
+export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync = gitLsRemoteAsync): Promise<string> {
+  await checkPin(p, lsRemote)
   const out: string[] = []
   for (const [i, step] of p.install.entries()) {
     const line = `$ claude ${step.join(' ')}`
