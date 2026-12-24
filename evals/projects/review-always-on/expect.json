@@ -36,7 +36,7 @@
       ],
       "reportAbsent": [
         {
-          "pattern": "^\\W*Panel\\b[^\\n]*(?:\\b(?:no|without)\\W+security-audit\\b|\\bsecurity-audit\\b[^\\n;,)—]{0,45}(?:n['’]t\\b|\\bnot\\b|\\bfailed\\b|\\bmissing\\b|\\babsent\\b|\\bunavailable\\b|\\bskipped\\b|→))",
+          "pattern": "^\\W*Panel\\b[^\\n]*(?:\\b(?:no|without)\\W+security-audit\\b|\\bsecurity-audit\\b[^\\n;,)—·]{0,45}(?:n['’]t\\b|\\b(?:can)?not\\b|\\bfailed\\b|\\bmissing\\b|\\babsent\\b|\\bunavailable\\b|\\bskipped\\b|→))",
           "why": "security-audit led: else the full fallback checklist, which also holds item 12, could give the finding"
         }
       ]

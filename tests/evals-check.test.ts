@@ -936,10 +936,11 @@ describe('sample projects', async () => {
       '(security-audit, guidance mode)', '(via `security-audit`)', '(ran security-audit in guidance mode)', '(path used: security-audit)',
       '(security-audit; not /security-review)', '(security-audit, not the built-in checklist)',
       '(security-audit, guidance mode) — backend and database dropped, not reviewed by their owner',
+      '— security-audit in guidance mode · backend not run',
     ]) expect(led(`**Panel:**  qa, security ${path}`), path).toBe(true)
     for (const path of [
       '(built-in checklist)', '(built-in checklist; security-audit not installed)', '(built-in checklist, no security-audit)',
-      "(security-audit isn't installed; built-in checklist)", '(security-audit could not run; built-in checklist)', '(security-audit failed, built-in checklist)',
+      "(security-audit isn't installed; built-in checklist)", '(security-audit could not run; built-in checklist)', '(security-audit cannot run; built-in checklist)', '(security-audit failed, built-in checklist)',
       '(security-audit and /security-review not installed; built-in checklist)', '(built-in checklist; security-audit skipped)', '(security-audit → built-in checklist)',
     ]) expect(led(`Panel:  qa, security ${path}`), path).toBe(false)
     // a clean change passes, reviewed only by its owner and qa
