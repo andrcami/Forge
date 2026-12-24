@@ -6,13 +6,15 @@
  * A plugin is re-pinned: its marketplace is removed and added again at the
  * tested tag, the pin and the checkout are checked (installOptional), then the
  * plugin is installed. A plugin marked `update` (one from a shared marketplace)
- * is updated through its marketplace instead. A skill runs its npx arguments,
- * once its tested tag is checked against the tested commit.
+ * is updated through its marketplace instead. A skill is installed from a
+ * local checkout of its tested commit (after the tag check), by the pinned
+ * version of the `skills` package, so what gets installed is the commit that
+ * was tested and not whatever the tag names by then.
  * Nothing a caller sends ends up on a command line: every argument comes from
  * the reference file.
  */
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { binExists, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
@@ -64,7 +66,27 @@ export function npxRunner(deps: ClaudeBinDeps = systemDeps, spawnFn: typeof spaw
   })
 }
 
-export interface UpgradeRunners { runCli: RunCli | null; runNpx: RunNpx | null; lsRemote: LsRemoteAsync; checkoutHead: CheckoutHead }
+/** Runs `git` with these arguments and resolves with its output; rejects on a non-zero exit. */
+export type RunGit = (args: string[]) => Promise<string>
+
+/** The real git runner: no shell, run from `cwd` (the user-only npx folder, never a shared one), five minutes a call: a checkout fetches the whole tree at that commit. */
+export function gitRunner(cwd: string = NPX_DIR, timeoutMs = 300_000): RunGit {
+  return args => new Promise<string>((resolvePromise, reject) => {
+    execFile('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, env: withNoCwdExe() }, (err, stdout, stderr) => {
+      if (err && err.killed) reject(new Error(`git timed out after ${Math.round(timeoutMs / 1000)}s`))
+      else if (err) reject(new Error(`git exited with code ${err.code}: ${(stderr || stdout || err.message).trim().slice(-500)}`))
+      else resolvePromise(stdout)
+    })
+  })
+}
+
+export interface UpgradeRunners {
+  runCli: RunCli | null; runNpx: RunNpx | null; lsRemote: LsRemoteAsync; checkoutHead: CheckoutHead
+  /** git for a skill's checkout; default gitRunner(npxDir) */
+  runGit?: RunGit
+  /** the folder runNpx runs from (npxRunner's `dir`), where a skill's checkout is made; default NPX_DIR */
+  npxDir?: string
+}
 export interface UpgradeOutcome { level: 'done' | 'warn'; message: string; output: string; row: CompanionRow | null }
 
 const norm = (p: string) => { const n = resolve(p); return process.platform === 'win32' ? n.toLowerCase() : n }
@@ -74,7 +96,7 @@ export function upgradeOffered(r: CompanionRow, home: string, available: { claud
   const u = r.upgrade
   if (!u || r.state === 'current' || r.state === 'newer') return false
   const missing = r.state === 'missing'
-  if ('npx' in u) {
+  if ('skills' in u) {
     if (!available.npx) return false
     // only a copy in the user's own skills folder: the steps install there, not into a project
     return missing || (!!r.where && norm(r.where).startsWith(norm(join(home, '.claude', 'skills')) + sep))
@@ -99,6 +121,36 @@ async function runSteps(prog: string, run: (args: string[]) => Promise<string>, 
   }
 }
 
+/**
+ * Checks out the tested commit into `<dir>/checkout/<skill>` and installs the
+ * skill from there with `skills@<version>`. npx runs with cwd = dir, so the
+ * checkout is passed as a relative path. The checkout is removed afterwards,
+ * whether or not the install worked.
+ */
+async function installSkill(r: CompanionRow, skill: string, version: string, runNpx: RunNpx, runGit: RunGit | undefined, dir: string, out: string[]): Promise<void> {
+  ensureNpxDir(dir)
+  const checkouts = join(dir, 'checkout')
+  const checkout = join(checkouts, skill)
+  rmSync(checkout, { recursive: true, force: true, maxRetries: 3 })
+  mkdirSync(checkouts, { recursive: true, mode: 0o700 })
+  const git = runGit ?? gitRunner(dir)
+  try {
+    await runSteps('git', git, [
+      ['clone', '--no-checkout', '--filter=blob:none', `https://github.com/${r.repo}.git`, checkout],
+      ['-C', checkout, 'checkout', '--detach', r.commit],
+      ['-C', checkout, 'rev-parse', 'HEAD'],
+    ], out)
+    const head = out[out.length - 1].toLowerCase()
+    if (head !== r.commit.toLowerCase()) {
+      throw new Error([...out, `the ${r.name} checkout is at ${head || 'an unknown commit'}, not the tested commit ${r.commit}; not installing.`].filter(Boolean).join('\n'))
+    }
+    await runSteps('npx', runNpx, [[`skills@${version}`, 'add', `./checkout/${skill}`, '--skill', skill, '-g', '-a', 'claude-code', '-y']], out)
+  } finally {
+    // a leftover checkout is cleared before the next run anyway; do not hide the step's own error behind this one
+    try { rmSync(checkout, { recursive: true, force: true, maxRetries: 3 }) } catch { /* ignored */ }
+  }
+}
+
 /** Runs the companion's fixed steps, then reads its row again and says where it ended up. */
 export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners, reread: () => CompanionRow | undefined): Promise<UpgradeOutcome> {
   const u = r.upgrade
@@ -107,10 +159,12 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
   // the tested tag must still name the tested commit (checkPin), checked before anything is changed
   const pinned = (plugin: string, install: string[][]): OptionalPlugin =>
     ({ name: r.name, repo: r.repo, plugin, why: '', install, pin: { tag: r.tag, commit: r.commit, checked: '' } })
-  if ('npx' in u) {
-    if (!runners.runNpx) throw new Error('npx not found')
-    await checkPin(pinned(r.skill ?? r.name, []), runners.lsRemote)
-    await runSteps('npx', runners.runNpx, [u.npx], out)
+  if ('skills' in u) {
+    const runNpx = runners.runNpx
+    if (!runNpx) throw new Error('npx not found')
+    const skill = r.skill ?? r.name
+    await checkPin(pinned(skill, []), runners.lsRemote)
+    await installSkill(r, skill, u.skills, runNpx, runners.runGit, runners.npxDir ?? NPX_DIR, out)
   } else {
     const runCli = runners.runCli
     if (!runCli) throw new Error('claude CLI not found')

@@ -347,7 +347,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       // The steps come from references/companions.json, looked up by name; nothing from the request reaches a command line.
       const entry = companions().find(r => r.name === name)
       if (!entry || !entry.upgrade) throw new HttpError(404, 'unknown companion')
-      const viaNpx = 'npx' in entry.upgrade
+      const viaNpx = 'skills' in entry.upgrade
       if (viaNpx ? !deps.runNpx : !deps.runCli) throw new HttpError(503, `${viaNpx ? 'npx' : 'claude CLI'} not found; run the command yourself`)
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
       installing = true

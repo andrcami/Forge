@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,16 +22,30 @@ const TASTE = rowOf('taste-skill', { where: 'taste-skill@taste-skill' })
 const listingFor = (repo: string) => { const e = ENTRIES.find(c => c.repo === repo)!; return `${e.commit}\trefs/tags/${e.tag}\n` }
 const MOVED = (repo: string) => `${'e'.repeat(40)}\trefs/tags/${ENTRIES.find(c => c.repo === repo)!.tag}\n`
 
-function runners(over: Partial<UpgradeRunners> = {}) {
-  const cli: string[][] = [], npx: string[][] = [], remote: string[] = []
+// a private npx folder per test, so skill checkouts never touch the real ~/.claude
+let npxDir: string
+beforeEach(async () => { npxDir = join(await mkdtemp(join(tmpdir(), 'forge-upgrade-')), 'npx') })
+afterEach(async () => { await rm(dirname(npxDir), { recursive: true, force: true }) })
+
+function runners(over: Partial<UpgradeRunners> = {}, head?: string) {
+  const cli: string[][] = [], npx: string[][] = [], remote: string[] = [], git: string[][] = []
   const r: UpgradeRunners = {
     runCli: async a => { cli.push(a); return 'ok' },
     runNpx: async a => { npx.push(a); return 'added' },
     lsRemote: async repo => { remote.push(repo); return listingFor(repo) },
     checkoutHead: async () => TASTE.commit,
+    // a fake git: clone makes the folder, rev-parse answers `head` (default: the tested commit of the cloned repo)
+    runGit: async a => {
+      git.push(a)
+      if (a[0] === 'clone') { const to = a[a.length - 1], url = a[a.length - 2]; mkdirSync(to, { recursive: true }); writeFileSync(join(to, 'SKILL.md'), 'x'); cloned = ENTRIES.find(c => url === `https://github.com/${c.repo}.git`)!.commit }
+      if (a[2] === 'rev-parse') return `${head ?? cloned}\n`
+      return ''
+    },
+    npxDir,
     ...over,
   }
-  return { r, cli, npx, remote }
+  let cloned = ''
+  return { r, cli, npx, remote, git }
 }
 
 describe('companion upgrade: steps', () => {
@@ -93,20 +107,51 @@ describe('companion upgrade: steps', () => {
     expect(cli).toHaveLength(1)
   })
 
-  it('runs the skill args unchanged, after checking its tag', async () => {
-    const { r, npx, cli, remote } = runners()
+  it('installs a skill from a checkout of its tested commit, then removes the checkout', async () => {
+    const { r, npx, cli, remote, git } = runners()
     const archify = rowOf('archify')
+    const checkout = join(npxDir, 'checkout', 'archify')
     const res = await upgradeCompanion(archify, r, () => ({ ...archify, state: 'newer', installed: '3.5.0' }))
-    expect(npx).toEqual([(archify.upgrade as { npx: string[] }).npx])
     expect(remote).toEqual(['tt-a1i/archify'])
+    expect(git).toEqual([
+      ['clone', '--no-checkout', '--filter=blob:none', 'https://github.com/tt-a1i/archify.git', checkout],
+      ['-C', checkout, 'checkout', '--detach', archify.commit],
+      ['-C', checkout, 'rev-parse', 'HEAD'],
+    ])
+    expect(npx).toEqual([['skills@1.9.0', 'add', './checkout/archify', '--skill', 'archify', '-g', '-a', 'claude-code', '-y']])
     expect(cli).toEqual([])
+    expect(existsSync(checkout)).toBe(false)
+    expect(existsSync(join(npxDir, 'package.json'))).toBe(true)
     expect(res.output).toContain('added')
     expect(res.level).toBe('warn')
   })
 
-  it('refuses a moved skill tag without running npx', async () => {
-    const { r, npx } = runners({ lsRemote: async repo => MOVED(repo) })
+  it('clears a checkout left from an earlier run before cloning', async () => {
+    const { r, git } = runners()
+    const checkout = join(npxDir, 'checkout', 'archify')
+    mkdirSync(checkout, { recursive: true }); writeFileSync(join(checkout, 'stale'), 'x')
+    r.runGit = async a => { git.push(a); if (a[0] === 'clone') expect(existsSync(checkout)).toBe(false); return a[2] === 'rev-parse' ? rowOf('archify').commit : '' }
+    await upgradeCompanion(rowOf('archify'), r, () => undefined)
+    expect(git[0][0]).toBe('clone')
+  })
+
+  it('refuses a checkout at another commit, without running npx, and removes it', async () => {
+    const { r, npx } = runners({}, 'd'.repeat(40))
+    await expect(upgradeCompanion(rowOf('archify'), r, () => undefined)).rejects.toThrow(`the archify checkout is at ${'d'.repeat(40)}, not the tested commit ${rowOf('archify').commit}; not installing.`)
+    expect(npx).toEqual([])
+    expect(existsSync(join(npxDir, 'checkout', 'archify'))).toBe(false)
+  })
+
+  it('removes the checkout when npx fails', async () => {
+    const { r } = runners({ runNpx: async () => { throw new Error('exited with code 1: no skill') } })
+    await expect(upgradeCompanion(rowOf('archify'), r, () => undefined)).rejects.toThrow(/\$ npx skills@1\.9\.0 add \.\/checkout\/archify[\s\S]*no skill/)
+    expect(existsSync(join(npxDir, 'checkout', 'archify'))).toBe(false)
+  })
+
+  it('refuses a moved skill tag without git or npx', async () => {
+    const { r, npx, git } = runners({ lsRemote: async repo => MOVED(repo) })
     await expect(upgradeCompanion(rowOf('archify'), r, () => undefined)).rejects.toThrow(/tt-a1i\/archify tag v3.4.0 now names e{40}, not the reviewed commit/)
+    expect(git).toEqual([])
     expect(npx).toEqual([])
   })
 

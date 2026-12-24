@@ -125,24 +125,20 @@ describe('references/companions.json', () => {
   })
 
   it('gives every companion upgrade steps that match its own repo, tag and kind', () => {
-    type Up = { marketplace?: string; plugin?: string; npx?: string[] }
+    type Up = { marketplace?: string; plugin?: string; skills?: string }
     const companions = loadCompanions() as unknown as Array<{ name: string; repo: string; kind: string; skill?: string; tag: string; upgrade?: Up }>
     for (const c of companions) {
       expect(c.upgrade, c.name).toBeTruthy()
       const up = c.upgrade!
       if (c.kind === 'plugin') {
         expect(up.plugin!.endsWith('@' + up.marketplace), c.name).toBe(true)
-        expect(up.npx, c.name).toBeUndefined()
+        expect(up.skills, c.name).toBeUndefined()
       } else {
-        const npx = up.npx!
-        expect(npx, c.name).toContain(`${c.repo}@${c.tag}`)
-        const i = npx.indexOf('--skill')
-        expect(npx.slice(i, i + 2), c.name).toEqual(['--skill', c.skill ?? c.name])
-        expect(npx[0], c.name).toMatch(/^skills@\d+\.\d+\.\d+$/)
-        expect(npx).toContain('-g')
-        expect(npx).toContain('-y')
+        // the skill is installed from a checkout of its tested commit, by this version of the skills package
+        expect(up.skills, c.name).toMatch(/^\d+\.\d+\.\d+$/)
+        expect(up.marketplace ?? up.plugin, c.name).toBeUndefined()
       }
-      for (const s of [up.marketplace, up.plugin, ...(up.npx ?? [])].filter((v): v is string => v !== undefined)) expect(s).toMatch(/^[\w@./:#-]+$/)
+      for (const s of [up.marketplace, up.plugin, up.skills, c.skill, c.repo].filter((v): v is string => v !== undefined)) expect(s).toMatch(/^[\w@./:#-]+$/)
     }
   })
 })

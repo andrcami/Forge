@@ -36,7 +36,7 @@
       "tag": "v2.1.1",
       "commit": "57e6fe2416d5f417ab731d247b6ab606eb408c9a",
       "update": "npx skills add kylezantos/design-motion-principles",
-      "upgrade": { "npx": ["skills@1.9.0", "add", "kylezantos/design-motion-principles@v2.1.1", "--skill", "design-motion-principles", "-g", "-a", "claude-code", "-y"] }
+      "upgrade": { "skills": "1.9.0" }
     },
     {
       "name": "archify",
@@ -46,7 +46,7 @@
       "tag": "v3.4.0",
       "commit": "50e924bcff4a9c89feb831b3ba94539e9cd84f72",
       "update": "npx skills@1.9.0 add tt-a1i/archify --skill archify",
-      "upgrade": { "npx": ["skills@1.9.0", "add", "tt-a1i/archify@v3.4.0", "--skill", "archify", "-g", "-a", "claude-code", "-y"] }
+      "upgrade": { "skills": "1.9.0" }
     }
   ]
 }
