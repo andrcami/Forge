@@ -82,16 +82,15 @@ describe('optional plugins: the pin check', () => {
   })
 
   it('reads the checkout from known_marketplaces.json and asks git for its HEAD', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'opt-home-'))
+    const home = join(tmp, 'mp-home') // under tmp: afterEach removes it even when an expect fails
     const repo = join(home, 'mp')
-    await mkdir(repo)
-    const git = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim()
+    await mkdir(repo, { recursive: true })
+    const git = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...a], { encoding: 'utf8' }).trim()
     git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'x')
     await mkdir(join(home, '.claude', 'plugins'), { recursive: true })
     await writeFile(join(home, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify({ demo: { installLocation: repo } }))
     expect(await gitCheckoutHead(home)('demo')).toBe(git('rev-parse', 'HEAD'))
     expect(await gitCheckoutHead(home)('other')).toBeNull()
-    await rm(home, { recursive: true, force: true })
   })
 
   it('skips the check for a plugin with no pin', async () => {

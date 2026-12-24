@@ -141,12 +141,14 @@ once, when it is not installed.
 The marketplace is added at a pinned release tag (`#v2.2.24`), so Install gets
 that release, not whatever upstream holds that day. Forge moves the pin on
 purpose, in `references/optional-plugins.json`. Before it installs, Forge checks
-that the tag still names the reviewed commit, and after the marketplace step it
+that the tag still names the reviewed commit. After the marketplace step, it
 checks that Claude Code's copy of the marketplace is at that commit. If either
 check fails, it stops. A context-mode marketplace you added before without the
 pin is left as it is, so Install stops there; run
-`claude plugin marketplace remove context-mode` and install again. After the install, Forge does not check the version; later
-updates are yours, through context-mode's own `/ctx-upgrade`.
+`claude plugin marketplace remove context-mode` and install again.
+
+After the install, Forge does not check the version; later updates are yours,
+through context-mode's own `/ctx-upgrade`.
 
 ### Architecture diagrams
 

@@ -50,6 +50,11 @@ Open follow-ups, in priority order.
    bare name without `NoDefaultCurrentDirectoryInExePath=1` (library lesson
    `windows-spawn-no-cwd-exe-lookup`). Pass it in the env of `run()`. CWE-427,
    CVSS 4.8 (estimated).
+4. **`optional-plugins.json` `about` text is incomplete** (origin: review of
+   `eval-pattern-pin`, SUGGEST) — it says an unpinned marketplace that was
+   already added is skipped, but not that Install then stops at the checkout
+   check (`src/optional.ts`, README says it). Add one sentence. `references/`
+   is digested, so do it in a PR that runs the full eval set anyway.
 
 ## Drift
 
