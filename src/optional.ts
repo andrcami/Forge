@@ -7,7 +7,8 @@
  * Installing runs the steps the reference file fixes, through the claude CLI
  * with no shell, so nothing a caller sends ends up on a command line.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -84,17 +85,40 @@ export function optionalRows(home: string = homedir(), root: string = ROOT): Opt
 export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitLsRemoteAsync): Promise<void> {
   if (!p.pin) return
   const ref = `refs/tags/${p.pin.tag}`
+  const head = `refs/heads/${p.pin.tag}`
   let listing: string
   try {
-    listing = await lsRemote(p.repo, ['--tags'], [ref, `${ref}^{}`])
+    // no --tags filter: a branch with the tag's name would win the checkout, so it must show up too
+    listing = await lsRemote(p.repo, [], [ref, `${ref}^{}`, head])
   } catch (e) {
     throw new Error(`could not check ${p.repo} tag ${p.pin.tag} against commit ${p.pin.commit}: ${e instanceof Error ? e.message.trim() : String(e)}`)
   }
   const shas = new Map(listing.split(/\r?\n/).map(l => l.trim().split(/\s+/)).filter(([sha, r]) => sha && r).map(([sha, r]) => [r, sha.toLowerCase()]))
+  if (shas.has(head)) throw new Error(`${p.repo} has a branch named ${p.pin.tag} as well as the tag; not installing`)
   const found = shas.get(`${ref}^{}`) ?? shas.get(ref)
   if (!found) throw new Error(`${p.repo} has no tag ${p.pin.tag}; not installing`)
   if (found !== p.pin.commit.toLowerCase()) {
     throw new Error(`${p.repo} tag ${p.pin.tag} now names ${found}, not the reviewed commit ${p.pin.commit}; not installing. Check the release, then move the pin in references/optional-plugins.json.`)
+  }
+}
+
+/** The commit a marketplace's local checkout is at, or null when Claude Code has no checkout for it. */
+export type CheckoutHead = (marketplace: string) => Promise<string | null>
+
+const execFileAsync = promisify(execFile)
+
+/** Reads the checkout from Claude Code's record (known_marketplaces.json) and asks git for its HEAD. */
+export function gitCheckoutHead(home: string = homedir()): CheckoutHead {
+  return async marketplace => {
+    const dir = readJson(join(home, '.claude', 'plugins', 'known_marketplaces.json'))?.[marketplace]?.installLocation
+    if (typeof dir !== 'string' || !dir) return null
+    try {
+      const { stdout } = await execFileAsync('git', ['-C', dir, 'rev-parse', 'HEAD'], {
+        encoding: 'utf8', timeout: 30_000, windowsHide: true, cwd: tmpdir(),
+        env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
+      })
+      return stdout.trim().toLowerCase() || null
+    } catch { return null }
   }
 }
 
@@ -103,19 +127,31 @@ export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitL
  * and returns their output. Stops at the first failing step. Adding a
  * marketplace that is already added fails in some Claude Code versions; that
  * step's failure is ignored when the install step after it succeeds.
+ *
+ * For a pinned plugin, after the marketplace step (added or skipped) the
+ * local checkout must be at the pinned commit before the install step runs.
+ * That covers a tag moved between the check and the fetch, and a marketplace
+ * that was already added from another ref.
  */
-export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync = gitLsRemoteAsync): Promise<string> {
+export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync = gitLsRemoteAsync, checkoutHead: CheckoutHead = gitCheckoutHead()): Promise<string> {
   await checkPin(p, lsRemote)
   const out: string[] = []
   for (const [i, step] of p.install.entries()) {
     const line = `$ claude ${step.join(' ')}`
+    const isMarketplaceAdd = step[0] === 'plugin' && step[1] === 'marketplace' && step[2] === 'add'
     try {
       out.push(line, (await run(step)).trim())
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      const isMarketplaceAdd = step[0] === 'plugin' && step[1] === 'marketplace' && step[2] === 'add'
-      if (isMarketplaceAdd && i < p.install.length - 1) { out.push(line, `(skipped: ${msg.trim()})`); continue }
-      throw new Error([...out, line, msg.trim()].filter(Boolean).join('\n'))
+      if (!(isMarketplaceAdd && i < p.install.length - 1)) throw new Error([...out, line, msg.trim()].filter(Boolean).join('\n'))
+      out.push(line, `(skipped: ${msg.trim()})`)
+    }
+    if (isMarketplaceAdd && p.pin) {
+      const marketplace = p.plugin.split('@')[1] ?? p.name
+      const at = await checkoutHead(marketplace)
+      if (at !== p.pin.commit.toLowerCase()) {
+        throw new Error([...out, `the ${marketplace} marketplace checkout is at ${at ?? 'an unknown commit'}, not the reviewed commit ${p.pin.commit} (${p.repo}#${p.pin.tag}); not installing. If it was added before without the pin, run \`claude plugin marketplace remove ${marketplace}\` and install again.`].filter(Boolean).join('\n'))
+      }
     }
   }
   return out.filter(Boolean).join('\n')

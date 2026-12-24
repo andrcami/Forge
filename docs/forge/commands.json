@@ -1,4 +1,5 @@
 {
   "install": "npm ci",
-  "test": "npm run verify"
+  "test": "npm run verify",
+  "e2e": "npm run e2e"
 }

@@ -27,3 +27,28 @@ jobs:
         run: npm run eval:receipt
       - name: Validate the plugin manifest
         run: npx --yes @anthropic-ai/claude-code plugin validate --strict .claude-plugin/plugin.json
+
+  # The dashboard's design-system review gate (DESIGN.md) in a real browser:
+  # layout at 1280, 900 and 390px in both themes, axe (WCAG 2.1 AA), keyboard, reduced motion.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Dashboard browser checks
+        run: npm run e2e
+      - name: Keep the failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7

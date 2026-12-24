@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkPin, cliRunner, commandLine, installOptional, loadOptional, optionalRows, type OptionalPlugin, type RunCli } from '../src/optional.js'
+import { checkPin, cliRunner, gitCheckoutHead, commandLine, installOptional, loadOptional, optionalRows, type OptionalPlugin, type RunCli } from '../src/optional.js'
 import { startDashboard } from '../src/dashboard/server.js'
 import { main } from '../src/cli.js'
 
@@ -32,12 +33,15 @@ describe('optional plugins: the pin check', () => {
   const C = 'a'.repeat(40), OTHER = 'b'.repeat(40)
   const pinned: OptionalPlugin = { ...PLUGIN, pin: { tag: 'v1.2.3', commit: C, checked: '2026-12-24' } }
   const okRun: RunCli = async () => 'ok'
+  const atPin = async () => C
 
   it('installs when the tag still names the recorded commit, and asks only for that tag', async () => {
     const asked: unknown[] = []
     const ran: string[][] = []
-    await installOptional(pinned, async a => { ran.push(a); return 'ok' }, async (...a) => { asked.push(a); return `${C}\trefs/tags/v1.2.3\n` })
-    expect(asked).toEqual([['o/demo', ['--tags'], ['refs/tags/v1.2.3', 'refs/tags/v1.2.3^{}']]])
+    const looked: string[] = []
+    await installOptional(pinned, async a => { ran.push(a); return 'ok' }, async (...a) => { asked.push(a); return `${C}\trefs/tags/v1.2.3\n` }, async m => { looked.push(m); return C })
+    expect(asked).toEqual([['o/demo', [], ['refs/tags/v1.2.3', 'refs/tags/v1.2.3^{}', 'refs/heads/v1.2.3']]])
+    expect(looked).toEqual(['demo'])
     expect(ran).toHaveLength(2)
   })
 
@@ -54,7 +58,40 @@ describe('optional plugins: the pin check', () => {
 
   it('refuses when the tag is gone, or when the remote cannot be asked', async () => {
     await expect(checkPin(pinned, async () => '')).rejects.toThrow(/has no tag v1\.2\.3/)
-    await expect(installOptional(pinned, okRun, async () => { throw new Error('network down') })).rejects.toThrow(/could not check o\/demo tag v1\.2\.3.*network down/)
+    await expect(installOptional(pinned, okRun, async () => { throw new Error('network down') }, atPin)).rejects.toThrow(/could not check o\/demo tag v1\.2\.3.*network down/)
+  })
+
+  it('refuses when a branch has the tag\'s name', async () => {
+    await expect(checkPin(pinned, async () => `${C}\trefs/tags/v1.2.3\n${OTHER}\trefs/heads/v1.2.3\n`)).rejects.toThrow(/branch named v1\.2\.3/)
+  })
+
+  it('refuses before the install step when the checkout is not at the pinned commit (tag moved after the check)', async () => {
+    const ran: string[][] = []
+    await expect(installOptional(pinned, async a => { ran.push(a); return 'ok' }, async () => `${C}\trefs/tags/v1.2.3\n`, async () => OTHER))
+      .rejects.toThrow(/checkout is at b{40}, not the reviewed commit a{40}/)
+    expect(ran.map(a => a[1])).toEqual(['marketplace'])
+  })
+
+  it('refuses when the marketplace was already added from another ref, and says how to fix it', async () => {
+    const ran: string[][] = []
+    const run: RunCli = async a => { ran.push(a); if (a[2] === 'add') throw new Error('already added'); return 'ok' }
+    await expect(installOptional(pinned, run, async () => `${C}\trefs/tags/v1.2.3\n`, async () => OTHER))
+      .rejects.toThrow(/claude plugin marketplace remove demo/)
+    expect(ran).toHaveLength(1)
+    await expect(installOptional(pinned, run, async () => `${C}\trefs/tags/v1.2.3\n`, async () => null)).rejects.toThrow(/an unknown commit/)
+  })
+
+  it('reads the checkout from known_marketplaces.json and asks git for its HEAD', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'opt-home-'))
+    const repo = join(home, 'mp')
+    await mkdir(repo)
+    const git = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim()
+    git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'x')
+    await mkdir(join(home, '.claude', 'plugins'), { recursive: true })
+    await writeFile(join(home, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify({ demo: { installLocation: repo } }))
+    expect(await gitCheckoutHead(home)('demo')).toBe(git('rev-parse', 'HEAD'))
+    expect(await gitCheckoutHead(home)('other')).toBeNull()
+    await rm(home, { recursive: true, force: true })
   })
 
   it('skips the check for a plugin with no pin', async () => {
@@ -136,7 +173,7 @@ describe('optional plugins: installing', () => {
 
 describe('forge optional', () => {
   let out: string[], err: string[]
-  const io = (runCli?: RunCli | null) => ({ home, cwd: tmp, out: (s: string) => out.push(s), err: (s: string) => err.push(s), runCli, lsRemote: () => TAG_LISTING })
+  const io = (runCli?: RunCli | null) => ({ home, cwd: tmp, out: (s: string) => out.push(s), err: (s: string) => err.push(s), runCli, lsRemote: () => TAG_LISTING, checkoutHead: async () => CM_PIN.commit })
   beforeEach(() => { out = []; err = [] })
 
   it('shows each plugin and how to install it', async () => {
@@ -172,7 +209,7 @@ describe('dashboard: optional plugins', () => {
     await mkdir(join(home, '.claude', 'forge'), { recursive: true })
     await writeFile(join(home, '.claude', 'forge', 'config.json'), JSON.stringify({ store: { backend: 'local', path: lib } }))
     const sync = { status: () => ({ state: 'idle' as const, at: null, error: null }), start: () => Promise.resolve() }
-    dash = await startDashboard({ home, staticDir: join(tmp, 'static'), runClaude: null, sync, lsRemote: async () => TAG_LISTING, runCli })
+    dash = await startDashboard({ home, staticDir: join(tmp, 'static'), runClaude: null, sync, lsRemote: async () => TAG_LISTING, checkoutHead: async () => CM_PIN.commit, runCli })
   }
 
   function send(path: string, method = 'GET', body?: unknown): Promise<{ status: number; json: () => any }> {
