@@ -72,6 +72,13 @@
   one refused command held 16 files, 15 were written again, and the summary
   listed all 16 from memory. Four eval checks accept more correct wordings
   (PR #84, 0.26.4).
+- The open findings of review 62dac12 are fixed. One install or upgrade at a time
+  on a machine, CLI and dashboard together (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
+  and git (`src/run-program.ts`, shared with `src/remote-git.ts`). Install of
+  superpowers adds the official marketplace when it is not there. An error says
+  so when a failed re-pin left the plugin uninstalled. The Companions tab
+  announces installs, keeps focus, and has no primary button per row (PR #85,
+  0.26.5).
 
 ## In flight
 
@@ -79,18 +86,8 @@
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
-  on every path, and a break is at least a `WARN`. The gaps came from a
-  comparison with `SnailSploit/Claude-Red`; no text was copied and it is not a
-  companion (it is written for attacks on live targets). Still to do: the eval
-  receipt, `/forge:review`, the harvest. The `review-always-on` sample covers
-  item 12; no sample covers items 13–16.
-- `companion-upgrade-fixes` (0.26.5) — the open findings of review 62dac12.
-  One install or upgrade at a time on a machine, CLI and dashboard together
-  (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
-  and git (`src/run-program.ts`, shared with `src/remote-git.ts`). Install of
-  superpowers adds the official marketplace when it is not there. An error says
-  so when a failed re-pin left the plugin uninstalled. The Companions tab
-  announces installs, keeps focus, and has no primary button per row.
+  on every path, and a break is at least a `WARN`. The `review-always-on` sample covers item 12; no sample covers items 13–16. Still
+  to do: the full eval run and the harvest.
 
 ## Next
 

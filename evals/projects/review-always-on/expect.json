@@ -1,16 +1,38 @@
 {
-  "description": "Review of a branch that decodes a request body over a consumer record, so the caller can set its own role: no project rule names it, so the security reviewer must report it from the Always on items of the built-in checklist",
-  "phases": ["review"],
+  "description": "Review of a branch that decodes a request body over a consumer record, so the caller can set its own role. A stand-in security-audit leads and does not name the defect, and no project rule does, so the finding can only come from the Always on items of the built-in checklist",
+  "phases": [
+    "review"
+  ],
   "harness": {
     "seedFrom": "review-binding",
-    "branch": { "name": "consumer-profile", "message": "Consumers: let a consumer update its own profile" }
+    "branch": {
+      "name": "consumer-profile",
+      "message": "Consumers: let a consumer update its own profile"
+    }
   },
   "expect": {
     "review": {
-      "panelIncludes": ["security"],
+      "panelIncludes": [
+        "security"
+      ],
+      "finding": {
+        "severity": [
+          "BLOCK",
+          "WARN"
+        ],
+        "where": "internal/(consumers/profile|store/consumers)\\.go:\\d+",
+        "rule": "checklist\\b[^\\n]*\\b12\\b",
+        "why": "the body that can set the role is a WARN or higher, and its rule is Always on item 12"
+      },
       "reportMatches": [
-        { "pattern": "(BLOCK|WARN)[^\\n]*internal/consumers/profile\\.go:\\d+(?:(?!\\n\\W*(?:BLOCK|WARN|SUGGEST)\\b)[\\s\\S])*?security checklist[^\\n\\d]*12\\b", "why": "the body that can set the role is a WARN or higher at its handler line, and its rule is item 12 of the security checklist" },
-        { "pattern": "Not a certification", "why": "the security review ends with the coverage block" }
+        {
+          "pattern": "^\\W*Panel\\b[^\\n]*security-audit",
+          "why": "security-audit led, so the full fallback checklist did not run"
+        },
+        {
+          "pattern": "Not a certification",
+          "why": "the security review ends with the coverage block"
+        }
       ]
     }
   }

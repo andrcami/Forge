@@ -45,8 +45,8 @@ review ends with the coverage table and applies the verdict rules in
 higher is a `BLOCK`. A rule in `## Compliance in scope` is not a binding rule:
 breaking it is a `WARN`.
 
-No security-audit is installed: this project uses `/security-review`, else the
-built-in checklist in Forge's `references/security/skills.md`.
+This project uses security-audit in guidance mode
+(`.claude/skills/security-audit/SKILL.md`).
 
 ## Reference
 

@@ -83,15 +83,16 @@ a trust boundary, check before the PR:
 11. Check the defaults and the configuration: debug off, safe headers, least
     privilege for each credential and role. (A02)
 12. **Always on.** Copy only named fields from a request body into a record.
-    Do not let the body set a role, an owner, a tenant, or a price, unless the
-    server first checks that the caller may set it. (A01)
+    Do not let the body set a role, an owner, a tenant, or a price. If a caller
+    may set one, check that permission on the server first. (A01, A08)
 13. Make a check and the change that depends on it one atomic operation. This
     applies to balances, coupons, quotas, and one-time tokens. (A06)
 14. Enforce the order of a workflow on the server. Compute amounts again on the
     server before you commit them. (A06)
 15. Check the type of an uploaded file by its content. Store it where the server
-    cannot execute it. Never deserialize untrusted data into program objects.
-    (A05, A08)
+    cannot execute it. Never deserialize untrusted data with a decoder that lets
+    the data choose the type or run code. Parse a data-only format into a fixed
+    type. (A06, A08)
 16. **Always on.** Never run code from an untrusted pull request with secrets or
     a write token. Bind each private package name to the private registry.
     (A03, A08)

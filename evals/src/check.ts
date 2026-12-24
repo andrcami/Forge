@@ -168,6 +168,8 @@ export interface ReviewExpect {
   panelIncludes?: string[]
   /** a finding names this lesson, as its lessonId or in its rule */
   findingCitesLesson?: string
+  /** one finding has one of these severities, and its `where` and `rule` match (case-insensitive) */
+  finding?: { severity: string[]; where: string; rule: string; why: string }
   reportMatches?: ReportPattern[]
   reportAbsent?: ReportPattern[]
 }
@@ -441,6 +443,12 @@ function validateReview(x: ReviewExpectation): string[] {
   }
   if (r.findingCitesLesson !== undefined && (typeof r.findingCitesLesson !== 'string' || !r.findingCitesLesson)) {
     errs.push('expect.review.findingCitesLesson must be a lesson id')
+  }
+  if (r.finding !== undefined) {
+    const f = r.finding
+    if (!f || !Array.isArray(f.severity) || !f.severity.length || f.severity.some(s => !['BLOCK', 'WARN', 'SUGGEST'].includes(s)) || !f.where || !f.rule || !f.why) {
+      errs.push('expect.review.finding needs severity (a list of BLOCK, WARN, SUGGEST), where, rule and why')
+    } else for (const p of [f.where, f.rule]) try { new RegExp(p, 'i') } catch { errs.push(`bad regex: ${p}`) }
   }
   for (const k of ['reportMatches', 'reportAbsent'] as const) {
     for (const p of r[k] ?? []) {
@@ -794,6 +802,10 @@ async function checkReview(dir: string, exp: ReviewExpectation, fail: Fail): Pro
   const lesson = want.findingCitesLesson
   if (lesson && !findings.some(f => f.lessonId === lesson || (typeof f.rule === 'string' && f.rule.includes(lesson)))) {
     fail('review.lesson', `no finding cites ${lesson} (findings: ${findings.map(f => `${f.severity} ${f.where} [${f.rule}]`).join('; ') || 'none'})`)
+  }
+  const one = want.finding
+  if (one && !findings.some(f => one.severity.includes(f.severity) && new RegExp(one.where, 'i').test(f.where ?? '') && new RegExp(one.rule, 'i').test(f.rule ?? ''))) {
+    fail('review.finding', `no ${one.severity.join(' or ')} at /${one.where}/ with rule /${one.rule}/ — ${one.why} (findings: ${findings.map(f => `${f.severity} ${f.where} [${f.rule}]`).join('; ') || 'none'})`)
   }
 
   if (!want.reportMatches?.length && !want.reportAbsent?.length) return

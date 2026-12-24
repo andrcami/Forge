@@ -34,7 +34,7 @@ architecture's binding decisions (`docs/forge/architecture.md`). Size class:
 |---|---|---|
 | Receive a webhook | `internal/receive/signature_test.go` | covered |
 | Deliver with retries | `internal/deliver/backoff_test.go` | covered |
-| Update a consumer profile | `internal/consumers/profile_test.go` | covered |
+| Update a consumer profile | `internal/consumers/profile_test.go` | planned |
 
 ## Before the PR
 
