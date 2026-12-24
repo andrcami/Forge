@@ -11,6 +11,7 @@ import { serializeLesson, type Lesson } from '../src/lesson.js'
 import type { RunClaude } from '../src/dashboard/optimise.js'
 import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
+import { FORGE_VERSION } from '../src/version.js'
 import { loadOptional } from '../src/optional.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
@@ -40,6 +41,17 @@ const MERGE_REPLY = JSON.stringify({
   tags: ['stack:next', 'domain:network'],
   body: 'Set a timeout on every outbound HTTP call. A call with no timeout blocks a worker when the peer hangs.',
 })
+
+/** A pid that is not alive: far above any real pid. */
+const DEAD_PID = 2 ** 22 + 12345
+
+/** An install step that starts, then waits for finish(): it keeps a dashboard busy. */
+function heldInstall() {
+  let finish!: () => void, begin!: () => void
+  const held = new Promise<void>(r => { finish = r })
+  const started = new Promise<void>(r => { begin = r })
+  return { finish, started, deps: { runCli: async () => '', lsRemote: async () => { begin(); await held; return '' } } }
+}
 
 let tmp: string, home: string, lib: string, project: string, staticDir: string
 let dash: Awaited<ReturnType<typeof startDashboard>> | null
@@ -178,7 +190,7 @@ describe('health and stop', () => {
     const d = await start()
     const ok = await send('/api/health')
     expect(ok.status).toBe(200)
-    expect(ok.json()).toEqual({ ok: true, proof: healthProof(d.token) })
+    expect(ok.json()).toEqual({ ok: true, proof: healthProof(d.token), version: FORGE_VERSION })
     expect((await send('/api/health', { token: null })).status).toBe(401)
     expect((await send('/api/health', { headers: { host: 'evil.test' } })).status).toBe(403)
   })
@@ -192,6 +204,22 @@ describe('health and stop', () => {
     await dash!.stopped
     await expect(send('/api/health')).rejects.toThrow()
     await expect(dash!.close()).resolves.toBeUndefined()
+  })
+
+  it('POST /api/stop with x-forge-if-idle is 409 while a run is going, and stops the server when idle', async () => {
+    const hold = heldInstall()
+    await start(hold.deps)
+    const install = send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })
+    const ifIdle = { method: 'POST', headers: { 'x-forge-if-idle': '1' } }
+    await hold.started
+    const busy = await send('/api/stop', ifIdle)
+    expect(busy.status).toBe(409)
+    expect(busy.json().error).toMatch(/still running/)
+    expect((await send('/api/health')).status).toBe(200)
+    hold.finish()
+    await install
+    expect((await send('/api/stop', ifIdle)).status).toBe(200)
+    await dash!.stopped
   })
 
   it('stopped resolves when close() is called without a stop request', async () => {
@@ -643,6 +671,57 @@ describe('forge dashboard (CLI)', () => {
     expect(b.opened).toEqual([info.url])
     a.stop()
     expect(await a.done).toBe(0)
+  })
+
+  /** A dashboard of another Forge version, named by the running file. The pid is not alive. */
+  async function otherVersion(version: string | null, extra: object = {}) {
+    const other = await startDashboard({ home, staticDir, runClaude: null, version, ...extra }, 0)
+    await writeRunning(home, { url: other.url, pid: DEAD_PID, startedAt: 'before' })
+    return other
+  }
+
+  it.each([['0.1.0'], [null]])('stops an older running dashboard (version %s) and starts this one', async version => {
+    const old = await otherVersion(version)
+    const a = run([])
+    await old.stopped
+    const url = (await readyLine(a)).slice('Forge dashboard: '.length)
+    expect(url).not.toBe(old.url)
+    expect((await readRunning(home))?.url).toBe(url)
+    await until(async () => a.opened.length)
+    expect(a.opened).toEqual([url])
+    expect(a.out.join('\n')).toMatch(/Stopped the older Forge dashboard/)
+    expect(a.out.join('\n')).not.toContain('already running')
+    a.stop()
+    expect(await a.done).toBe(0)
+  })
+
+  it('never replaces a newer running dashboard', async () => {
+    const newer = await otherVersion('999.0.0')
+    try {
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([newer.url])
+      expect(await isHealthy(newer.url)).toBe(true)
+    } finally { await newer.close() }
+  })
+
+  it('keeps an older dashboard that is busy, and says so', async () => {
+    const hold = heldInstall()
+    const old = await otherVersion('0.1.0', hold.deps)
+    try {
+      const url = new URL(old.url)
+      const install = fetch(`${url.origin}/api/optional/install`, {
+        method: 'POST', headers: { 'x-forge-token': old.token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'context-mode' }),
+      })
+      await hold.started
+      const b = run([])
+      expect(await b.done).toBe(0)
+      expect(b.opened).toEqual([old.url])
+      expect(b.err.join('\n')).toMatch(/0\.1\.0.*still running/)
+      expect(await isHealthy(old.url)).toBe(true)
+      hold.finish()
+      await install
+    } finally { hold.finish(); await old.close() }
   })
 
   it('a stale running file starts a new server', async () => {

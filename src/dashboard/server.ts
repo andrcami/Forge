@@ -25,6 +25,7 @@ import { initStore } from '../setup.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
+import { FORGE_VERSION } from '../version.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
 import { loadKeptApart, recordKeptApart } from './kept-apart.js'
 
@@ -54,6 +55,8 @@ export interface DashboardDeps {
   runNpx?: RunNpx | null
   /** injected in tests; the Forge root that holds references/optional-plugins.json */
   optionalRoot?: string
+  /** injected in tests; what /api/health gives as this Forge's version. null leaves it out, as 0.26.0 and older did */
+  version?: string | null
 }
 
 /** POST /api/apply's answer. `pushed` is null for a store that does not push. */
@@ -88,6 +91,7 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
+const BUSY = 'an install, an upgrade or an Optimise run is still running'
 const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -263,11 +267,14 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/health') {
       route('GET')
-      return json(res, 200, { ok: true, proof: healthProof(token) })
+      const version = deps.version === undefined ? FORGE_VERSION : deps.version
+      return json(res, 200, { ok: true, proof: healthProof(token), ...(version === null ? {} : { version }) })
     }
 
     if (path === '/api/stop') {
       route('POST')
+      // A newer Forge that replaces this server must not cut off a run; the page's Stop button may.
+      if (req.headers['x-forge-if-idle'] && (running || applying || switching || installing)) throw new HttpError(409, BUSY)
       res.once('finish', () => { void close() })
       return json(res, 200, { ok: true })
     }

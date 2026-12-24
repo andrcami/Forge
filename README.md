@@ -378,7 +378,8 @@ forge dashboard shortcut --remove        # take the icon and its launcher away
 
 This adds a "Forge Dashboard" icon (Windows, macOS and Linux). Clicking it opens
 the dashboard, starting it first if it is not running; a second click opens the
-same one. The **Stop** button in the page header stops it. If Forge's
+same one. After a Forge update, a click replaces the older dashboard with the
+new one, unless an install, an upgrade or an Optimise run is going there. The **Stop** button in the page header stops it. If Forge's
 dependencies are not installed yet, the first click installs them (a minute or
 so, shown in `~/.claude/forge/dashboard.log`) and then opens the dashboard.
 Each time the dashboard starts, a log of 1 MiB or more is moved to

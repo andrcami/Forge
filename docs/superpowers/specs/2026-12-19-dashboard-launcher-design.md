@@ -90,6 +90,13 @@ When the server starts, `forge dashboard` writes
   1 second, it opens that URL (unless `--no-open`), prints "Forge dashboard is
   already running: <url>", and exits 0. Otherwise it treats the file as stale
   and starts a new server, which overwrites the file.
+- *(Added in 0.26.1.)* `/api/health` also gives the server's `version`. When
+  the running server is older than this Forge, or gives no version (0.26.0 and
+  older), the command stops it with `POST /api/stop` under the start lock and
+  starts a new one. The header `x-forge-if-idle` makes that stop answer 409
+  while a run is going; the old server is then opened, with a note. The same or
+  a newer version is never replaced. Forge 0.26.0 and older do not know the
+  header, so they stop even during a run.
 - `--port <n>` with a port other than the running server's port starts a new
   server, as today. The running file then names the newest server. (A user who
   passes `--port` asked for that server on purpose.)

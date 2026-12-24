@@ -73,7 +73,8 @@ import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
 import { systemRoot } from './dashboard/system-root.js'
-import { acquireLock, isHealthy, readRunning, releaseLock, removeRunningIfOwn, writeRunning } from './dashboard/running.js'
+import { acquireLock, isOlder, probe, readRunning, releaseLock, removeRunningIfOwn, stopIfIdle, writeRunning } from './dashboard/running.js'
+import { FORGE_VERSION } from './version.js'
 import { approve, gateProblems, loadBlueprint, mermaid, next, view, BlueprintError, PROJECT_BLUEPRINT, type Blueprint, type StageView } from './blueprint.js'
 import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
@@ -738,16 +739,25 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       const runningPort = (url: string) => { try { return new URL(url).port } catch { return '' } }
       const sameRequest = (url: string) => portArg === undefined || String(port) === runningPort(url)
 
-      const current = await readRunning(io.home)
-      if (current && sameRequest(current.url) && await isHealthy(current.url)) { reuse(current.url); return 0 }
+      /** The dashboard this command would open, and whether an older Forge started it. */
+      const find = async () => {
+        const info = await readRunning(io.home)
+        const up = info && sameRequest(info.url) ? await probe(info.url) : null
+        return info && up ? { ...info, version: up.version, older: isOlder(up.version, FORGE_VERSION) } : null
+      }
+
+      const current = await find()
+      if (current && !current.older) { reuse(current.url); return 0 }
 
       const lockPath = join(io.home, '.claude', 'forge', 'dashboard.lock')
       if (!(await acquireLock(lockPath))) {
         // Another process is starting a dashboard: wait for it to answer.
         const end = Date.now() + 10_000
         for (;;) {
-          const r = await readRunning(io.home)
-          if (r && sameRequest(r.url) && await isHealthy(r.url)) { reuse(r.url); return 0 }
+          // Read the lock first: once it is gone, an older dashboard still up is one the starter kept.
+          const settled = !existsSync(lockPath)
+          const r = await find()
+          if (r && (settled || !r.older)) { reuse(r.url); return 0 }
           if (Date.now() >= end) break
           await new Promise(res => setTimeout(res, 200))
         }
@@ -755,14 +765,20 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         return 1
       }
       // A starter that held the lock before us may have finished since our first look.
-      const again = await readRunning(io.home)
-      if (again && sameRequest(again.url) && await isHealthy(again.url)) {
-        await releaseLock(lockPath)
-        reuse(again.url)
-        return 0
-      }
       let dash: Awaited<ReturnType<typeof startDashboard>>
       try {
+        const again = await find()
+        if (again) {
+          const name = `the older Forge dashboard (${again.version ?? '0.26.0 or older'})`
+          const result = again.older ? await stopIfIdle(io.home, again) : 'current'
+          if (result !== 'stopped') {
+            if (result === 'busy') io.err(`kept ${name}: an install, an upgrade or an Optimise run is still running there. Run this again when it is done to get ${FORGE_VERSION}.`)
+            if (result === 'failed') io.err(`${name} did not stop. Use Stop in its page, then run this again to get ${FORGE_VERSION}.`)
+            reuse(again.url)
+            return 0
+          }
+          io.out(`Stopped ${name}.`)
+        }
         dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), runCli: io.runCli === undefined ? cliRunner() : io.runCli, runNpx: io.runNpx === undefined ? npxRunner() : io.runNpx }, port)
         try {
           await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
