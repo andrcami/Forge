@@ -168,6 +168,16 @@ describe('claudeRunner', () => {
     const run = claudeRunner('sonnet', { env: { ...process.env, FORGE_JUDGE_CMD: script } })
     expect(await run('hello')).toEqual({ text: '{"x":5}', costUsd: 0 })
   })
+  it('starts the judge with the current-folder exe lookup turned off, even when the caller passes its own env', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'judge-stub-'))
+    const script = join(dir, 'stub.mjs')
+    writeFileSync(script, `process.stdin.resume().on('end',()=>{ console.log(JSON.stringify({ result: String(process.env.NoDefaultCurrentDirectoryInExePath), total_cost_usd: 0 })) })`)
+    const env: NodeJS.ProcessEnv = { ...process.env, FORGE_JUDGE_CMD: script }
+    delete env.NoDefaultCurrentDirectoryInExePath
+    const run = claudeRunner('sonnet', { env })
+    expect((await run('hi')).text).toBe('1')
+    expect(env.NoDefaultCurrentDirectoryInExePath).toBeUndefined() // the caller's object is not changed
+  })
   const stub = (body: string) => {
     const script = join(mkdtempSync(join(tmpdir(), 'judge-stub-')), 'stub.mjs')
     writeFileSync(script, body)

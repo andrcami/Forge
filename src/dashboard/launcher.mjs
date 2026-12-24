@@ -432,6 +432,8 @@ function realDeps(home, launchJson) {
 }
 
 async function main() {
+  // Windows: no bare-name program (explorer.exe, node) from the current folder; children inherit this (src/child-env.ts)
+  process.env.NoDefaultCurrentDirectoryInExePath = '1'
   let launchJson = {}
   try {
     launchJson = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), 'launch.json'), 'utf8')) ?? {}

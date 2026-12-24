@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.3: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.4: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -31,6 +31,17 @@
   name) and, after the marketplace step, Claude Code's checkout is at it; an
   old unpinned marketplace is left alone, and Install says to remove it.
   Evals 28/28.
+- `spawn-no-cwd-exe` (0.25.4) — Windows: no program Forge starts by bare name
+  comes from the current folder. `forge` sets `NoDefaultCurrentDirectoryInExePath`
+  in `process.env` before any command (`src/child-env.ts`), the judge and
+  `pin-check` pass it in their own env, and the dashboard launcher sets it at
+  its entry. Checked by hand on Node 25: `execFile` never searched the current
+  folder, but `shell: true` did (`cmd.exe` ran a planted `npm.exe` for
+  `npm root -g` in `claude-bin.ts`); with the variable set it ran the real npm.
+  `hooks/update-check.mjs` passes it to both auto-update shells, which run in
+  the project folder. This also covers `ghRunner` in
+  `src/setup.ts` (old follow-up: `gh.exe` found in the current folder). Evals
+  28/28.
 
 ## Next
 
@@ -45,12 +56,7 @@ Open follow-ups, in priority order.
    - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
      by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
      path, and contrast (`design-system` review gate).
-3. **`gh.exe` is found in the current folder first on Windows** (origin: review
-   6447388, SUGGEST, predates it) — `ghRunner` in `src/setup.ts` starts `gh.exe` by
-   bare name without `NoDefaultCurrentDirectoryInExePath=1` (library lesson
-   `windows-spawn-no-cwd-exe-lookup`). Pass it in the env of `run()`. CWE-427,
-   CVSS 4.8 (estimated).
-4. **`optional-plugins.json` `about` text is incomplete** (origin: review of
+3. **`optional-plugins.json` `about` text is incomplete** (origin: review of
    `eval-pattern-pin`, SUGGEST) — it says an unpinned marketplace that was
    already added is skipped, but not that Install then stops at the checkout
    check (`src/optional.ts`, README says it). Add one sentence. `references/`

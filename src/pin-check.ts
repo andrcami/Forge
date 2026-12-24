@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { withNoCwdExe } from './child-env.js'
 import type { PluginPin } from '../evals/src/check.js'
 
 export interface PinUse { pin: PluginPin; samples: string[] }
@@ -45,7 +46,7 @@ export interface PinStatus {
 export type LsRemote = (repo: string, flags: string[], patterns?: string[]) => string
 
 // Windows: never run a git.exe from the current folder (lesson windows-spawn-no-cwd-exe-lookup)
-const GIT_OPTS = { encoding: 'utf8' as const, timeout: 60_000, cwd: tmpdir(), windowsHide: true, env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' } }
+const GIT_OPTS = { encoding: 'utf8' as const, timeout: 60_000, cwd: tmpdir(), windowsHide: true, env: withNoCwdExe() }
 
 const lsRemoteArgs = (repo: string, flags: string[], patterns: string[]) =>
   ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns]
