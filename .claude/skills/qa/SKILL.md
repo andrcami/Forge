@@ -53,7 +53,7 @@ and stays green.
 | New project phases | `tests/blueprint.test.ts`, `tests/cli.test.ts`; evals `scope-thin`, `bookclub-picks`, `clinic-booking`, `csv-dedupe`, `stock-holds`, `studio-membership`, `telehealth-billing`, `webhook-relay`, `bakery-landing` | covered |
 | Adopt an existing repo | `tests/adopt.test.ts`; evals `adopt-conflict`, `adopt-go-service`, `adopt-no-tests`, `adopt-resume` | covered |
 | Review and harvest | `tests/review.test.ts`, `tests/lesson-checkpoint.test.ts`; evals `review-*`, `harvest-*` | covered |
-| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion) |
+| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion; `optional.spec.ts` for the Optional plugins card) |
 
 ## UI/UX checks
 

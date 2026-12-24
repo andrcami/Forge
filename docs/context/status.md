@@ -45,18 +45,19 @@
   `src/setup.ts` (old follow-up: `gh.exe` found in the current folder). Evals
   28/28.
 
+- `optional-install-checks` — closes the two optional-plugin install WARNs
+  (review 8fe78f1). A real `forge optional install context-mode` ran against
+  a temp HOME: a fresh install, a second install (add skipped, checkout check
+  passed), an old unpinned marketplace (Install stopped with the remove hint),
+  and an install after the remove. New `e2e/ux/optional.spec.ts`: the Install
+  button by keyboard, and the card after an install (done and failed) in both
+  themes at 1280, 900 and 390px with axe; the install answer is faked.
+
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
-   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
-     test runs a real `claude plugin install`. Run `forge optional install
-     context-mode` once by hand against a temp home folder.
-   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
-     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
-     path, and contrast (`design-system` review gate).
-2. **`optional-plugins.json` `about` text is incomplete** (origin: review of
+1. **`optional-plugins.json` `about` text is incomplete** (origin: review of
    `eval-pattern-pin`, SUGGEST) — it says an unpinned marketplace that was
    already added is skipped, but not that Install then stops at the checkout
    check (`src/optional.ts`, README says it). Add one sentence. `references/`
