@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { spawn } from 'node:child_process'
 import type { CompanionRow } from '../src/companions.js'
 import type { ClaudeBinDeps } from '../src/claude-bin.js'
@@ -17,14 +18,16 @@ const rowOf = (name: string, extra: Partial<CompanionRow> = {}): CompanionRow =>
 }
 
 const TASTE = rowOf('taste-skill', { where: 'taste-skill@taste-skill' })
-const TASTE_LISTING = `${TASTE.commit}\trefs/tags/${TASTE.tag}\n`
+// what GitHub answers for each entry's tested tag: it names the tested commit
+const listingFor = (repo: string) => { const e = ENTRIES.find(c => c.repo === repo)!; return `${e.commit}\trefs/tags/${e.tag}\n` }
+const MOVED = (repo: string) => `${'e'.repeat(40)}\trefs/tags/${ENTRIES.find(c => c.repo === repo)!.tag}\n`
 
 function runners(over: Partial<UpgradeRunners> = {}) {
   const cli: string[][] = [], npx: string[][] = [], remote: string[] = []
   const r: UpgradeRunners = {
     runCli: async a => { cli.push(a); return 'ok' },
     runNpx: async a => { npx.push(a); return 'added' },
-    lsRemote: async repo => { remote.push(repo); return TASTE_LISTING },
+    lsRemote: async repo => { remote.push(repo); return listingFor(repo) },
     checkoutHead: async () => TASTE.commit,
     ...over,
   }
@@ -36,7 +39,8 @@ describe('companion upgrade: steps', () => {
     const { r, cli, remote } = runners()
     const res = await upgradeCompanion(TASTE, r, () => ({ ...TASTE, state: 'current', installed: '2.6.0' }))
     expect(cli).toEqual([['plugin', 'marketplace', 'remove', 'taste-skill'], ['plugin', 'marketplace', 'add', 'leonxlnx/taste-skill#v2.6.0'], ['plugin', 'install', 'taste-skill@taste-skill']])
-    expect(remote).toEqual(['leonxlnx/taste-skill'])
+    // once before the remove, once more inside installOptional
+    expect(remote).toEqual(['leonxlnx/taste-skill', 'leonxlnx/taste-skill'])
     expect(res).toMatchObject({ level: 'done', message: 'Now at v2.6.0. Start a new Claude Code session to load it.', row: { state: 'current' } })
     expect(res.output).toContain('$ claude plugin marketplace remove taste-skill')
     expect(res.output).toContain('$ claude plugin install taste-skill@taste-skill')
@@ -62,6 +66,18 @@ describe('companion upgrade: steps', () => {
     await expect(upgradeCompanion(TASTE, r, () => undefined)).rejects.toThrow(/\$ claude plugin marketplace remove taste-skill[\s\S]*not the reviewed commit/)
   })
 
+  it('checks the pin before removing anything: offline leaves the marketplace in place', async () => {
+    const { r, cli } = runners({ lsRemote: async () => { throw new Error('could not resolve host') } })
+    await expect(upgradeCompanion(TASTE, r, () => undefined)).rejects.toThrow(/could not check leonxlnx\/taste-skill/)
+    expect(cli).toEqual([])
+  })
+
+  it('refuses a moved plugin tag before removing anything', async () => {
+    const { r, cli } = runners({ lsRemote: async repo => MOVED(repo) })
+    await expect(upgradeCompanion(TASTE, r, () => undefined)).rejects.toThrow(/not the reviewed commit/)
+    expect(cli.some(c => c[2] === 'remove')).toBe(false)
+  })
+
   it('updates superpowers through its marketplace without re-pinning', async () => {
     const { r, cli, remote } = runners()
     const sp = rowOf('superpowers', { where: 'superpowers@claude-plugins-official' })
@@ -77,14 +93,21 @@ describe('companion upgrade: steps', () => {
     expect(cli).toHaveLength(1)
   })
 
-  it('runs the skill args unchanged', async () => {
-    const { r, npx, cli } = runners()
+  it('runs the skill args unchanged, after checking its tag', async () => {
+    const { r, npx, cli, remote } = runners()
     const archify = rowOf('archify')
     const res = await upgradeCompanion(archify, r, () => ({ ...archify, state: 'newer', installed: '3.5.0' }))
     expect(npx).toEqual([(archify.upgrade as { npx: string[] }).npx])
+    expect(remote).toEqual(['tt-a1i/archify'])
     expect(cli).toEqual([])
     expect(res.output).toContain('added')
     expect(res.level).toBe('warn')
+  })
+
+  it('refuses a moved skill tag without running npx', async () => {
+    const { r, npx } = runners({ lsRemote: async repo => MOVED(repo) })
+    await expect(upgradeCompanion(rowOf('archify'), r, () => undefined)).rejects.toThrow(/tt-a1i\/archify tag v3.4.0 now names e{40}, not the reviewed commit/)
+    expect(npx).toEqual([])
   })
 
   it('says which runner is missing', async () => {
@@ -100,6 +123,7 @@ describe('companion upgrade: the result', () => {
   })
   it('newer warns', () => {
     expect(upgradeResult(row, { ...row, state: 'newer', installed: '2.7.0' })).toEqual({ level: 'warn', message: 'Now at 2.7.0, newer than the tested v2.6.0.' })
+    expect(upgradeResult(row, { ...row, state: 'newer', installed: null })).toEqual({ level: 'warn', message: 'Now at an unknown version, newer than the tested v2.6.0.' })
   })
   it('unknown warns', () => {
     expect(upgradeResult(row, { ...row, state: 'unknown', installed: null })).toEqual({ level: 'warn', message: 'Installed leonxlnx/taste-skill@v2.6.0. The installed version cannot be read, so the dashboard cannot confirm it.' })
@@ -167,23 +191,45 @@ describe('companion upgrade: the npx runner', () => {
     return { fn, calls }
   }
   const ARGS = ['skills@1.9.0', 'add', 'tt-a1i/archify@v3.4.0', '--skill', 'archify', '-g', '-a', 'claude-code', '-y']
+  const NODE = join(tmpdir(), 'nodejs', 'node.exe')
+  const CLI = join(tmpdir(), 'nodejs', 'node_modules', 'npm', 'bin', 'npx-cli.js')
+  let dir: string
+  beforeEach(async () => { dir = join(await mkdtemp(join(tmpdir(), 'forge-npx-')), 'npx') })
+  afterEach(async () => { await rm(dirname(dir), { recursive: true, force: true }) })
 
-  it('runs npx with the args unchanged, a shell only on Windows, from the temp folder', async () => {
-    for (const platform of ['win32', 'linux'] as const) {
-      const { fn, calls } = fakeSpawn(0, 'done')
-      expect(await npxRunner(depsFor(platform), fn)!(ARGS)).toBe('done')
-      expect(calls).toHaveLength(1)
-      expect(calls[0].cmd).toBe('npx')
-      expect(calls[0].args).toEqual(ARGS)
-      expect(calls[0].opts.shell).toBe(platform === 'win32')
-      expect(calls[0].opts.cwd).toBe(tmpdir())
-      expect(calls[0].opts.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
-    }
+  it('runs npx with the args unchanged and no shell on POSIX, from its own folder with a package.json', async () => {
+    const { fn, calls } = fakeSpawn(0, 'done')
+    expect(await npxRunner(depsFor('linux'), fn, 1000, dir, NODE)!(ARGS)).toBe('done')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].cmd).toBe('npx')
+    expect(calls[0].args).toEqual(ARGS)
+    expect(calls[0].opts.shell).toBe(false)
+    expect(calls[0].opts.cwd).toBe(dir)
+    expect(calls[0].opts.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))).toEqual({ name: 'forge-npx', private: true })
+  })
+
+  it('on Windows runs npx-cli.js through node, with no shell, when npm ships it beside node', async () => {
+    const { fn, calls } = fakeSpawn(0, 'done')
+    const deps = { ...depsFor('win32'), exists: (p: string) => p === CLI }
+    expect(await npxRunner(deps, fn, 1000, dir, NODE)!(ARGS)).toBe('done')
+    expect(calls[0].cmd).toBe(NODE)
+    expect(calls[0].args).toEqual([CLI, ...ARGS])
+    expect(calls[0].opts.shell).toBe(false)
+    expect(calls[0].opts.cwd).toBe(dir)
+  })
+
+  it('on Windows falls back to npx through a shell when npx-cli.js is not there', async () => {
+    const { fn, calls } = fakeSpawn(0, 'done')
+    expect(await npxRunner(depsFor('win32'), fn, 1000, dir, NODE)!(ARGS)).toBe('done')
+    expect(calls[0].cmd).toBe('npx')
+    expect(calls[0].args).toEqual(ARGS)
+    expect(calls[0].opts.shell).toBe(true)
   })
 
   it('rejects on a non-zero exit with the stderr tail', async () => {
     const { fn } = fakeSpawn(1, '', 'npm error 404 not found')
-    await expect(npxRunner(depsFor('linux'), fn)!(ARGS)).rejects.toThrow(/exited with code 1: npm error 404 not found/)
+    await expect(npxRunner(depsFor('linux'), fn, 1000, dir)!(ARGS)).rejects.toThrow(/exited with code 1: npm error 404 not found/)
   })
 
   it('has no runner when npx is not on PATH', () => {

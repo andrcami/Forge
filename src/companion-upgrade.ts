@@ -6,32 +6,52 @@
  * A plugin is re-pinned: its marketplace is removed and added again at the
  * tested tag, the pin and the checkout are checked (installOptional), then the
  * plugin is installed. A plugin marked `update` (one from a shared marketplace)
- * is updated through its marketplace instead. A skill runs its npx arguments.
+ * is updated through its marketplace instead. A skill runs its npx arguments,
+ * once its tested tag is checked against the tested commit.
  * Nothing a caller sends ends up on a command line: every argument comes from
  * the reference file.
  */
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
 import { binExists, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { withNoCwdExe } from './child-env.js'
 import type { CompanionRow } from './companions.js'
-import { installOptional, type CheckoutHead, type RunCli } from './optional.js'
+import { checkPin, installOptional, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
 import type { LsRemoteAsync } from './pin-check.js'
 
 /** Runs `npx` with these arguments and resolves with its output; rejects on a non-zero exit. */
 export type RunNpx = (args: string[]) => Promise<string>
 
+/** The folder npx runs from: the user's own, never a shared one like /tmp, and a project root of its own. */
+export const NPX_DIR = join(homedir(), '.claude', 'forge', 'npx')
+
+/** Creates the npx folder (user-only) with a minimal package.json, so npm looks no further up for a project. */
+function ensureNpxDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const pkg = join(dir, 'package.json')
+  if (!existsSync(pkg)) writeFileSync(pkg, JSON.stringify({ name: 'forge-npx', private: true }) + '\n', { mode: 0o600 })
+}
+
 /**
- * The real `npx` runner, or null when npx is not on PATH. Two minutes a run.
- * npx is npx.cmd on Windows, which needs a shell; the arguments are the fixed
- * ones from the reference file, never caller data.
+ * The real `npx` runner, or null when npx is not found. Two minutes a run.
+ * On Windows npx is npx.cmd, which needs a shell; when npm's npx-cli.js sits
+ * beside node, node runs it directly instead and no shell is used. Either way
+ * the arguments are the fixed ones from the reference file, never caller data.
+ * Runs from `dir` (default NPX_DIR), created on the first run.
  */
-export function npxRunner(deps: ClaudeBinDeps = systemDeps, spawnFn: typeof spawn = spawn, timeoutMs = 120_000): RunNpx | null {
+export function npxRunner(deps: ClaudeBinDeps = systemDeps, spawnFn: typeof spawn = spawn, timeoutMs = 120_000, dir: string = NPX_DIR, execPath: string = process.execPath): RunNpx | null {
   const win = deps.platform === 'win32'
-  if (!binExists(win ? 'npx.cmd' : 'npx', deps)) return null
+  const cli = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')
+  const viaNode = win && deps.exists(cli)
+  if (!viaNode && !binExists(win ? 'npx.cmd' : 'npx', deps)) return null
+  const cmd = viaNode ? execPath : 'npx'
+  const prefix = viaNode ? [cli] : []
+  const shell = win && !viaNode
   return args => new Promise<string>((resolvePromise, reject) => {
-    const child = spawnFn('npx', args, { shell: win, cwd: tmpdir(), env: withNoCwdExe(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    try { ensureNpxDir(dir) } catch (e) { reject(e); return }
+    const child = spawnFn(cmd, [...prefix, ...args], { shell, cwd: dir, env: withNoCwdExe(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let stdout = '', stderr = '', settled = false
     const finish = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f() } }
     const timer = setTimeout(() => { child.kill(); finish(() => reject(new Error(`npx timed out after ${Math.round(timeoutMs / 1000)}s`))) }, timeoutMs)
@@ -84,8 +104,12 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
   const u = r.upgrade
   if (!u) throw new Error(`${r.name} has no upgrade steps`)
   const out: string[] = []
+  // the tested tag must still name the tested commit (checkPin), checked before anything is changed
+  const pinned = (plugin: string, install: string[][]): OptionalPlugin =>
+    ({ name: r.name, repo: r.repo, plugin, why: '', install, pin: { tag: r.tag, commit: r.commit, checked: '' } })
   if ('npx' in u) {
     if (!runners.runNpx) throw new Error('npx not found')
+    await checkPin(pinned(r.skill ?? r.name, []), runners.lsRemote)
     await runSteps('npx', runners.runNpx, [u.npx], out)
   } else {
     const runCli = runners.runCli
@@ -93,6 +117,9 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
     if (u.update) {
       await runSteps('claude', runCli, [['plugin', 'marketplace', 'update', u.marketplace], ['plugin', 'update', u.plugin]], out)
     } else {
+      const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
+      // before the remove: offline or a moved tag must leave the installed marketplace in place
+      await checkPin(repin, runners.lsRemote)
       const remove = ['plugin', 'marketplace', 'remove', u.marketplace]
       const line = `$ claude ${remove.join(' ')}`
       try {
@@ -102,11 +129,8 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
         out.push(line, `(skipped: ${(e instanceof Error ? e.message : String(e)).trim()})`)
       }
       try {
-        out.push(await installOptional({
-          name: r.name, repo: r.repo, plugin: u.plugin, why: '',
-          install: [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]],
-          pin: { tag: r.tag, commit: r.commit, checked: '' },
-        }, runCli, runners.lsRemote, runners.checkoutHead))
+        // installOptional checks the pin again (the tag may move in between), then the checkout
+        out.push(await installOptional(repin, runCli, runners.lsRemote, runners.checkoutHead))
       } catch (e) {
         throw new Error([...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
       }
@@ -121,7 +145,7 @@ export function upgradeResult(r: CompanionRow, after: CompanionRow | undefined):
   const installed = after?.installed ?? null
   switch (after?.state) {
     case 'current': return { level: 'done', message: `Now at ${r.tag}. Start a new Claude Code session to load it.` }
-    case 'newer': return { level: 'warn', message: `Now at ${installed}, newer than the tested ${r.tag}.` }
+    case 'newer': return { level: 'warn', message: `Now at ${installed ?? 'an unknown version'}, newer than the tested ${r.tag}.` }
     case 'unknown': return { level: 'warn', message: `Installed ${r.repo}@${r.tag}. The installed version cannot be read, so the dashboard cannot confirm it.` }
     default: return { level: 'warn', message: `The upgrade ran, but ${r.name} is at ${installed ?? 'no version'}, not the tested ${r.tag}.` }
   }
