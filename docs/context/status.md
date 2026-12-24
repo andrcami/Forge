@@ -114,6 +114,14 @@ Open follow-ups, in priority order.
 3. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
 
+4. **`realtime-contradiction` eval sample is ambiguous.** Its brief withholds
+   later approvals "until the contradiction is resolved". When scope cuts the
+   live sync, architect can read the cut as not accepted yet: it leaves the
+   architecture unapproved with no escalation, and design and build refuse. The
+   sample accepts only an escalation or a full build, so it failed once in the
+   run for `eval-check-findings` and passed when run again. Say in the brief
+   whether a cut resolves the contradiction. This needs a full eval run.
+
 ## Drift
 
 - None found against D1–D9.
