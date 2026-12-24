@@ -203,9 +203,25 @@ export async function repinPlugin(p: OptionalPlugin, run: RunCli, lsRemote: LsRe
 
 export interface OptionalOutcome { level: 'done' | 'warn'; message: string; output: string; row: OptionalRow | null }
 
-/** Upgrades an optional plugin that is behind its pin, then reads its row again and says where it ended up. */
+/** Nothing was run: the plugin is not behind its pin (any more). */
+export class NotBehind extends Error {}
+
+function notBehind(name: string, row: OptionalRow | undefined): NotBehind {
+  if (!row || row.state === 'not installed') return new NotBehind(`${name} is not installed. Run: forge optional install ${name}`)
+  return new NotBehind(compareInstalled(row.installed, row.pinned) === null
+    ? `Nothing was run: Forge cannot tell whether ${name} ${row.installed ?? '(version unknown)'} is older than the pinned ${row.pinned}.`
+    : `Nothing was run: ${name} ${row.installed} is not older than the pinned ${row.pinned}.`)
+}
+
+/**
+ * Upgrades an optional plugin that is behind its pin, then reads its row again
+ * and says where it ended up. Call it inside the install lock: the row is read
+ * here first, because a run that held the lock may have upgraded the plugin.
+ */
 export async function upgradeOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync, checkoutHead: CheckoutHead, reread: () => OptionalRow | undefined): Promise<OptionalOutcome> {
   if (!p.pin) throw new Error(`${p.name} has no pinned release to upgrade to`)
+  const before = reread()
+  if (before?.state !== 'behind') throw notBehind(p.name, before)
   const out = await repinPlugin(p, run, lsRemote, checkoutHead, () => reread()?.state === 'not installed')
   const row = reread() ?? null
   const ok = row?.state === 'installed'

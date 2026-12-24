@@ -96,6 +96,9 @@
   deletes the plugin's saved options and data; the page and the README say so.
   `claude plugin uninstall <id> --keep-data` before the removal kept the data
   folder in a test (2026-12-24). It would change the companion steps too.
+  Left (review): `/api/companions/upgrade` checks the row before it waits for
+  the install lock and not again inside it, as the optional route now does. A
+  second run could then re-pin a companion that is already current.
 
 ## Next
 

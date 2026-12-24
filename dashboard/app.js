@@ -1491,7 +1491,7 @@ function todoItems() {
     items.push(r.offered ? [`${word} ${r.name}. `, `Press ${r.action} on the Companions tab.`] : [`${word} ${r.name}. `, 'Run ', h('code', { text: r.update })])
   }
   for (const r of (o.optional || []).filter(r => r.state === 'behind')) {
-    items.push([`Upgrade ${r.name}. `, ...(o.installAvailable ? ['Press Upgrade on the Companions tab.'] : ['Run ', h('code', { text: r.command })])])
+    items.push([`Upgrade ${r.name}. `, ...(o.installAvailable ? ['Press Upgrade on the Companions tab.'] : ['Run ', h('code', { text: r.command }), ' This deletes the options and data Claude Code saved for the plugin.'])])
   }
   for (const p of state.projects || []) {
     const e = p.state && p.state.escalation

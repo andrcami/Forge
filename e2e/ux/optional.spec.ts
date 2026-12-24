@@ -61,6 +61,25 @@ for (const theme of THEMES) {
   }
 }
 
+test('a plugin behind its pin shows on the Floor and in Help, and a companion shows both its numbers', async ({ page }) => {
+  await fakeInstall(page, 'upgraded')
+  await page.route(/\/api\/overview$/, async route => {
+    const response = await route.fetch()
+    const o = await response.json()
+    o.installAvailable = false
+    for (const r of o.optional) { r.state = 'behind'; r.installed = '1.0.89' }
+    o.companions[0].shown = 'v9.9.9 (reports 9.0.0)'
+    await route.fulfill({ response, json: o })
+  })
+  await openDashboard(page)
+  await expect(page.locator('.comp[data-optional="context-mode"] .pill')).toHaveText('behind')
+  await showTab(page, COMPANIONS)
+  await expect(page.locator('#companions-card').getByText('v9.9.9 (reports 9.0.0)')).toBeVisible()
+  await showTab(page, TABS.find(t => t.id === 'help')!)
+  await expect(page.locator('li', { hasText: 'Upgrade context-mode.' })).toContainText('claude plugin install context-mode@context-mode')
+  await expect(page.locator('li', { hasText: 'Upgrade context-mode.' })).toContainText('deletes the options and data')
+})
+
 test('the Install button is reached and pressed from the keyboard', async ({ page }) => {
   await fakeInstall(page, 'failed')
   await openDashboard(page)

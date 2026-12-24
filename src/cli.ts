@@ -694,15 +694,15 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         const row = () => optionalRows(io.home).find(r => r.name === name)
         try {
           if (argv[1] === 'upgrade') {
-            const now = row()!
-            if (now.state !== 'behind') {
-              io.err(now.state === 'installed' ? `Nothing was run: ${name} ${now.installed ?? '(version unknown)'} is not older than the pinned ${now.pinned}.` : `${name} is not installed. Run: forge optional install ${name}`)
-              return 1
-            }
             const outcome = await withInstallLock(io.home, () => upgradeOptional(plugin, run, lsRemote, checkoutHead, row))
             io.out(outcome.output)
             io.out(outcome.message)
             return 0
+          }
+          const now = row()!
+          if (now.state === 'behind') { // installing again would not move it to the pin
+            io.err(`Nothing was run: ${name} ${now.installed} is installed and older than the pinned ${now.pinned}. Run: forge optional upgrade ${name}`)
+            return 1
           }
           io.out(await withInstallLock(io.home, () => installOptional(plugin, run, lsRemote, checkoutHead)))
         } catch (e) {

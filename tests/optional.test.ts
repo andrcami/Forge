@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request } from 'node:http'
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -250,6 +251,12 @@ describe('forge optional', () => {
     await installedAs({ 'context-mode@context-mode': [{ version: '2.2.24' }] })
     expect(await main(['optional', 'upgrade', 'context-mode'], io(run))).toBe(1)
     expect(err.at(-1)).toMatch(/not older than the pinned v2\.2\.24/)
+    await installedAs({ 'context-mode@context-mode': [{ version: 'main' }] })
+    expect(await main(['optional', 'upgrade', 'context-mode'], io(run))).toBe(1)
+    expect(err.at(-1)).toMatch(/cannot tell whether context-mode main is older/)
+    await old()
+    expect(await main(['optional', 'install', 'context-mode'], io(run))).toBe(1)
+    expect(err.at(-1)).toMatch(/older than the pinned v2\.2\.24\. Run: forge optional upgrade context-mode/)
     expect(calls).toEqual([])
   })
 
@@ -266,13 +273,17 @@ describe('dashboard: optional plugins', () => {
   let dash: Awaited<ReturnType<typeof startDashboard>> | null = null
   afterEach(async () => { await dash?.close(); dash = null })
 
-  async function start(runCli?: RunCli | null) {
+  async function start(runCli?: RunCli | null, afterCheck = () => {}) {
     const lib = join(tmp, 'lib')
     await mkdir(lib, { recursive: true })
     await mkdir(join(home, '.claude', 'forge'), { recursive: true })
     await writeFile(join(home, '.claude', 'forge', 'config.json'), JSON.stringify({ store: { backend: 'local', path: lib } }))
     const sync = { status: () => ({ state: 'idle' as const, at: null, error: null }), start: () => Promise.resolve() }
-    dash = await startDashboard({ home, staticDir: join(tmp, 'static'), runClaude: null, sync, lsRemote: async () => TAG_LISTING, checkoutHead: async () => CM_PIN.commit, runCli })
+    dash = await startDashboard({
+      home, staticDir: join(tmp, 'static'), runClaude: null, sync, checkoutHead: async () => CM_PIN.commit, runCli,
+      // read after the route's first check and before it takes the install lock
+      get lsRemote() { afterCheck(); return async () => TAG_LISTING },
+    })
   }
 
   function send(path: string, method = 'GET', body?: unknown): Promise<{ status: number; json: () => any }> {
@@ -326,6 +337,21 @@ describe('dashboard: optional plugins', () => {
     expect(calls.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin marketplace remove', 'plugin marketplace add', 'plugin install context-mode@context-mode'])
     expect(res.json()).toMatchObject({ level: 'done', message: 'Now at v2.2.24. Start a new Claude Code session to load it.', row: { state: 'installed' } })
     expect((await up()).status).toBe(409)
+  })
+
+  it('answers 409 and runs nothing when the run that held the lock had upgraded it', async () => {
+    const calls: string[][] = []
+    let checked = 0
+    await installedAs({ 'context-mode@context-mode': [{ version: '1.0.89' }] })
+    await start(async a => { calls.push(a); return '' }, () => {
+      checked++
+      writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'context-mode@context-mode': [{ version: '2.2.24' }] } }))
+    })
+    const res = await send('/api/optional/upgrade', 'POST', { name: 'context-mode' })
+    expect(res.status).toBe(409)
+    expect(res.json()).toMatchObject({ code: 'not-offered' })
+    expect(checked).toBe(1)
+    expect(calls).toEqual([])
   })
 
   it('refuses an unknown name, a GET, and a missing claude CLI', async () => {
