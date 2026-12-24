@@ -29,17 +29,27 @@ describe('optional plugins: the list', () => {
     const cm = loadOptional().find(p => p.name === 'context-mode')!
     expect(cm.plugin).toBe('context-mode@context-mode')
     expect(cm.install).toEqual([
-      ['plugin', 'marketplace', 'add', 'mksglu/context-mode'],
+      ['plugin', 'marketplace', 'add', 'mksglu/context-mode#v2.2.24'],
       ['plugin', 'install', 'context-mode@context-mode'],
     ])
-    expect(commandLine(cm)).toBe('claude plugin marketplace add mksglu/context-mode && claude plugin install context-mode@context-mode')
+    expect(commandLine(cm)).toBe('claude plugin marketplace add mksglu/context-mode#v2.2.24 && claude plugin install context-mode@context-mode')
   })
 
   it('every step is a claude plugin subcommand with plain arguments', () => {
     for (const p of loadOptional()) {
       for (const step of p.install) {
         expect(step[0], p.name).toBe('plugin')
-        for (const a of step) expect(a, p.name).toMatch(/^[\w@./-]+$/)
+        for (const a of step) expect(a, p.name).toMatch(/^[\w@./#-]+$/)
+      }
+    }
+  })
+
+  it('adds every marketplace at the pinned tag it records', () => {
+    for (const p of loadOptional()) {
+      for (const step of p.install.filter(s => s[1] === 'marketplace' && s[2] === 'add')) {
+        expect(p.pin?.tag, p.name).toMatch(/^v\d+\.\d+\.\d+$/)
+        expect(p.pin?.commit, p.name).toMatch(/^[0-9a-f]{40}$/)
+        expect(step[3], p.name).toBe(`${p.repo}#${p.pin!.tag}`)
       }
     }
   })
@@ -101,7 +111,7 @@ describe('forge optional', () => {
   it('installs through the runner with the fixed steps', async () => {
     const calls: string[][] = []
     expect(await main(['optional', 'install', 'context-mode'], io(async a => { calls.push(a); return '' }))).toBe(0)
-    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode', 'plugin install context-mode@context-mode'])
+    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode#v2.2.24', 'plugin install context-mode@context-mode'])
     expect(out.join('\n')).toMatch(/new Claude Code session/)
   })
 
@@ -157,7 +167,7 @@ describe('dashboard: optional plugins', () => {
     })
     const res = await send('/api/optional/install', 'POST', { name: 'context-mode', install: [['plugin', 'install', 'evil@evil']] })
     expect(res.status).toBe(200)
-    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode', 'plugin install context-mode@context-mode'])
+    expect(calls.map(c => c.join(' '))).toEqual(['plugin marketplace add mksglu/context-mode#v2.2.24', 'plugin install context-mode@context-mode'])
     expect(res.json().row).toMatchObject({ state: 'installed', installed: '2.2.24' })
   })
 

@@ -132,12 +132,18 @@ without them. They are listed in `references/optional-plugins.json`.
 Companions tab, or run the command yourself:
 
 ```
-claude plugin marketplace add mksglu/context-mode && claude plugin install context-mode@context-mode
+claude plugin marketplace add mksglu/context-mode#v2.2.24 && claude plugin install context-mode@context-mode
 ```
 
 Start a new Claude Code session afterwards to load it. `/forge:setup` offers it
-once, when it is not installed. Forge does not check its version: it updates
-through its own `/ctx-upgrade`.
+once, when it is not installed.
+
+The marketplace is added at a pinned release tag (`#v2.2.24`), so Install gets
+that release, not whatever upstream holds that day. Forge moves the pin on
+purpose, in `references/optional-plugins.json`. A context-mode marketplace you
+added before without a pin stays unpinned: the add step fails as already added,
+and Forge skips it. After the install, Forge does not check the version; later
+updates are yours, through context-mode's own `/ctx-upgrade`.
 
 ### Architecture diagrams
 
