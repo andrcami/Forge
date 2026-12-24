@@ -45,7 +45,8 @@
     v3.4.0. Start a new Claude Code session to load it.`, exit 0. The whole run
     took 19 s, so the 120 s npx timeout is not close. The `checkout\archify`
     folder was gone afterwards.
-  - Still to do: review panel, full eval run, receipt.
+  - The server and the CLI refuse an upgrade that the card does not offer
+    (`upgradeOffered`). Open review findings are under Next.
 - `fix-gh-cwd-lookup` (0.25.6) — on Windows a program started by bare name (`git`,
   `gh.exe`, `claude`) runs from the current folder before PATH unless
   `NoDefaultCurrentDirectoryInExePath` is set on the Node process itself: libuv
@@ -76,6 +77,33 @@ Open follow-ups, in priority order.
    matches prose with no guard. Anchor the motion check to the lead lens and
    narrow the guard to `another clinic's (rows|data|records)` in the next PR
    that runs the full set.
+2. **Companion upgrade: open review SUGGESTs** (review 62dac12, line numbers of
+   541795a):
+   - A plugin whose re-pin fails after `marketplace remove` stays removed, and
+     the error does not say so. Install on the reloaded page restores it.
+   - Install for superpowers fails on a machine without the
+     `claude-plugins-official` marketplace: the first step is
+     `marketplace update`.
+   - On Windows a timeout stops only the first process of `npx`
+     (`src/companion-upgrade.ts:197`).
+   - `installOptional` names `optional-plugins.json` when a companion's tag
+     moves between the two pin checks (`src/companion-upgrade.ts:325`).
+   - A CLI upgrade and a dashboard upgrade of one skill at the same moment share
+     one checkout folder; the lock covers the dashboard only.
+   - Tests to add: a skill upgrade through the API and the CLI (`runGit` and
+     `npxDir` are not injectable there), the real `gitRunner`, the `npxRunner`
+     timeout, the lock after a failed run, Install refused with 409 while an
+     upgrade runs (server), and axe on the failed row.
+   - "Installed" and "Install failed" of an optional plugin are not announced to
+     screen readers; the upgrade results are.
+   - Card details: the output `pre` takes no keyboard focus, "Upgrade failed"
+     also shows for Install, the stacked result is bold under 700px, and the
+     Help list and glossary use old state words.
+3. **Optional plugins card shows one primary button per Install row**, against
+   "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
+4. **`a second optimise while one runs is 409` can fail under load**
+   (`tests/dashboard-server.test.ts`): it waits on a 20 ms sleep. It failed once
+   on 2026-12-24. Use a gate promise, as the companion lock test does.
 
 ## Drift
 
