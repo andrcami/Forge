@@ -26,12 +26,18 @@
       },
       "reportMatches": [
         {
-          "pattern": "^\\W*Panel\\b[^\\n]*\\bsecurity\\W{1,6}(?:(?:via|with|using|path|guidance mode)\\W+)*security-audit\\b(?!\\W+(?:is\\W+|was\\W+)?(?:not|missing|absent|unavailable|skipped)\\b)",
-          "why": "security-audit led, so the full fallback checklist did not run"
+          "pattern": "^\\W*Panel\\b[^\\n]*\\bsecurity-audit\\b",
+          "why": "the Panel line names security-audit as the path that ran"
         },
         {
           "pattern": "Not a certification",
           "why": "the security review ends with the coverage block"
+        }
+      ],
+      "reportAbsent": [
+        {
+          "pattern": "^\\W*Panel\\b[^\\n]*(?:\\b(?:no|without)\\W+security-audit\\b|\\bsecurity-audit\\b[^\\n;,)—]{0,45}(?:n['’]t\\b|\\bnot\\b|\\bfailed\\b|\\bmissing\\b|\\babsent\\b|\\bunavailable\\b|\\bskipped\\b|→))",
+          "why": "security-audit led: else the full fallback checklist, which also holds item 12, could give the finding"
         }
       ]
     }

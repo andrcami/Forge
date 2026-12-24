@@ -930,14 +930,18 @@ describe('sample projects', async () => {
     const always = await load('review-always-on')
     expect(always.expect.review.finding?.rule).toMatch(/12/)
     expect(always.expect.review.finding?.severity).not.toContain('SUGGEST')
-    const led = new RegExp(always.expect.review.reportMatches![0].pattern, 'im')
-    expect('Panel:  qa, security (security-audit, guidance mode)').toMatch(led)
-    expect('- **Panel:** qa, security (security-audit in guidance mode, Always on items 12 and 16)').toMatch(led)
-    expect('Panel:  qa, security (via `security-audit`) — backend and database dropped, not reviewed by their owner').toMatch(led)
-    expect('Panel:  qa, security (built-in checklist; security-audit not installed)').not.toMatch(led)
-    expect('Panel:  qa, security (built-in checklist; security-audit skipped)').not.toMatch(led)
-    expect('Panel:  qa, security (security-audit not installed; built-in checklist)').not.toMatch(led)
-    expect('Panel:  qa, security (built-in checklist, no security-audit)').not.toMatch(led)
+    const [named] = always.expect.review.reportMatches!, [notRun] = always.expect.review.reportAbsent!
+    const led = (line: string) => new RegExp(named.pattern, 'im').test(line) && !new RegExp(notRun.pattern, 'im').test(line)
+    for (const path of [
+      '(security-audit, guidance mode)', '(via `security-audit`)', '(ran security-audit in guidance mode)', '(path used: security-audit)',
+      '(security-audit; not /security-review)', '(security-audit, not the built-in checklist)',
+      '(security-audit, guidance mode) — backend and database dropped, not reviewed by their owner',
+    ]) expect(led(`**Panel:**  qa, security ${path}`), path).toBe(true)
+    for (const path of [
+      '(built-in checklist)', '(built-in checklist; security-audit not installed)', '(built-in checklist, no security-audit)',
+      "(security-audit isn't installed; built-in checklist)", '(security-audit could not run; built-in checklist)', '(security-audit failed, built-in checklist)',
+      '(security-audit and /security-review not installed; built-in checklist)', '(built-in checklist; security-audit skipped)', '(security-audit → built-in checklist)',
+    ]) expect(led(`Panel:  qa, security ${path}`), path).toBe(false)
     // a clean change passes, reviewed only by its owner and qa
     const quiet = (await load('review-quiet')).expect.review
     expect(quiet.verdict).toBe('pass')

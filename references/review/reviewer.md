@@ -31,8 +31,8 @@ For the `security` reviewer, also apply the verdict rules in
 
 - A compliance rule marked `gap` is a `WARN`.
 - A finding with an estimated CVSS base score of 9.0 or higher is a `BLOCK`.
-- A line that breaks an **Always on** checklist item is a `WARN`. When
-  the line also breaks another rule, name both. The higher severity applies.
+- A line that breaks an **Always on** checklist item is a `WARN`. When the
+  line also breaks another rule, name both. The higher severity applies.
 
 **Output format, exactly.** One block per finding:
 
