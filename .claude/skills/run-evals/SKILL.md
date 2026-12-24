@@ -144,3 +144,7 @@ the files being merged.
   `git merge-base --is-ancestor origin/main HEAD && echo HAS_MAIN || echo MISSING_MAIN`.
   In a plain `&&` chain a false result prints nothing and looks like success.
   (branch: fix-gh-cwd-lookup)
+- When the session that started a Docker eval run ends, the run goes on. Wait
+  for it with `docker wait <container>`, and save `docker logs <container>`
+  before it exits: the `--rm` container deletes its log. Do not start the run
+  again; the receipt is still written. (branch: fix-gh-cwd-lookup)
