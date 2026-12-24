@@ -840,3 +840,51 @@ describe('forge adopt outside a git repository', () => {
     expect(j).toMatchObject({ stage: 'none', next: null, survey: null })
   })
 })
+
+describe('forge companions upgrade', () => {
+  const entries = (): any[] => loadCompanions()
+  const taste = () => entries().find(c => c.name === 'taste-skill')
+  const withRunners = (over: object) => ({ ...io(), ...over })
+
+  it('refuses an unknown name and lists the known ones', async () => {
+    expect(await main(['companions', 'upgrade', 'nope'], withRunners({ runCli: async () => '', runNpx: async () => '' }))).toBe(1)
+    expect(err.join('\n')).toMatch(/unknown companion: nope; known: superpowers, .*taste-skill/)
+    err = []
+    expect(await main(['companions', 'upgrade'], withRunners({}))).toBe(1)
+    expect(err.join('\n')).toMatch(/unknown companion: \(none\); known: /)
+  })
+
+  it('says when the needed program is missing', async () => {
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli: null }))).toBe(1)
+    expect(err.join('\n')).toMatch(/claude CLI not found/)
+  })
+
+  it('runs the steps, prints their output, then the result', async () => {
+    const t = taste()
+    const calls: string[][] = []
+    lsRemote = () => `${t.commit}\trefs/tags/${t.tag}\n`
+    const runCli = async (a: string[]) => {
+      calls.push(a)
+      if (a[1] === 'install') {
+        await mkdir(join(home, '.claude/plugins'), { recursive: true })
+        await writeFile(join(home, '.claude/plugins/installed_plugins.json'),
+          JSON.stringify({ plugins: { 'taste-skill@taste-skill': [{ version: t.tag.replace(/^v/, '') }] } }))
+      }
+      return 'ok'
+    }
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli, checkoutHead: async () => t.commit }))).toBe(0)
+    expect(calls.length).toBe(3)
+    const text = out.join('\n')
+    expect(text).toContain('$ claude plugin install taste-skill@taste-skill')
+    expect(text).toMatch(/Now at .*\. Start a new Claude Code session to load it\.$/)
+    expect(text.indexOf('$ claude plugin')).toBeLessThan(text.indexOf('Now at'))
+  })
+
+  it('exits 1 with the output when a step fails', async () => {
+    const t = taste()
+    lsRemote = () => `${t.commit}\trefs/tags/${t.tag}\n`
+    const runCli = async (a: string[]) => { if (a[1] === 'install') throw new Error('boom'); return '' }
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli, checkoutHead: async () => t.commit }))).toBe(1)
+    expect(err.join('\n')).toMatch(/boom/)
+  })
+})

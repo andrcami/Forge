@@ -17,6 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
+import { upgradeCompanion, upgradeLabel, upgradeOffered, type RunNpx } from '../companion-upgrade.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
@@ -49,6 +50,8 @@ export interface DashboardDeps {
   explainerRoot?: string
   /** runs `claude` for an optional plugin's install steps; null or absent → Install disabled */
   runCli?: RunCli | null
+  /** runs `npx` for a companion skill's upgrade steps; null or absent → Upgrade disabled for skills */
+  runNpx?: RunNpx | null
   /** injected in tests; the Forge root that holds references/optional-plugins.json */
   optionalRoot?: string
 }
@@ -271,6 +274,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
 
     if (path === '/api/overview') {
       route('GET')
+      const upgradeAvailable = { claude: !!deps.runCli, npx: !!deps.runNpx }
       const { lessons, skipped } = await library()
       let projectLessonTotal = 0
       let projectsError: string | undefined
@@ -288,7 +292,8 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
         skipped,
         projectLessonTotal,
         ...(projectsError ? { projectsError } : {}),
-        companions: companions(),
+        companions: companions().map(r => ({ ...r, offered: upgradeOffered(r, deps.home, upgradeAvailable), action: upgradeLabel(r) })),
+        upgradeAvailable,
         optional: optional(),
         installAvailable: !!deps.runCli,
         sync: sync.status(),
@@ -328,6 +333,30 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       try {
         const output = await installOptional(plugin, deps.runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home))
         return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
+      } catch (e) {
+        return json(res, 502, { error: message(e) })
+      } finally {
+        installing = false
+      }
+    }
+
+    if (path === '/api/companions/upgrade') {
+      route('POST')
+      const body = await readBody(req) as { name?: unknown } | null
+      const name = typeof body?.name === 'string' ? body.name : ''
+      // The steps come from references/companions.json, looked up by name; nothing from the request reaches a command line.
+      const entry = companions().find(r => r.name === name)
+      if (!entry || !entry.upgrade) throw new HttpError(404, 'unknown companion')
+      const viaNpx = 'npx' in entry.upgrade
+      if (viaNpx ? !deps.runNpx : !deps.runCli) throw new HttpError(503, `${viaNpx ? 'npx' : 'claude CLI'} not found; run the command yourself`)
+      if (installing) throw new HttpError(409, INSTALL_RUNNING)
+      installing = true
+      try {
+        const outcome = await upgradeCompanion(entry, {
+          runCli: deps.runCli ?? null, runNpx: deps.runNpx ?? null,
+          lsRemote: deps.lsRemote ?? gitLsRemoteAsync, checkoutHead: deps.checkoutHead ?? gitCheckoutHead(deps.home),
+        }, () => companions().find(r => r.name === name))
+        return json(res, 200, { ok: true, ...outcome })
       } catch (e) {
         return json(res, 502, { error: message(e) })
       } finally {
