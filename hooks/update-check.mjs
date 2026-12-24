@@ -101,8 +101,16 @@ export function setConfig(home, patch) {
   writeFileSync(file, JSON.stringify(next, null, 2) + '\n')
 }
 
+/**
+ * The env for the update's shell. It runs in the user's project folder, and cmd.exe looks for
+ * `claude` there before PATH: NoDefaultCurrentDirectoryInExePath turns that off (src/child-env.ts).
+ */
+export function updateEnv(env = process.env) {
+  return { ...env, NoDefaultCurrentDirectoryInExePath: '1' }
+}
+
 /** Run the update and return its exit code. `run` is injectable for tests. */
-export function runUpdate(run = cmd => spawnSync(cmd, { shell: true, stdio: 'inherit', windowsHide: true }).status ?? 1) {
+export function runUpdate(run = cmd => spawnSync(cmd, { shell: true, stdio: 'inherit', env: updateEnv(), windowsHide: true }).status ?? 1) {
   return run(UPDATE_COMMAND)
 }
 
@@ -142,7 +150,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           { detached: true, stdio: 'ignore', env: process.env, windowsHide: true }).unref()
       }
       if (update) {
-        spawn(UPDATE_COMMAND, { shell: true, detached: true, stdio: 'ignore', env: process.env, windowsHide: true }).unref()
+        spawn(UPDATE_COMMAND, { shell: true, detached: true, stdio: 'ignore', env: updateEnv(), windowsHide: true }).unref()
       }
       if (out) process.stdout.write(out)
     } catch {}

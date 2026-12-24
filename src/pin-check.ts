@@ -19,11 +19,12 @@
  */
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
+import { tmpdir } from 'node:os'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { guardExeLookup, withNoCwdExe } from './child-env.js'
 import type { PluginPin } from '../evals/src/check.js'
-import { blockCwdExeLookup } from './win-exe-lookup.js'
 
 export interface PinUse { pin: PluginPin; samples: string[] }
 
@@ -44,11 +45,14 @@ export interface PinStatus {
 /** `git ls-remote [flags] <repo> [patterns]` output: one `<sha>\t<ref>` per line. */
 export type LsRemote = (repo: string, flags: string[], patterns?: string[]) => string
 
+// Windows: never run a git.exe from the current folder (lesson windows-spawn-no-cwd-exe-lookup)
+const GIT_OPTS = { encoding: 'utf8' as const, timeout: 60_000, cwd: tmpdir(), windowsHide: true, env: withNoCwdExe() }
+
 const lsRemoteArgs = (repo: string, flags: string[], patterns: string[]) =>
   ['ls-remote', ...flags, `https://github.com/${repo}.git`, ...patterns]
 
 export const gitLsRemote: LsRemote = (repo, flags, patterns = []) =>
-  execFileSync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })
+  execFileSync('git', lsRemoteArgs(repo, flags, patterns), GIT_OPTS)
 
 /** The same as LsRemote, without blocking the event loop (for the dashboard server). */
 export type LsRemoteAsync = (repo: string, flags: string[], patterns?: string[]) => Promise<string>
@@ -56,7 +60,7 @@ export type LsRemoteAsync = (repo: string, flags: string[], patterns?: string[])
 const execFileAsync = promisify(execFile)
 
 export const gitLsRemoteAsync: LsRemoteAsync = async (repo, flags, patterns = []) =>
-  (await execFileAsync('git', lsRemoteArgs(repo, flags, patterns), { encoding: 'utf8', timeout: 60_000 })).stdout
+  (await execFileAsync('git', lsRemoteArgs(repo, flags, patterns), GIT_OPTS)).stdout
 
 /** Every pin the samples use, one entry per repo and commit, with the samples that use it. */
 export async function collectPins(root: string): Promise<PinUse[]> {
@@ -248,6 +252,6 @@ async function main(argv: string[]): Promise<number> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  blockCwdExeLookup() // before git ls-remote
+  guardExeLookup() // before git ls-remote
   main(process.argv.slice(2)).then(code => process.exit(code), e => { console.error(e); process.exit(2) })
 }

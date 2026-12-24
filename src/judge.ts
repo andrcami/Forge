@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { resolveClaudeBin, systemDeps } from './claude-bin.js'
+import { withNoCwdExe } from './child-env.js'
 import type { Scorer } from './scorers.js'
 
 export interface PointResult { point: string; met: boolean; note: string }
@@ -130,7 +131,7 @@ export const judgeArgs = (model: string): string[] =>
  */
 export function claudeRunner(model: string, opts: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}): JudgeRunner {
   const timeoutMs = opts.timeoutMs ?? JUDGE_TIMEOUT_MS
-  const env = opts.env ?? process.env
+  const env = withNoCwdExe(opts.env ?? process.env)
   const stub = env.FORGE_JUDGE_CMD
   const [cmd, args] = stub
     ? [process.execPath, [stub]] as const

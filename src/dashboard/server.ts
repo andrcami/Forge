@@ -15,7 +15,7 @@ import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
-import { installOptional, loadOptional, optionalRows, type OptionalRow, type RunCli } from '../optional.js'
+import { gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
@@ -35,6 +35,8 @@ export interface DashboardDeps {
   runClaude: RunClaude | null
   /** reads upstream tags without blocking the event loop; defaults to async `git ls-remote` */
   lsRemote?: LsRemoteAsync
+  /** where a marketplace checkout is; tests replace it */
+  checkoutHead?: CheckoutHead
   /** injected in tests */
   sync?: ReturnType<typeof createSync>
   /** injected in tests; defaults to the configured store */
@@ -324,7 +326,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
       installing = true
       try {
-        const output = await installOptional(plugin, deps.runCli)
+        const output = await installOptional(plugin, deps.runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home))
         return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
       } catch (e) {
         return json(res, 502, { error: message(e) })

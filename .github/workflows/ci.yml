@@ -40,7 +40,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Program lookup tests
-        run: npx vitest run tests/win-exe-lookup.test.ts tests/claude-bin.test.ts tests/lesson-checkpoint.test.ts tests/update-check.test.ts
+        run: npx vitest run tests/win-exe-lookup.test.ts tests/child-env.test.ts tests/claude-bin.test.ts tests/lesson-checkpoint.test.ts tests/update-check.test.ts
 
   # The dashboard's design-system review gate (DESIGN.md) in a real browser:
   # layout at 1280, 900 and 390px in both themes, axe (WCAG 2.1 AA), keyboard, reduced motion.

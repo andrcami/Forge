@@ -1,53 +1,59 @@
 # Status
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-24
 
 ## Current state
 
-- Forge 0.25.3: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.6: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
 - How Forge works is a step rail and step sheet (DESIGN.md direction B, PR #69).
+- The dashboard fits a 390px screen on every tab (PR #70). Optional plugins
+  (context-mode) are in the README, `/forge:setup`, `forge optional` and the
+  Companions tab (PR #71).
+- The vitest suite passes on Windows (0.25.2). context-mode installs from the
+  pinned tag `v2.2.24` (commit `d1c6a98`), checked before and after the
+  marketplace step (PR #74, 0.25.3). On Windows no program Forge starts by
+  bare name comes from the current folder (`src/child-env.ts`, PR #75, 0.25.4).
+- Library lesson `adopt-say-asbuilt-changes-no-code` now starts with a
+  command verb (rewritten in place with `forge lessons merge`).
+- The Optional plugins card has its own browser spec (`e2e/ux/optional.spec.ts`),
+  and a real `forge optional install context-mode` was run against a temp
+  HOME in four cases, all as designed (PR #77).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `fix-gh-cwd-lookup` (0.25.3) — on Windows a program started by bare name (`git`,
-  `gh.exe`, `claude`) ran from the current folder before PATH whenever
-  `NoDefaultCurrentDirectoryInExePath` was not set on the Forge process itself.
-  libuv reads the flag from the parent process, so the earlier fix (the flag in
-  the child env, hooks/lesson-checkpoint.mjs) did nothing; Claude Code sets the
-  flag in its own shell, which hid this. Now `blockCwdExeLookup()`
-  (`src/win-exe-lookup.ts`) runs at the CLI entry, and both spawning hooks set
-  it on `process.env`, as do the evals runner and `pin-check`. `where.exe` ignores
+- `fix-gh-cwd-lookup` (0.25.6) — on Windows a program started by bare name (`git`,
+  `gh.exe`, `claude`) runs from the current folder before PATH unless
+  `NoDefaultCurrentDirectoryInExePath` is set on the Node process itself: libuv
+  reads it from the parent, so the flag in a child env does nothing (except for
+  a child that looks up programs itself, such as cmd.exe under `shell: true`).
+  Claude Code sets the flag in its own shell, which hid this. #75 added
+  `guardExeLookup()` (`src/child-env.ts`) at the CLI entry; this branch also
+  calls it in the evals runner and `pin-check`, sets the flag on `process.env`
+  in both spawning hooks, and corrects the child-env comment. `where.exe` ignores
   the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
-  `src/claude-bin.ts` now runs its lookups from the temp folder (the judge had
-  its own guarded copy, now removed). Tests plant `gh.exe`, `git.exe` and
-  `claude.exe` and fail without each fix; a new `windows` CI job runs them.
-  Two `clinic-booking` eval patterns now also accept the rule in other words:
-  the qa guard (`clinic isolation|another clinic`) and the motion lens
-  (`restraint first|leads|lens` as well as `Emil`).
+  `src/claude-bin.ts` now runs its lookups from the temp folder. Tests plant
+  `gh.exe`, `git.exe` and `claude.exe` and fail without each fix; a new
+  `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
+  `restraint first|leads|lens` as well as `Emil`.
+- `optional-about-text` (0.25.5) — the `about` text in
+  `references/optional-plugins.json` now says Install checks the tag with
+  `git ls-remote` first, and that an old unpinned marketplace makes Install
+  stop at the checkout check, with the remove hint. Text only.
 
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
-   style warning: its rule starts with "Before", not a command verb.
-2. **`clinic-booking` patterns can pass for the wrong reason** (review 3875851):
+1. **`clinic-booking` patterns can pass for the wrong reason** (review 3875851):
    `restraint first` also matches a rejected direction, and `another clinic`
    matches prose with no guard. Anchor the motion check to the lead lens and
    narrow the guard to `another clinic's (rows|data|records)` in the next PR
    that runs the full set.
-3. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
-   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
-     test runs a real `claude plugin install`. Run `forge optional install
-     context-mode` once by hand against a temp home folder.
-   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
-     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
-     path, and contrast (`design-system` review gate).
 
 ## Drift
 

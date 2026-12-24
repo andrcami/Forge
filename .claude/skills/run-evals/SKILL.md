@@ -137,3 +137,6 @@ the files being merged.
   can write "restraint first" instead of "Emil". In clinic-booking, the design
   phase wrote "restraint first", although `references/design/skills.md` names
   the lens Emil. (branch: fix-gh-cwd-lookup)
+- Run the review panel before you start the full eval run on a change to
+  digested files. A review fix to a digested file makes the run out of date,
+  and the full set must run again. (branch: optional-about-text)

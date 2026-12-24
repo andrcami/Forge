@@ -62,12 +62,11 @@ import { parseLesson, serializeLesson, styleWarnings, type Lesson, type LessonSt
 import { createStore } from './store/index.js'
 import { nearDuplicateTags, ruleOf, search, SIMILAR_MIN, similarPairs } from './similarity.js'
 import { initStore, type RunGh } from './setup.js'
-import { blockCwdExeLookup } from './win-exe-lookup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { cliRunner, installOptional, loadOptional, optionalRows, type RunCli } from './optional.js'
-import { gitLsRemote, type LsRemote } from './pin-check.js'
+import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
+import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
@@ -78,6 +77,7 @@ import { loadScorers, ScorerError } from './scorers.js'
 import { digestOf, recordFindings, scoresCommand, stageDocs } from './scores.js'
 import type { JudgeRunner } from './judge.js'
 import { readState, writeState } from './state.js'
+import { guardExeLookup } from './child-env.js'
 import { adoptDir, adoptSettings, adoptStage, checkCommandSafety, countSourceFiles, graphThreshold, markItem, ProgressError, readProgress, writePlan, type AdoptItem } from './adopt.js'
 import { allMarkers, markHarvested as markReviewHarvested, reviewStatus, unharvested, writeMarker, type ReviewFinding, type ReviewMarker } from './review.js'
 
@@ -108,6 +108,8 @@ export interface CliIO {
   err: (s: string) => void
   /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
   lsRemote?: LsRemote
+  /** where a marketplace checkout is; tests replace it */
+  checkoutHead?: CheckoutHead
   /** for `forge dashboard`: opens the URL; defaults to the system browser */
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
@@ -605,6 +607,8 @@ async function flowCommand(argv: string[], io: CliIO): Promise<number> {
 }
 
 export async function main(argv: string[], io: CliIO): Promise<number> {
+  // before any child process: no bare-name program comes from the current folder (see child-env.ts)
+  guardExeLookup()
   try {
     // `chat-style` takes its choice where other groups take a subcommand
     if (argv[0] === 'chat-style') {
@@ -639,7 +643,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         const run = io.runCli === undefined ? cliRunner() : io.runCli
         if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
         try {
-          io.out(await installOptional(plugin, run))
+          const lsRemote = io.lsRemote
+          io.out(await installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home)))
         } catch (e) {
           io.err(e instanceof Error ? e.message : String(e))
           return 1
@@ -980,7 +985,6 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  blockCwdExeLookup() // before anything is spawned: gh, git, claude, the dashboard's children
   main(process.argv.slice(2), {
     home: homedir(), cwd: process.cwd(),
     out: s => process.stdout.write(s + '\n'), err: s => process.stderr.write(s + '\n'),

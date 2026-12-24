@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { blockCwdExeLookup } from '../src/win-exe-lookup.js'
+import { guardExeLookup } from '../src/child-env.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FLAG = 'NoDefaultCurrentDirectoryInExePath'
@@ -17,16 +17,7 @@ afterEach(() => {
   else process.env[FLAG] = saved
 })
 
-describe('blockCwdExeLookup', () => {
-  it('sets the flag on the process itself on Windows, and leaves other platforms alone', () => {
-    const env: NodeJS.ProcessEnv = {}
-    blockCwdExeLookup('win32', env)
-    expect(env[FLAG]).toBe('1')
-    const other: NodeJS.ProcessEnv = {}
-    blockCwdExeLookup('linux', other)
-    expect(other).toEqual({})
-  })
-
+describe('guardExeLookup on Windows', () => {
   // libuv reads the flag from the parent process, not from the env given to the child.
   // A gh.exe planted in the current folder (a copy of node: it answers --version with v<n>)
   // runs without the flag on the process, and does not run with it.
@@ -43,7 +34,7 @@ describe('blockCwdExeLookup', () => {
       expect(version(), 'without the flag the planted program runs').toMatch(/^v\d+\./)
       expect(execFileSync('gh.exe', ['--version'], { env: { ...process.env, [FLAG]: '1' }, encoding: 'utf8' }),
         'the flag in the child env alone does not help').toMatch(/^v\d+\./)
-      blockCwdExeLookup()
+      guardExeLookup()
       expect(version()).not.toMatch(/^v\d+\./)
     } finally {
       process.chdir(cwd)
