@@ -1,0 +1,83 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { openDashboard, showTab, sidewaysOverflow, TABS, THEMES, WIDTHS } from '../fixtures/dashboard'
+
+// Review gate for the Upgrade button on the Companions card: the button, and the
+// result row it draws, in both themes and at every width, by keyboard. The
+// upgrade answer is faked, so no real `claude plugin` or `npx` command runs. The
+// overview is the real one with the first companion marked as behind and
+// offered; after the POST the fake overview answers the way the real one would
+// (current and no button after a done run, still behind after a warn run).
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
+const COMPANIONS = TABS.find(t => t.id === 'companions')!
+type Outcome = 'done' | 'still behind'
+
+async function fakeUpgrade(page: Page, outcome: Outcome) {
+  let answered = false
+  let name = ''
+  await page.route(/\/api\/overview$/, async route => {
+    const response = await route.fetch()
+    const o = await response.json()
+    o.upgradeAvailable = { claude: true, npx: true }
+    const r = (o.companions ?? [])[0]
+    if (r) {
+      name = r.name
+      if (answered && outcome === 'done') { r.state = 'current'; r.installed = r.tag; r.offered = false }
+      else { r.state = 'behind'; r.installed = '0.0.1'; r.offered = true; r.action = 'Upgrade' }
+    }
+    await route.fulfill({ response, json: o })
+  })
+  await page.route(/\/api\/companions\/upgrade$/, route => {
+    answered = true
+    return route.fulfill({
+      json: outcome === 'done'
+        ? { ok: true, level: 'done', message: 'Now at v1.0.0. Start a new Claude Code session to load it.', output: `$ claude plugin update ${name}\nUpdated.`, row: null }
+        : { ok: true, level: 'warn', message: `The upgrade ran, but ${name} is at 0.0.1, not the tested v1.0.0.`, output: `$ claude plugin update ${name}\nNothing to update.`, row: null },
+    })
+  })
+}
+
+const card = (page: Page) => page.locator('[data-companion]').first().locator('xpath=ancestor::div[contains(@class,"card")]')
+
+test('the Upgrade button is reached and pressed from the keyboard', async ({ page }) => {
+  await fakeUpgrade(page, 'still behind')
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  const upgrade = card(page).getByRole('button', { name: 'Upgrade' }).first()
+  await expect(upgrade).toBeVisible()
+  await page.getByRole('tab', { name: COMPANIONS.name, exact: true }).focus()
+  for (let i = 0; i < 100 && !(await upgrade.evaluate(b => b === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(upgrade).toBeFocused()
+  expect(await upgrade.evaluate(b => getComputedStyle(b).outlineStyle), 'focus ring').not.toBe('none')
+  await page.keyboard.press('Enter')
+  await expect(card(page).getByText(/^The upgrade ran, but /)).toBeVisible()
+  await expect(card(page).locator('pre').first()).toContainText('Nothing to update.')
+})
+
+for (const outcome of ['done', 'still behind'] as const) {
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      test(`the companions card after an upgrade (${outcome}) fits and passes axe — ${theme}, ${width}px`, async ({ page }) => {
+        await fakeUpgrade(page, outcome)
+        await page.emulateMedia({ colorScheme: theme })
+        await page.setViewportSize({ width, height: 900 })
+        await openDashboard(page)
+        await showTab(page, COMPANIONS)
+        const first = page.locator('[data-companion]').first()
+        const results0 = await new AxeBuilder({ page }).include('#companions-card').withTags(TAGS).analyze()
+        expect(results0.violations.map(v => `${v.id}: ${v.nodes[0]?.target.join(' ')}`), 'before upgrade').toEqual([])
+        await first.getByRole('button', { name: 'Upgrade' }).click()
+        await expect(card(page).getByText(outcome === 'done' ? /^Now at / : /^The upgrade ran, but /)).toBeVisible()
+        if (outcome === 'done') {
+          await expect(first.getByRole('button', { name: 'Upgrade' })).toHaveCount(0)
+          await expect(first.locator('.pill', { hasText: 'current' })).toBeVisible()
+        } else {
+          await expect(first.getByRole('button', { name: 'Upgrade' })).toBeEnabled()
+        }
+        await expect.poll(() => sidewaysOverflow(page), { message: `the page is wider than ${width}px` }).toBe(0)
+        const results = await new AxeBuilder({ page }).include('#companions-card').withTags(TAGS).analyze()
+        expect(results.violations.map(v => `${v.id}: ${v.nodes.length} × ${v.nodes[0]?.target.join(' ')}`), 'after upgrade').toEqual([])
+      })
+    }
+  }
+}

@@ -472,7 +472,7 @@ function donut(parts) {
   return svg
 }
 
-const stateClass = st => (st === 'current' ? 'good' : st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
+const stateClass = st => (st === 'current' ? 'good' : st === 'behind' || st === 'missing' || st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
 const needsUpdate = r => r.update && r.state !== 'current'
 
 function renderFloorRow() {
@@ -740,25 +740,55 @@ function renderCompanions() {
   const o = state.overview
   if (!o) return
   const rows = o.companions || []
-  const card = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
-    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. To update, copy the command into Claude Code, then start a new session.'))
+  const card = h('div', { class: 'card', id: 'companions-card' }, h('h2', { text: 'Companion skills' }),
+    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. Start a new Claude Code session after an upgrade.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No companions reported.' })); root.append(card); return }
   const body = h('tbody')
   for (const r of rows) {
+    const run = upgrades[r.name] || {}
+    const action = r.offered
+      ? h('button', { class: 'btn primary', type: 'button', disabled: !!run.running, text: run.running ? (r.action === 'Install' ? 'Installing...' : 'Upgrading...') : r.action,
+        onclick: () => upgradeCompanion(r.name) })
+      : needsUpdate(r) && r.state !== 'newer' ? h('code', { text: r.update }) : null
     body.append(h('tr', { 'data-companion': r.name },
       h('td', { text: r.name }),
       h('td', { text: r.tag }),
       h('td', { text: r.installed || '-' }),
       h('td', { class: 'latest', text: '...' }),
       h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
-      h('td', null, needsUpdate(r) ? h('code', { text: r.update }) : null)))
+      h('td', null, action)))
+    if (run.message || run.error) {
+      body.append(h('tr', null, h('td', { colspan: '6' },
+        run.error
+          ? h('p', { class: 'bad small', text: 'Upgrade failed. Run the command yourself: ' + r.update })
+          : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, text: run.message }),
+        run.error || run.output ? h('pre', { text: run.error || run.output }) : null)))
+    }
   }
   card.append(tableWrap(h('table', null,
-    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { scope: 'col', text: t })))),
+    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Action'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   root.append(card)
   root.append(optionalCard(o))
   loadLatest()
+}
+
+// The upgrade result survives re-renders, so a refresh does not hide what happened.
+const upgrades = {} // name → { running, level, message, output, error }
+
+async function upgradeCompanion(name) {
+  if (upgrades[name] && upgrades[name].running) return
+  upgrades[name] = { running: true }
+  renderCompanions()
+  try {
+    const r = await api('/api/companions/upgrade', { method: 'POST', body: { name } })
+    upgrades[name] = { level: r.level, message: r.message, output: r.output || '' }
+  } catch (e) {
+    upgrades[name] = { error: errText(e) }
+  }
+  await loadOverview()
+  if (currentTab === 'companions') renderCompanions()
+  else if (currentTab === 'floor') renderFloor()
 }
 
 // Optional plugins: help in a Forge session, not needed by Forge, not part of the evals.
