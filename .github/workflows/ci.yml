@@ -28,6 +28,20 @@ jobs:
       - name: Validate the plugin manifest
         run: npx --yes @anthropic-ai/claude-code plugin validate --strict .claude-plugin/plugin.json
 
+  # Windows-only behaviour that Ubuntu cannot show: a program planted in the current folder
+  # (git.exe, gh.exe, claude.exe) must not run in place of the one on PATH.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Program lookup tests
+        run: npx vitest run tests/win-exe-lookup.test.ts tests/child-env.test.ts tests/claude-bin.test.ts tests/lesson-checkpoint.test.ts tests/update-check.test.ts
+
   # The dashboard's design-system review gate (DESIGN.md) in a real browser:
   # layout at 1280, 900 and 390px in both themes, axe (WCAG 2.1 AA), keyboard, reduced motion.
   e2e:

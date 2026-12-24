@@ -57,8 +57,8 @@
       },
       {
         "file": "DESIGN.md",
-        "pattern": "Emil",
-        "why": "hundreds-a-day staff use weights the restraint lens"
+        "pattern": "Emil|restraint[ \\t-]+(first|leads|lens)",
+        "why": "hundreds-a-day staff use weights the restraint lens (named after Emil, or stated as restraint first)"
       },
       {
         "file": "DESIGN.md",

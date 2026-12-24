@@ -40,4 +40,18 @@ describe('child-env', () => {
     expect(entry.indexOf(`process.env.${NO_CWD_EXE} = '1'`)).toBeGreaterThan(-1)
     expect(entry.indexOf(`process.env.${NO_CWD_EXE} = '1'`)).toBeLessThan(entry.indexOf('launch(realDeps'))
   })
+
+  // libuv reads the flag from the process itself, so each script entry must set it before main runs
+  for (const [name, rel, from] of [
+    ['the evals runner', ['evals', 'src', 'run.ts'], 'function main('],
+    ['pin-check', ['src', 'pin-check.ts'], 'import.meta.url === pathToFileURL'],
+  ] as const) {
+    it(`${name} turns the lookup off before main runs`, () => {
+      const src = readFileSync(join(import.meta.dirname, '..', ...rel), 'utf8')
+      const entry = src.slice(src.lastIndexOf(from))
+      const at = entry.search(/^\s*guardExeLookup\(\)/m)
+      expect(at).toBeGreaterThan(-1)
+      expect(at).toBeLessThan(entry.search(/^\s*main\(/m))
+    })
+  }
 })

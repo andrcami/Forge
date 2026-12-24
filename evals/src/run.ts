@@ -29,6 +29,7 @@ import { record, type SampleResult } from './receipt.js'
 import { refusedCommands, resumePrompt } from './refusals.js'
 import { commandPrograms } from './commands.js'
 import { buildBranch } from './build-branch.js'
+import { guardExeLookup } from '../../src/child-env.js'
 
 const FORGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECTS = join(FORGE, 'evals', 'projects')
@@ -449,4 +450,5 @@ async function main() {
   process.exit(failed ? 1 : 0)
 }
 
+guardExeLookup() // the runner spawns git, claude, docker and sh with cwd in a model-written workspace
 main().catch(e => { console.error(e instanceof Error ? e.message : e); process.exit(2) })
