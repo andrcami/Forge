@@ -1,7 +1,7 @@
 import { readFile, writeFile, readdir, mkdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseLesson, serializeLesson, validateLesson, type Evidence, type Lesson, type LessonStatus } from '../lesson.js'
-import type { LessonStore, MergeResult } from './types.js'
+import type { LessonStore, MergeCheck, MergeResult, WriteResult } from './types.js'
 
 const evidenceKey = (e: Evidence) => `${e.project}|${e.ref}`
 
@@ -55,16 +55,18 @@ export class LocalStore implements LessonStore {
     return (await this.readFile(id)) ?? (await this.list()).find(l => l.aliases?.includes(id)) ?? null
   }
 
-  async write(lesson: Lesson): Promise<void> {
+  async write(lesson: Lesson): Promise<WriteResult> {
     const valid = validateLesson(lesson)
     if (valid.scope !== 'portable') {
       throw new Error(
         `refusing to store a ${valid.scope}-scoped lesson: the library holds portable lessons only`,
       )
     }
-    const merged = await this.mergeSighting(valid)
+    const before = await this.read(valid.id)
+    const after = this.mergeSighting(valid, before)
     await mkdir(this.dir, { recursive: true })
-    await writeFile(this.file(merged.id), serializeLesson(merged), 'utf8')
+    await writeFile(this.file(after.id), serializeLesson(after), 'utf8')
+    return { before, after }
   }
 
   async retire(id: string, reason: string): Promise<void> {
@@ -82,7 +84,8 @@ export class LocalStore implements LessonStore {
    * it, and their files go. The old ids become aliases, so a later sighting
    * under one still lands here.
    */
-  async merge(into: Lesson, from: string[]): Promise<MergeResult> {
+  async merge(into: Lesson, from: string[], check?: MergeCheck): Promise<MergeResult> {
+    await check?.(id => this.read(id))
     const target = validateLesson(into)
     if (target.scope !== 'portable') throw new Error('the library holds portable lessons only')
     const sources: Lesson[] = []
@@ -157,8 +160,7 @@ export class LocalStore implements LessonStore {
    * are one context, not an independent confirmation. A retired lesson stays
    * retired; re-adding one is a deliberate act, not a side effect of a harvest.
    */
-  private async mergeSighting(incoming: Lesson): Promise<Lesson> {
-    const existing = await this.read(incoming.id)
+  private mergeSighting(incoming: Lesson, existing: Lesson | null): Lesson {
     if (!existing) return incoming
     if (existing.status === 'retired') return existing
 

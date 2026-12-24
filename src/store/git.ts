@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import { LocalStore } from './local.js'
-import type { LessonStore, MergeResult } from './types.js'
+import type { LessonStore, MergeCheck, MergeResult, WriteResult } from './types.js'
 import type { Lesson } from '../lesson.js'
 import { GitTimeout, remoteGit, type RemoteGit } from '../remote-git.js'
+import { withLibraryLock } from './lock.js'
 import { checkoutRemoteBranch, pullLibrary, pushHead } from './remote.js'
 
 /**
@@ -68,42 +69,50 @@ export class GitStore implements LessonStore {
     }
   }
 
-  async list(tags?: string[]): Promise<Lesson[]> {
-    await this.pull()
-    return this.local.list(tags)
+  /** One change: pull, `work`, commit, push, with no other Forge process in the clone. */
+  private change<T>(work: () => Promise<T>, message: (result: T) => string): Promise<T> {
+    return withLibraryLock(this.repoDir, async () => {
+      await this.pull()
+      const result = await work()
+      await this.commit(message(result))
+      return result
+    })
   }
 
-  async read(id: string): Promise<Lesson | null> {
-    await this.pull()
-    return this.local.read(id)
+  private async fresh<T>(read: () => Promise<T>): Promise<T> {
+    if (!this.remote) return read()
+    return withLibraryLock(this.repoDir, async () => { await this.pull(); return read() })
   }
 
-  async write(lesson: Lesson): Promise<void> {
-    await this.pull()
-    await this.local.write(lesson)
-    const stored = await this.local.read(lesson.id)
-    await this.commit(`lessons: ${stored?.status === 'confirmed' ? 'confirm' : 'add'} ${stored?.id ?? lesson.id}`)
+  list(tags?: string[]): Promise<Lesson[]> {
+    return this.fresh(() => this.local.list(tags))
+  }
+
+  read(id: string): Promise<Lesson | null> {
+    return this.fresh(() => this.local.read(id))
+  }
+
+  write(lesson: Lesson): Promise<WriteResult> {
+    return this.change(() => this.local.write(lesson),
+      ({ after }) => `lessons: ${after.status === 'confirmed' ? 'confirm' : 'add'} ${after.id}`)
   }
 
   async retire(id: string, reason: string): Promise<void> {
-    await this.pull()
-    const existing = await this.local.read(id)
-    await this.local.retire(id, reason)
-    await this.commit(`lessons: retire ${existing?.id ?? id}\n\n${reason}`)
+    await this.change(async () => {
+      const existing = await this.local.read(id)
+      await this.local.retire(id, reason)
+      return existing?.id ?? id
+    }, stored => `lessons: retire ${stored}\n\n${reason}`)
   }
 
-  async retag(from: string, to: string): Promise<string[]> {
-    await this.pull()
-    const changed = await this.local.retag(from, to)
-    await this.commit(`lessons: retag ${from} → ${to}\n\n${changed.join('\n')}`)
-    return changed
+  retag(from: string, to: string): Promise<string[]> {
+    return this.change(() => this.local.retag(from, to), changed => `lessons: retag ${from} → ${to}\n\n${changed.join('\n')}`)
   }
 
-  async merge(into: Lesson, from: string[]): Promise<MergeResult> {
-    await this.pull()
-    const result = await this.local.merge(into, from)
-    const others = result.removed.length ? ` (merged ${result.removed.join(', ')})` : ''
-    await this.commit(`lessons: merge into ${result.lesson.id}${others}`)
-    return result
+  merge(into: Lesson, from: string[], check?: MergeCheck): Promise<MergeResult> {
+    return this.change(() => this.local.merge(into, from, check), result => {
+      const others = result.removed.length ? ` (merged ${result.removed.join(', ')})` : ''
+      return `lessons: merge into ${result.lesson.id}${others}`
+    })
   }
 }

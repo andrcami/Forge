@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.2: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.3: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -35,13 +35,7 @@
   `dashboard.json` sends its old token to whatever program now has the port
   (loopback only), and no test covers the 12 s limit of a start that waits for
   another (origin: review d738bc3).
-- CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
-  validation, skill checks.
-
-## In flight
-
-- `library-git-timeout` (0.26.2) — git commands that talk to the library's
-  remote (pull, push, fetch, clone, `ls-remote`) stop after 2 minutes, a clone
+- Git commands that talk to the library's remote (pull, push, fetch, clone, `ls-remote`) stop after 2 minutes, a clone
   after 5, with git's helper processes (`src/remote-git.ts`). A retry after a
   push that failed now pushes the commit it left: a lesson write, and `forge
   store init`, which also handles a remote that is still empty. Two older ways
@@ -52,7 +46,23 @@
   `git pull` running on Windows, so it is not used. Local git commands have no
   limit: a kill in the middle of one can leave an `index.lock`. So a local
   `commit` that waits for a GPG passphrase can still hang. In a terminal on
-  Linux or macOS, the CLI stops git but maybe not its network helper.
+  Linux or macOS, the CLI stops git but maybe not its network helper (PR #82,
+  0.26.2).
+- CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
+  validation, skill checks.
+
+## In flight
+
+- `library-lock` (0.26.3) — one Forge process at a time works in the library
+  clone (`src/store/lock.ts`, lock file `.git/forge.lock`). Two sessions that
+  wrote at once on 2026-12-24 collided. A write is one lock, one pull and one
+  push; it no longer reports a failure when only the read after it failed. A
+  waiter gives up after 100 s, before an agent's shell does, and changes nothing.
+  When Forge is killed and its git lives on, the lock still counts, for 15
+  minutes at most. Forge 0.26.2 and older, and git run by hand, do not know
+  the lock. Open (review 414d5d6, SUGGEST): when Windows gives the process id of
+  a crashed Forge to another program, the lock counts while that program runs;
+  the error names the file to delete.
 
 ## Next
 
