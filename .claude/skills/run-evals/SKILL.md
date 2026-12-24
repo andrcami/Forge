@@ -106,6 +106,10 @@ the files being merged.
 - After a flaky sample fails, run only that sample again against the same
   files. The receipt keeps the passes recorded against the same files, so the
   full set does not run again. (branch: eval-throwaway-regime)
+- Before a paid run, test a changed pattern against the outputs of earlier
+  runs. Copy them out of the `work` volume with `docker cp`. Check that the
+  correct outputs still match and a wrong output does not.
+  (branch: eval-throwaway-regime)
 - When you change a rule that applies to one size class, also run a sample
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa

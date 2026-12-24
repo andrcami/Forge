@@ -20,7 +20,9 @@
   `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
   drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
   `run-tracker` (HIPAA implied, removed). The stock-holds `None.` check is
-  bounded to its section. Full set 31/31.
+  bounded to its section. Full set 31/31 at 75be3cf; the re-review pattern
+  fixes after it (card-refund-match, run-tracker scope checks) need one more
+  full run before the PR.
 
 ## Next
 
