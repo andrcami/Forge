@@ -62,3 +62,6 @@ re-litigate these in code.
 - To change the text of a library lesson, run `forge lessons merge <file>
   --from <id>` with the same id. `forge lessons write` keeps the text of a
   lesson that exists and adds only evidence and tags. (PR #76)
+- Read the output of `forge lessons check` before you run `forge lessons
+  write`. The check exits 0 on a style warning, so a `&&` chain writes the
+  lesson anyway. (PR #77)

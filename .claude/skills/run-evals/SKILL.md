@@ -133,3 +133,6 @@ the files being merged.
   match. In clinic-booking, the qa skill had a clinic isolation guard ("another
   clinic's rows"), but the pattern needs `tenant`, `cross-clinic` or `RLS`.
   (branch: optional-context-mode)
+- Run the review panel before you start the full eval run on a change to
+  digested files. A review fix to a digested file makes the run out of date,
+  and the full set must run again. (branch: optional-about-text)
