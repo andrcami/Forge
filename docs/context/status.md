@@ -16,6 +16,11 @@
   pinned tag `v2.2.24` (commit `d1c6a98`), checked before and after the
   marketplace step (PR #74, 0.25.3). On Windows no program Forge starts by
   bare name comes from the current folder (`src/child-env.ts`, PR #75, 0.25.4).
+- Library lesson `adopt-say-asbuilt-changes-no-code` now starts with a
+  command verb (rewritten in place with `forge lessons merge`).
+- The Optional plugins card has its own browser spec (`e2e/ux/optional.spec.ts`),
+  and a real `forge optional install context-mode` was run against a temp
+  HOME in four cases, all as designed (PR #77).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
@@ -28,17 +33,7 @@
 
 ## Next
 
-Open follow-ups, in priority order.
-
-1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
-   style warning: its rule starts with "Before", not a command verb.
-2. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
-   - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
-     test runs a real `claude plugin install`. Run `forge optional install
-     context-mode` once by hand against a temp home folder.
-   - The dashboard's Optional plugins card (`dashboard/app.js`) was not checked
-     by hand in a browser: both themes at 1280, 900 and 390px, the keyboard
-     path, and contrast (`design-system` review gate).
+None open.
 
 ## Drift
 
