@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.6: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.7: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -72,31 +72,33 @@
   one refused command held 16 files, 15 were written again, and the summary
   listed all 16 from memory. Four eval checks accept more correct wordings
   (PR #84, 0.26.4).
-- The open findings of review 62dac12 are fixed. One install or upgrade at a time
-  on a machine, CLI and dashboard together (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
+- Companion upgrade fixes (PR #85, 0.26.5): one install or upgrade at a time on
+  a machine, CLI and dashboard together
+  (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
   and git (`src/run-program.ts`, shared with `src/remote-git.ts`). Install of
   superpowers adds the official marketplace when it is not there. An error says
   so when a failed re-pin left the plugin uninstalled. The Companions tab
-  announces installs, keeps focus, and has no primary button per row (PR #85,
-  0.26.5).
+  announces installs, keeps focus, and has no primary button per row.
+- `forge review mark` adds the old-skill notice on a lockfile-only diff that
+  `security` reviewed. A security skill from before 0.24.0 has no supply chain
+  row, so there nobody reviews such a diff; the saved report says that and names
+  the refresh (PR #86, 0.26.6).
 
 ## In flight
 
-- `security-checklist-gaps` (0.26.6) — five new items (12–16) in the built-in
+- `security-checklist-gaps` (0.26.7) — five new items (12–16) in the built-in
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
-  on every path, and a break is at least a `WARN`. The `review-always-on` sample covers item 12; no sample covers items 13–16. Still
-  to do: the full eval run and the harvest.
+  on every path, and a break is at least a `WARN`. The `review-always-on` sample
+  covers item 12; no sample covers items 13–16. Still to do: the full eval run
+  and the harvest.
 
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
-   that the "predates the framework sections" notice prints when a
-   lockfile-only diff runs the `security` reviewer, after `5771d32`.
-2. **Widened eval checks: open review findings** (review 3e37068). Each fix
+1. **Widened eval checks: open review findings** (review 3e37068). Each fix
    changes a digested file, so it needs a full eval run. No real run produced
    these wordings; the reviewer made them up.
    - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
