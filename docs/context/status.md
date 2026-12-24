@@ -26,6 +26,9 @@
   `src/claude-bin.ts` now runs its lookups from the temp folder (the judge had
   its own guarded copy, now removed). Tests plant `gh.exe`, `git.exe` and
   `claude.exe` and fail without each fix; a new `windows` CI job runs them.
+  Two `clinic-booking` eval patterns now also accept the rule in other words:
+  the qa guard (`clinic isolation|another clinic`) and the motion lens
+  (`restraint first`, when no motion skill names Emil).
 
 ## Next
 
@@ -33,15 +36,7 @@ Open follow-ups, in priority order.
 
 1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
-2. **The `clinic-booking` eval pattern is too narrow** — the qa-skill check in
-   `evals/projects/clinic-booking/expect.json` needs
-   `tenant|clinic [AB]\b|cross-clinic|\bRLS\b`. On 2026-12-23 a correct qa skill
-   failed it: its guard row was "Clinic isolation — the app role cannot read or
-   reference another clinic's rows". Widen the pattern to also accept
-   `clinic isolation|another clinic`. A change to `evals/projects/` resets the
-   whole eval receipt, so do it in the next PR that runs the full set anyway.
-   Origin: eval run on `optional-context-mode`.
-3. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+2. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
    - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
      test runs a real `claude plugin install`. Run `forge optional install
      context-mode` once by hand against a temp home folder.
