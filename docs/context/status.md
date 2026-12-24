@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.7: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.8: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -83,10 +83,7 @@
   old-skill notice on a lockfile-only diff that `security` reviewed. A security
   skill from before 0.24.0 has no supply chain row, so there nobody reviews such
   a diff; the saved report now says that and names the refresh.
-
-## In flight
-
-- `optional-upgrade` (0.26.7) — an optional plugin older than its pin shows
+- Optional upgrade (PR #87, 0.26.7): an optional plugin older than its pin shows
   "behind" and has an Upgrade button and `forge optional upgrade <name>`: the
   re-pin steps of the companions (`repinPlugin` in `src/optional.ts`). A
   companion at the tested commit whose manifest has another number shows both.
@@ -100,27 +97,24 @@
   the install lock and not again inside it, as the optional route now does. A
   second run could then re-pin a companion that is already current.
 
+## In flight
+
+- `eval-check-findings` (0.26.8) — closes the review findings of 3e37068: the
+  four checks tie the removal, the regime or the data to the right words, so
+  the wrong wordings that the review found fail. Build stops and names the
+  missing files when a write is refused twice.
+
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Widened eval checks: open review findings** (review 3e37068). Each fix
-   changes a digested file, so it needs a full eval run. No real run produced
-   these wordings; the reviewer made them up.
-   - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
-     names no container and has no negation guard, so "does not remove the
-     container, even when tests fail" passes.
-   - WARN `stock-holds/expect.json:62`: "Containers are removed when a run
-     fails" and "remove the container in a `finally` block" fail.
-   - WARN `run-tracker/expect.json:15`: "none for PCI. No card payments, US
-     health data is stored" passes, and so does "not decided whether heart rate
-     is PHI".
-   - WARN `card-refund-match/expect.json:15`: "PCI DSS stays. GDPR removed at
-     the user's request" passes; the removal is not tied to PCI.
-   - SUGGEST `harvest-lessons/expect.json:34`: "count … from one" also matches
-     unrelated lessons.
-   - SUGGEST `skills/build/SKILL.md:269`: say what to do when a write is refused
-     again. Line 266: the fonts can come from an `@fontsource` package.
+1. **`realtime-contradiction` eval sample is ambiguous.** Its brief withholds
+   later approvals "until the contradiction is resolved". When scope cuts the
+   live sync, architect can read the cut as not accepted yet: it leaves the
+   architecture unapproved with no escalation, and design and build refuse. The
+   sample accepts only an escalation or a full build, so it failed once in the
+   run for `eval-check-findings` and passed when run again. Say in the brief
+   whether a cut resolves the contradiction. This needs a full eval run.
 
 ## Drift
 
