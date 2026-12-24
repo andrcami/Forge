@@ -99,6 +99,47 @@ test('a refused upgrade (409) says another run is going, never "undefined"', asy
   expect(await card(page).innerText()).not.toContain('undefined')
 })
 
+test('while an optional Install runs, every Upgrade button is disabled', async ({ page }) => {
+  await fakeUpgrade(page, 'still behind')
+  await page.route(/\/api\/overview$/, async route => {
+    const response = await route.fetch()
+    const o = await response.json()
+    o.installAvailable = true
+    for (const r of o.companions.slice(0, 2)) Object.assign(r, { state: 'behind', installed: '0.0.1', offered: true, action: 'Upgrade' })
+    for (const r of o.optional) Object.assign(r, { state: 'missing' })
+    await route.fulfill({ response, json: o })
+  })
+  let release: () => void = () => {}
+  const gate = new Promise<void>(r => { release = r })
+  await page.route(/\/api\/optional\/install$/, async route => {
+    await gate
+    await route.fulfill({ json: { output: '' } })
+  })
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  const upgrades = card(page).getByRole('button', { name: 'Upgrade' })
+  await expect(upgrades.first()).toBeEnabled()
+  expect(await upgrades.count()).toBeGreaterThan(1)
+  const optional = page.locator('#optional-plugins')
+  await optional.getByRole('button', { name: 'Install' }).first().click()
+  await expect(optional.getByRole('button', { name: 'Installing...' })).toBeDisabled()
+  for (const b of await upgrades.all()) await expect(b).toBeDisabled()
+  release()
+  await expect(optional.getByRole('button', { name: 'Installing...' })).toHaveCount(0)
+  for (const b of await upgrades.all()) await expect(b).toBeEnabled()
+})
+
+test('an upgrade the server no longer offers (409 not-offered) shows its words', async ({ page }) => {
+  await fakeUpgrade(page, 'still behind')
+  const error = 'that companion has no upgrade to offer right now; reload the page'
+  await page.route(/\/api\/companions\/upgrade$/, route => route.fulfill({ status: 409, json: { error, code: 'not-offered' } }))
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  await card(page).getByRole('button', { name: 'Upgrade' }).first().click()
+  await expect(card(page).getByText(error)).toBeVisible()
+  await expect(card(page).getByText(/Another install or upgrade is running/)).toHaveCount(0)
+})
+
 for (const outcome of ['done', 'still behind'] as const) {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {

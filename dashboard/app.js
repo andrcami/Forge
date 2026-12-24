@@ -860,6 +860,8 @@ function optionalCard(o) {
 async function installOptional(name) {
   if (runGoing()) return
   installs[name] = { running: true }
+  const status = $('companion-status')
+  status.textContent = ''
   renderCompanions()
   try {
     const r = await api('/api/optional/install', { method: 'POST', body: { name } })
@@ -868,6 +870,7 @@ async function installOptional(name) {
     installs[name] = lockHeld(e) ? { busy: true } : { error: errText(e) }
   }
   await loadOverview()
+  if (installs[name].busy) status.textContent = `${name}: ${RUN_GOING}`
   if (currentTab === 'companions') renderCompanions()
   else if (currentTab === 'floor') renderFloor()
 }
