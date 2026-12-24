@@ -100,6 +100,14 @@ Open follow-ups, in priority order.
      Help list and glossary use old state words.
 4. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
+5. **Three eval checks can fail a correct output** (qa review of eada344; no
+   saved output does). Fix in the next PR that runs the full set:
+   - `run-tracker` scope check: "no card payments, …, US health data (PHI)"
+     (the gap stops at a comma), "no US health data" without "(PHI)", and
+     "US health data (PHI): not applicable".
+   - `harvest-lessons` skill check: "from one (PR #12)" and "attempt 1, not 0".
+   - `card-refund-match` scope check: "removed at the user's request" and "named,
+     then removed", when the line does not start with "none".
 
 ## Drift
 

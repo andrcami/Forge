@@ -1022,11 +1022,13 @@ describe('dashboard server: switch library', () => {
 
     let finish!: () => void
     const gate = new Promise<void>(r => { finish = r })
-    const slow: typeof initStore = async o => { await gate; return fakeInit()(o) }
+    let entered!: () => void
+    const switching = new Promise<void>(r => { entered = r })
+    const slow: typeof initStore = async o => { entered(); await gate; return fakeInit()(o) }
     await dash!.close()
     await start({ initStore: slow })
     const first = switchTo({ backend: 'local', path: join(tmp, 'a') })
-    await new Promise(r => setTimeout(r, 50))
+    await switching
     expect((await switchTo({ backend: 'local', path: join(tmp, 'b') })).status).toBe(409)
     finish()
     expect((await first).status).toBe(200)
