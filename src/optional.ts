@@ -15,7 +15,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from './pin-check.js'
-import { runProgram } from './run-program.js'
+import { gitEnv } from './remote-git.js'
+import { ProgramTimeout, runProgram } from './run-program.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -144,7 +145,7 @@ export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
       out.push(line, (await run(step)).trim())
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      if (!(isMarketplaceAdd && i < p.install.length - 1)) throw new Error([...out, line, msg.trim()].filter(Boolean).join('\n'))
+      if (e instanceof ProgramTimeout || !(isMarketplaceAdd && i < p.install.length - 1)) throw new Error([...out, line, msg.trim()].filter(Boolean).join('\n'))
       out.push(line, `(skipped: ${msg.trim()})`)
     }
     if (isMarketplaceAdd && p.pin) {
@@ -162,5 +163,5 @@ export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
 export function cliRunner(deps: ClaudeBinDeps = systemDeps, spawnFn?: typeof spawn, timeoutMs = 120_000): RunCli | null {
   const bin = resolveClaudeBin(deps)
   if (!binExists(bin, deps)) return null
-  return args => runProgram('claude', bin, args, { cwd: tmpdir(), spawnFn, timeoutMs })
+  return args => runProgram('claude', bin, args, { cwd: tmpdir(), env: gitEnv(), spawnFn, timeoutMs })
 }

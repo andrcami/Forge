@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { acquireLock, isAlive, noteChild, releaseLock } from '../file-lock.js'
+import { acquireLock, holderGone, isAlive, noteChild, releaseLock } from '../file-lock.js'
 
 /**
  * A change takes a few seconds. One that waits for a remote that does not answer
@@ -12,6 +12,9 @@ import { acquireLock, isAlive, noteChild, releaseLock } from '../file-lock.js'
 const WAIT_MS = 100_000
 /** Windows refuses to open a lock file that is just being deleted. Past this it is a real refusal. */
 const REFUSED_MS = 5_000
+
+/** With `refuse`: longer than a lock counts whose holder was killed. */
+const GONE_MS = 35_000
 
 const current = new AsyncLocalStorage<string>()
 
@@ -48,9 +51,10 @@ export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>
 /**
  * The same for a lock file at `path`: setup takes one beside the folder while
  * there is no clone in it yet. With `refuse`, a lock that is held ends the call
- * at once with that error.
+ * at once with that error. A lock left by a process that was stopped is waited
+ * for, since it expires in half a minute; `waiting` is the message meanwhile.
  */
-export async function withLock<T>(path: string, work: () => Promise<T>, wait: number | { refuse: () => Error } = WAIT_MS): Promise<T> {
+export async function withLock<T>(path: string, work: () => Promise<T>, wait: number | { refuse: () => Error; waiting: string } = WAIT_MS): Promise<T> {
   const waitMs = typeof wait === 'number' ? wait : WAIT_MS
   const from = Date.now()
   let refusedAt: number | null = null
@@ -58,7 +62,7 @@ export async function withLock<T>(path: string, work: () => Promise<T>, wait: nu
   for (;;) {
     try {
       if (await acquireLock(path)) break
-      if (typeof wait !== 'number') throw wait.refuse()
+      if (typeof wait !== 'number' && (Date.now() - from > GONE_MS || !(await holderGone(path)))) throw wait.refuse()
       refusedAt = null
     } catch (e) {
       if (!['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
@@ -79,7 +83,7 @@ export async function withLock<T>(path: string, work: () => Promise<T>, wait: nu
     }
     if (!told && waited > 3000) {
       told = true
-      process.stderr.write('waiting for another Forge command that uses the lesson library…\n')
+      process.stderr.write(typeof wait === 'number' ? 'waiting for another Forge command that uses the lesson library…\n' : `${wait.waiting}\n`)
     }
     await pause()
   }

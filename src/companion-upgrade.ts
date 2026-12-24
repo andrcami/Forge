@@ -11,7 +11,7 @@
  * version of the `skills` package, so what gets installed is the commit that
  * was tested and not whatever the tag names by then.
  * Nothing a caller sends ends up on a command line: every argument comes from
- * the reference file.
+ * the reference file, or is a constant here (MARKETPLACE_REPOS).
  */
 import type { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,7 +23,7 @@ import type { CompanionRow } from './companions.js'
 import { checkPin, installOptional, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
 import type { LsRemoteAsync } from './pin-check.js'
 import { gitEnv } from './remote-git.js'
-import { runProgram } from './run-program.js'
+import { ProgramTimeout, runProgram } from './run-program.js'
 
 /** Where a shared marketplace comes from, for a machine that has not added it yet. */
 const MARKETPLACE_REPOS: Record<string, string> = { 'claude-plugins-official': 'anthropics/claude-plugins-official' }
@@ -113,7 +113,8 @@ async function runSteps(prog: string, run: (args: string[]) => Promise<string>, 
     try {
       out.push(line, (await run(step)).trim())
     } catch (e) {
-      throw new Error([...out, line, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
+      const text = [...out, line, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n')
+      throw e instanceof ProgramTimeout ? new ProgramTimeout(text) : new Error(text)
     }
   }
 }
@@ -173,7 +174,8 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
         await runSteps('claude', runCli, [refresh], out)
       } catch (e) {
         // a machine without the marketplace cannot update it: add it. One that has it and is offline fails here again.
-        if (!missing || !from) throw e
+        // Not after a time limit: the update may still run.
+        if (!missing || !from || e instanceof ProgramTimeout) throw e
         out.push(`(failed: ${(e instanceof Error ? e.message : String(e)).split('\n').slice(1).join('\n').trim()})`)
         await runSteps('claude', runCli, [['plugin', 'marketplace', 'add', from]], out)
       }
@@ -182,11 +184,17 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
       // before the remove: offline or a moved tag must leave the installed marketplace in place
       await checkPin(repin, runners.lsRemote, 'references/companions.json')
+      const failed = (e: unknown) => {
+        // the remove below can take the installed plugin with it
+        const lost = r.state !== 'missing' && reread()?.state === 'missing'
+        return new Error([lost ? `${r.name} is not installed any more: its marketplace was removed, and a later step failed. Install it again when the cause below is fixed.` : '', ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
+      }
       const remove = ['plugin', 'marketplace', 'remove', u.marketplace]
       const line = `$ claude ${remove.join(' ')}`
       try {
         out.push(line, (await runCli(remove)).trim())
       } catch (e) {
+        if (e instanceof ProgramTimeout) { out.push(line); throw failed(e) } // it may still run
         // not added yet, or added under another name: the add below decides
         out.push(line, `(skipped: ${(e instanceof Error ? e.message : String(e)).trim()})`)
       }
@@ -194,9 +202,7 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
         // installOptional checks the pin again (the tag may move in between), then the checkout
         out.push(await installOptional(repin, runCli, runners.lsRemote, runners.checkoutHead, 'references/companions.json'))
       } catch (e) {
-        // the remove above can take the installed plugin with it
-        const lost = r.state !== 'missing' && reread()?.state === 'missing'
-        throw new Error([lost ? `${r.name} is not installed any more: its marketplace was removed, and a later step failed. Install it again when the cause below is fixed.` : '', ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
+        throw failed(e)
       }
     }
   }

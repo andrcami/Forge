@@ -474,7 +474,7 @@ function donut(parts) {
 }
 
 const stateClass = st => (st === 'current' ? 'good' : st === 'behind' || st === 'missing' || st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
-const needsUpdate = r => r.update && r.state !== 'current'
+const needsUpdate = r => r.update && r.state !== 'current' && r.state !== 'newer'
 
 function renderFloorRow() {
   const box = clear($('floor-row'))
@@ -751,7 +751,7 @@ function renderCompanions() {
     const action = r.offered
       ? h('button', { class: 'btn', type: 'button', disabled: busy, text: run.running ? (r.action === 'Install' ? 'Installing...' : 'Upgrading...') : r.action,
         onclick: () => upgradeCompanion(r.name) })
-      : needsUpdate(r) && r.state !== 'newer' ? h('code', { text: r.update }) : null
+      : needsUpdate(r) ? h('code', { text: r.update }) : null
     body.append(h('tr', { 'data-companion': r.name },
       h('td', { text: r.name }),
       h('td', { text: r.tag }),
@@ -1483,7 +1483,7 @@ function todoItems() {
   if (o.skipped && o.skipped.length) items.push([`${plural(o.skipped.length, 'lesson file')} could not be read. `, 'Fix them in the library clone: ' + o.skipped.map(x => x.file).join(', ')])
   const n = o.stats.nearDuplicatePairs
   if (n) items.push([`Review ${plural(n, 'near-duplicate pair')}. `, 'Press Optimise. Read each proposal and press Apply only on the ones you agree with.'])
-  for (const r of (o.companions || []).filter(r => needsUpdate(r) && r.state !== 'newer')) {
+  for (const r of (o.companions || []).filter(needsUpdate)) {
     const word = r.state === 'missing' ? 'Install' : 'Upgrade'
     items.push(r.offered ? [`${word} ${r.name}. `, `Press ${r.action} on the Companions tab.`] : [`${word} ${r.name}. `, 'Run ', h('code', { text: r.update })])
   }

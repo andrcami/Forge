@@ -14,5 +14,5 @@ export class InstallRunning extends Error {
 }
 
 export function withInstallLock<T>(home: string, work: () => Promise<T>): Promise<T> {
-  return withLock(join(home, '.claude', 'forge', 'plugin-install.lock'), work, { refuse: () => new InstallRunning() })
+  return withLock(join(home, '.claude', 'forge', 'plugin-install.lock'), work, { refuse: () => new InstallRunning(), waiting: 'an earlier install or upgrade was stopped; waiting for its lock to expire (up to 30 s)…' })
 }

@@ -21,11 +21,20 @@ describe('runProgram', () => {
     await expect(runProgram('demo', join(dir, 'nope'), [], { cwd: dir, timeoutMs: 5000 })).rejects.toThrow(/ENOENT/)
   })
 
+  it('ends with the program, also when a helper it left running holds the output open', async () => {
+    const pidFile = join(dir, 'pid')
+    const from = Date.now()
+    try {
+      expect(await node(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', windowsHide: true, detached: true }); require('fs').writeFileSync('pid', String(c.pid)); console.log('done'); c.unref(); process.exit(0)`, 15_000)).toContain('done')
+      expect(Date.now() - from).toBeLessThan(12_000)
+    } finally { try { process.kill(Number(readFileSync(pidFile, 'utf8'))) } catch { /* gone */ } }
+  }, 25_000)
+
   it('at the time limit ends the programs that its program started too', async () => {
     const pidFile = join(dir, 'pid')
     // the grandchild is the one a plain kill leaves running; on Windows node would end it with its parent, unless detached
-    const run = node(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform === 'win32' }); require('fs').writeFileSync('pid', String(c.pid)); setInterval(() => {}, 1000)`, 3000)
-    await expect(run).rejects.toThrow(/^demo timed out after 3s$/)
+    const run = node(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform === 'win32' }); require('fs').writeFileSync('pid', String(c.pid)); setInterval(() => {}, 1000)`, 5000)
+    await expect(run).rejects.toThrow(/^demo timed out after 5s$/)
     expect(existsSync(pidFile)).toBe(true)
     const pid = Number(readFileSync(pidFile, 'utf8'))
     await expect.poll(() => isAlive(pid), { timeout: 5000 }).toBe(false)

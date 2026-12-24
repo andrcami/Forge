@@ -89,6 +89,7 @@ for (const outcome of ['installed', 'failed'] as const) {
         expect(await result.evaluate(td => getComputedStyle(td).fontWeight), 'the result is not bold').toBe('400')
         if (outcome === 'installed') {
           await expect(page.locator('#companion-status')).toHaveText(/: Installed\. Start a new Claude Code session/)
+          await expect(result.locator('p'), 'the button is gone, so the result has the focus').toBeFocused()
           await expect(card(page).locator('.pill', { hasText: 'installed 2.2.24' }).first()).toBeVisible()
           await expect(card(page).getByRole('button', { name: 'Install' })).toHaveCount(0)
         } else {

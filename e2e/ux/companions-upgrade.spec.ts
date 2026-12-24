@@ -141,6 +141,13 @@ test('an upgrade the server no longer offers (409 not-offered) shows its words',
   await expect(card(page).getByText(/Another install or upgrade is running/)).toHaveCount(0)
 })
 
+test('the Help list sends you to the button when there is one', async ({ page }) => {
+  await fakeUpgrade(page, 'done')
+  await openDashboard(page)
+  await showTab(page, TABS.find(t => t.id === 'help')!)
+  await expect(page.locator('#tab-help .card', { hasText: 'Do this next' }).locator('.todo').first()).toContainText('Press Upgrade on the Companions tab.')
+})
+
 test('a failed Install says Install, not Upgrade', async ({ page }) => {
   await fakeUpgrade(page, 'failed')
   await page.route(/\/api\/overview$/, async route => {

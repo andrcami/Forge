@@ -1,14 +1,12 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { withNoCwdExe } from './child-env.js'
-import { STOP_MS, stopTree, track } from './run-program.js'
+import { OUTPUT_MS, STOP_MS, stopTree, track } from './run-program.js'
 import { noteGit } from './store/lock.js'
 
 export const REMOTE_GIT_MS = 120_000
 /** For the first contact with a remote (setup): a clone, or a browser sign-in with a second factor. */
 export const FIRST_CONTACT_MS = 300_000
-/** After git exits, how long to wait for the rest of its output. A helper it left running can hold the pipe open. */
-const OUTPUT_MS = 500
 
 /**
  * The environment simple-git gives git: without GIT_* and the editor, pager and

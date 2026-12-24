@@ -10,6 +10,7 @@ import type { CompanionRow } from '../src/companions.js'
 import type { ClaudeBinDeps } from '../src/claude-bin.js'
 import { main } from '../src/cli.js'
 import { INSTALL_RUNNING, withInstallLock } from '../src/install-lock.js'
+import { ProgramTimeout } from '../src/run-program.js'
 import { gitRunner, npxRunner, upgradeCompanion, upgradeLabel, upgradeOffered, upgradeResult, type UpgradeRunners } from '../src/companion-upgrade.js'
 
 // the shipped entries, as rows in a given state: no network, no real installs
@@ -114,6 +115,15 @@ describe('companion upgrade: steps', () => {
     const res = await upgradeCompanion(rowOf('superpowers', { state: 'missing', installed: null }), r, () => undefined)
     expect(cli.slice(1)).toEqual([['plugin', 'marketplace', 'add', 'anthropics/claude-plugins-official'], ['plugin', 'install', 'superpowers@claude-plugins-official']])
     expect(res.output).toContain('(failed: not found)')
+  })
+
+  it('stops after a time limit: the step may still run, so no fallback and no next step', async () => {
+    for (const [row, kind] of [[rowOf('superpowers', { state: 'missing', installed: null }), 'update'], [TASTE, 'remove']] as const) {
+      const { r, cli } = runners()
+      r.runCli = async a => { cli.push(a); throw new ProgramTimeout('claude timed out after 120s') }
+      await expect(upgradeCompanion(row, r, () => row)).rejects.toThrow(/timed out/)
+      expect(cli.map(c => c[2])).toEqual([kind])
+    }
   })
 
   it('does not add a marketplace for a plugin that is installed: the failed update is the error', async () => {
@@ -221,6 +231,17 @@ describe('forge companions upgrade', () => {
     expect(err).toEqual([INSTALL_RUNNING, INSTALL_RUNNING])
     expect(npx).toHaveLength(1)
   })
+})
+
+describe('the install lock', () => {
+  it('waits for the lock of a run that was stopped, and does not refuse', async () => {
+    const home = dirname(npxDir), lock = join(home, '.claude', 'forge', 'plugin-install.lock')
+    mkdirSync(dirname(lock), { recursive: true })
+    // counts for 2 more seconds; no process has this pid
+    writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() - 28_000 }))
+    expect(await withInstallLock(home, async () => 'ran')).toBe('ran')
+    expect(existsSync(lock)).toBe(false)
+  }, 20_000)
 })
 
 describe('companion upgrade: the result', () => {

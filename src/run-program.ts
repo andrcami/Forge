@@ -13,6 +13,11 @@ import { noteGit } from './store/lock.js'
 
 /** After the kill, how long to wait for the processes to go. */
 export const STOP_MS = 5_000
+/** After a program exits, how long to wait for the rest of its output. A helper it left running can hold the pipe open. */
+export const OUTPUT_MS = 500
+
+/** The time limit passed. The program was stopped, or (the message says so) may still run: do not start the next step. */
+export class ProgramTimeout extends Error {}
 
 /** Sends `name` to the child and what it started. `group`: it was started in a process group of its own (never on Windows). */
 export function stopTree(child: ChildProcess, group: boolean, name: NodeJS.Signals): void {
@@ -77,12 +82,13 @@ export function runProgram(label: string, cmd: string, args: string[], o: RunOpt
     noteGit(child.pid ?? null)
     const untrack = group ? track(() => stopTree(child, group, 'SIGTERM')) : () => {}
     let stdout = '', stderr = '', settled = false, timedOut = false, exited = false
-    let last: NodeJS.Timeout | undefined
+    let last: NodeJS.Timeout | undefined, output: NodeJS.Timeout | undefined
     const finish = (f: () => void) => {
       if (settled) return
       settled = true
       clearTimeout(limit)
       clearTimeout(last)
+      clearTimeout(output)
       untrack()
       if (exited) noteGit(null)
       f()
@@ -91,7 +97,7 @@ export function runProgram(label: string, cmd: string, args: string[], o: RunOpt
       if (group) stopTree(child, group, 'SIGKILL') // a helper that ignored SIGTERM
       child.stdout?.destroy()
       child.stderr?.destroy()
-      reject(new Error(`${label} timed out after ${Math.round(o.timeoutMs / 1000)}s${exited ? '' : ' and could not be stopped, so it may still run'}`))
+      reject(new ProgramTimeout(`${label} timed out after ${Math.round(o.timeoutMs / 1000)}s${exited ? '' : ' and could not be stopped, so it may still run'}`))
     })
     const limit = setTimeout(() => {
       timedOut = true
@@ -101,10 +107,18 @@ export function runProgram(label: string, cmd: string, args: string[], o: RunOpt
     child.stdout?.setEncoding('utf8').on('data', (d: string) => { stdout += d })
     child.stderr?.setEncoding('utf8').on('data', (d: string) => { stderr += d })
     child.on('error', err => finish(() => reject(err)))
-    child.on('exit', () => { exited = true; if (timedOut) stopped() })
-    child.on('close', code => {
-      exited = true
-      finish(() => code === 0 ? resolve(stdout) : reject(new Error(`${label} exited with code ${code}: ${(stderr || stdout).trim().slice(-500)}`)))
+    const ended = (code: number | null) => finish(() => {
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+      if (code === 0) resolve(stdout)
+      else reject(new Error(`${label} exited with code ${code}: ${(stderr || stdout).trim().slice(-500)}`))
     })
+    child.on('exit', code => {
+      exited = true
+      if (timedOut) return stopped()
+      clearTimeout(limit) // done in time, even when a helper still holds the pipe
+      output = setTimeout(() => ended(code), OUTPUT_MS)
+    })
+    child.on('close', code => { exited = true; ended(code) })
   })
 }

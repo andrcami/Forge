@@ -66,6 +66,20 @@ function hasChildren(pid: number): Promise<boolean> {
   })
 }
 
+/**
+ * Whether nobody works under this lock any more: it is gone, or the process
+ * that took it on this machine has ended. acquireLock can still refuse such a
+ * lock for a while (STALE_LOCK_MS), or while a program that process started runs.
+ */
+export async function holderGone(path: string): Promise<boolean> {
+  let text: string
+  try { text = await readFile(path, 'utf8') } catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' }
+  try {
+    const held = JSON.parse(text) as Partial<Held>
+    return typeof held.pid === 'number' && (held.host === undefined || held.host === HERE) && !isAlive(held.pid)
+  } catch { return false }
+}
+
 /** Creates `path` exclusively. True if this process now holds the lock; a stale lock is replaced. */
 export async function acquireLock(path: string, now: () => number = Date.now): Promise<boolean> {
   await mkdir(dirname(path), { recursive: true })
