@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { spawn } from 'node:child_process'
-import type { CompanionRow } from '../src/companions.js'
+import { companionRows, type CompanionRow } from '../src/companions.js'
 import type { ClaudeBinDeps } from '../src/claude-bin.js'
 import { main } from '../src/cli.js'
 import { INSTALL_RUNNING, withInstallLock } from '../src/install-lock.js'
@@ -242,6 +242,18 @@ describe('the install lock', () => {
     expect(await withInstallLock(home, async () => 'ran')).toBe('ran')
     expect(existsSync(lock)).toBe(false)
   }, 20_000)
+})
+
+describe('companion rows', () => {
+  it('shows the tested tag beside another number in the manifest of the tested commit', () => {
+    const home = dirname(npxDir), file = join(home, '.claude', 'plugins', 'installed_plugins.json')
+    mkdirSync(dirname(file), { recursive: true })
+    const row = (e: object) => { writeFileSync(file, JSON.stringify({ plugins: { 'taste-skill@taste-skill': [e] } })); return companionRows(home, home).find(r => r.name === 'taste-skill')! }
+    expect(row({ version: '2.1.0', gitCommitSha: TASTE.commit })).toMatchObject({ state: 'current', shown: `${TASTE.tag} (reports 2.1.0)` })
+    expect(row({ version: TASTE.tag.slice(1), gitCommitSha: TASTE.commit }).shown).toBeUndefined()
+    expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) })).toMatchObject({ state: 'behind', installed: '2.1.0' })
+    expect(row({ version: '2.1.0', gitCommitSha: 'a'.repeat(40) }).shown).toBeUndefined()
+  })
 })
 
 describe('companion upgrade: the result', () => {
