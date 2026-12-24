@@ -15,7 +15,7 @@ import { addProjectRoot, loadConfig, removeProjectRoot } from '../config.js'
 import { listProjects, type ProjectInfo } from '../projects.js'
 import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
-import { gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
+import { gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
 import { upgradeCompanion, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
 import { INSTALL_RUNNING, InstallRunning, withInstallLock } from '../install-lock.js'
@@ -338,7 +338,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       return json(res, 200, await withLatestAsync(companions(), deps.lsRemote ?? gitLsRemoteAsync))
     }
 
-    if (path === '/api/optional/install') {
+    if (path === '/api/optional/install' || path === '/api/optional/upgrade') {
       route('POST')
       const body = await readBody(req) as { name?: unknown } | null
       const name = typeof body?.name === 'string' ? body.name : ''
@@ -347,11 +347,20 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (!plugin) throw new HttpError(404, 'unknown optional plugin')
       if (!deps.runCli) throw new HttpError(503, 'claude CLI not found; run the command yourself')
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
+      const row = () => optional().find(r => r.name === name)
+      const upgrade = path === '/api/optional/upgrade'
+      if (upgrade && row()?.state !== 'behind') {
+        return json(res, 409, { error: `${name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
+      }
       installing = true
       try {
         const runCli = deps.runCli
-        const output = await withInstallLock(deps.home, () => installOptional(plugin, runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home)))
-        return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
+        const lsRemote = deps.lsRemote ?? gitLsRemoteAsync, checkoutHead = deps.checkoutHead ?? gitCheckoutHead(deps.home)
+        if (upgrade) {
+          return json(res, 200, { ok: true, ...await withInstallLock(deps.home, () => upgradeOptional(plugin, runCli, lsRemote, checkoutHead, row)) })
+        }
+        const output = await withInstallLock(deps.home, () => installOptional(plugin, runCli, lsRemote, checkoutHead))
+        return json(res, 200, { ok: true, output, row: row() ?? null })
       } catch (e) {
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING) // the CLI runs one
         return json(res, 502, { error: message(e) })

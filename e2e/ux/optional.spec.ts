@@ -10,7 +10,7 @@ import { openDashboard, showTab, sidewaysOverflow, TABS, THEMES, WIDTHS } from '
 // on any host (CI has no claude CLI).
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 const COMPANIONS = TABS.find(t => t.id === 'companions')!
-type Outcome = 'installed' | 'failed'
+type Outcome = 'installed' | 'failed' | 'upgraded'
 
 // After a done install the page fetches the overview again, and the real one
 // then lists the plugin as installed; the fake does the same, so the spec checks
@@ -22,7 +22,8 @@ async function fakeInstall(page: Page, outcome: Outcome) {
     const o = await response.json()
     o.installAvailable = true
     for (const r of o.optional ?? []) {
-      if (installed) { r.state = 'installed'; r.installed = '2.2.24' } else { r.state = 'not installed'; delete r.installed }
+      if (outcome === 'upgraded' && !installed) { r.state = 'behind'; r.installed = '1.0.89' }
+      else if (installed) { r.state = 'installed'; r.installed = '2.2.24' } else { r.state = 'not installed'; delete r.installed }
     }
     await route.fulfill({ response, json: o })
   })
@@ -36,6 +37,29 @@ async function fakeInstall(page: Page, outcome: Outcome) {
 }
 
 const card = (page: Page) => page.locator('#optional-plugins')
+
+for (const theme of THEMES) {
+  for (const width of WIDTHS) {
+    test(`a plugin behind its pin has an Upgrade button that works — ${theme}, ${width}px`, async ({ page }) => {
+      await fakeInstall(page, 'upgraded')
+      await page.route(/\/api\/optional\/upgrade$/, async route => {
+        return route.fulfill({ json: { ok: true, level: 'done', message: 'Now at v2.2.24. Start a new Claude Code session to load it.', output: '$ claude plugin marketplace remove context-mode' } })
+      })
+      await page.emulateMedia({ colorScheme: theme })
+      await page.setViewportSize({ width, height: 900 })
+      await openDashboard(page)
+      await showTab(page, COMPANIONS)
+      await expect(card(page).locator('.pill', { hasText: 'behind 1.0.89' }).first()).toBeVisible()
+      await expect(card(page).getByText(/^pinned v/).first()).toBeVisible()
+      await card(page).getByRole('button', { name: 'Upgrade' }).first().click()
+      await expect(card(page).getByText(/^Now at v2\.2\.24\./)).toBeVisible()
+      await expect(page.locator('#companion-status')).toHaveText(/: Now at v2\.2\.24\./)
+      await expect.poll(() => sidewaysOverflow(page), { message: `the page is wider than ${width}px` }).toBe(0)
+      const results = await new AxeBuilder({ page }).include('#optional-plugins').withTags(TAGS).analyze()
+      expect(results.violations.map(v => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
+    })
+  }
+}
 
 test('the Install button is reached and pressed from the keyboard', async ({ page }) => {
   await fakeInstall(page, 'failed')
