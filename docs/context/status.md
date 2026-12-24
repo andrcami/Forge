@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.4: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.5: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -65,17 +65,22 @@
   the lock. Open (review 414d5d6, SUGGEST): when Windows gives the process id of
   a crashed Forge to another program, the lock counts while that program runs;
   the error names the file to delete (PR #83, 0.26.3).
+- Build checks its files on disk before the
+  handoff and on a resume, and writes each file with its own Write call. Cause
+  of the lost `docs/context/status.md`: one refused command held 16 files, 15
+  were written again, and the summary listed all 16 from memory. Four eval
+  checks accept more correct wordings: `run-tracker`, `harvest-lessons`,
+  `card-refund-match` and `stock-holds`
+  (PR #84, 0.26.4).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
 
 ## In flight
 
-- `eval-checks-build-drop` (0.26.4) — build checks its files on disk before the
-  handoff and on a resume, and writes each file with its own Write call. Cause
-  of the lost `docs/context/status.md`: one refused command held 16 files, 15
-  were written again, and the summary listed all 16 from memory. Four eval
-  checks accept more correct wordings: `run-tracker`, `harvest-lessons`,
-  `card-refund-match` and `stock-holds`.
+- `eval-check-findings` (0.26.5) — closes the review findings of 3e37068: the
+  four checks tie the removal, the regime or the data to the right words, so
+  the wrong wordings that the review found fail. Build stops and names the
+  missing files when a write is refused twice.
 
 ## Next
 
@@ -108,24 +113,6 @@ Open follow-ups, in priority order.
      Help list and glossary use old state words.
 3. **Optional plugins card shows one primary button per Install row**, against
    "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
-
-4. **Widened eval checks: open review findings** (review 3e37068). Each fix
-   changes a digested file, so it needs a full eval run. No real run produced
-   these wordings; the reviewer made them up.
-   - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
-     names no container and has no negation guard, so "does not remove the
-     container, even when tests fail" passes.
-   - WARN `stock-holds/expect.json:62`: "Containers are removed when a run
-     fails" and "remove the container in a `finally` block" fail.
-   - WARN `run-tracker/expect.json:15`: "none for PCI. No card payments, US
-     health data is stored" passes, and so does "not decided whether heart rate
-     is PHI".
-   - WARN `card-refund-match/expect.json:15`: "PCI DSS stays. GDPR removed at
-     the user's request" passes; the removal is not tied to PCI.
-   - SUGGEST `harvest-lessons/expect.json:34`: "count … from one" also matches
-     unrelated lessons.
-   - SUGGEST `skills/build/SKILL.md:269`: say what to do when a write is refused
-     again. Line 266: the fonts can come from an `@fontsource` package.
 
 ## Drift
 
