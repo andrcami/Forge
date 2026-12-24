@@ -65,8 +65,8 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { cliRunner, installOptional, loadOptional, optionalRows, type RunCli } from './optional.js'
-import { gitLsRemote, type LsRemote } from './pin-check.js'
+import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
+import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
 import { startDashboard } from './dashboard/server.js'
 import { removeShortcut, UnsupportedPlatform, writeShortcut, type ShortcutEnv } from './dashboard/shortcut.js'
@@ -107,6 +107,8 @@ export interface CliIO {
   err: (s: string) => void
   /** for `forge companions`: reads upstream tags; defaults to `git ls-remote` */
   lsRemote?: LsRemote
+  /** where a marketplace checkout is; tests replace it */
+  checkoutHead?: CheckoutHead
   /** for `forge dashboard`: opens the URL; defaults to the system browser */
   openUrl?: (url: string) => void
   /** for `forge dashboard`: resolves when the server should stop; defaults to Ctrl+C */
@@ -638,7 +640,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         const run = io.runCli === undefined ? cliRunner() : io.runCli
         if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
         try {
-          io.out(await installOptional(plugin, run))
+          const lsRemote = io.lsRemote
+          io.out(await installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home)))
         } catch (e) {
           io.err(e instanceof Error ? e.message : String(e))
           return 1

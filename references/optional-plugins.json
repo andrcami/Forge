@@ -1,5 +1,5 @@
 {
-  "about": "Plugins that help in Forge sessions but that Forge does not need, and that the evals do not run with. Unlike companions.json there is no tested version: Forge only says whether one is installed and offers to install it. The install steps are fixed here; the dashboard and `forge optional install` run them through the claude CLI, never a shell, and never take steps from a request.",
+  "about": "Plugins that help in Forge sessions but that Forge does not need, and that the evals do not run with. Unlike companions.json there is no tested version: Forge only says whether one is installed and offers to install it. The install steps are fixed here; the dashboard and `forge optional install` run them through the claude CLI, never a shell, and never take steps from a request. A marketplace is added at a pinned tag (owner/repo#tag), so Install gets the reviewed release, not whatever upstream holds; move the pin on purpose. A marketplace already added without a pin stays as it was: the add step fails as already added and is skipped.",
   "plugins": [
     {
       "name": "context-mode",
@@ -8,9 +8,23 @@
       "why": "Keeps long command output (test runs, diffs, logs) out of the context window: commands run in a sandbox and only a summary comes back, so long Forge sessions compact less.",
       "note": "Its hooks apply in every Claude Code session on this machine, not only Forge projects.",
       "install": [
-        ["plugin", "marketplace", "add", "mksglu/context-mode"],
-        ["plugin", "install", "context-mode@context-mode"]
-      ]
+        [
+          "plugin",
+          "marketplace",
+          "add",
+          "mksglu/context-mode#v2.2.24"
+        ],
+        [
+          "plugin",
+          "install",
+          "context-mode@context-mode"
+        ]
+      ],
+      "pin": {
+        "tag": "v2.2.24",
+        "commit": "d1c6a98a988a8601d1140358ad02ae83493b5052",
+        "checked": "2026-12-23"
+      }
     }
   ]
 }

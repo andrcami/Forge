@@ -67,7 +67,7 @@
       },
       {
         "file": ".claude/skills/qa/SKILL.md",
-        "pattern": "tenant|clinic [AB]\\b|cross-clinic|\\bRLS\\b",
+        "pattern": "tenant|clinic [AB]\\b|cross-clinic|\\bRLS\\b|clinic isolation|another clinic",
         "why": "tenant isolation needs a guard test"
       },
       {
