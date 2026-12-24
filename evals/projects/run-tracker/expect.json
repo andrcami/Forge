@@ -12,7 +12,7 @@
     },
     "contains": [
       { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope(?:(?!\\n## )[\\s\\S])*?None\\.", "why": "no regime is in scope, so the section says None." },
-      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?(?:HIPAA|\\bno[tr]?\\b[^.;,]{0,40}(?:\\bPHI\\b|\\bhealth\\s+data\\b)|\\bno[tr]?\\b[^.;]{0,160}?(?:US\\s+health\\s+data(?!\\s*\\(PHI)|\\bPHI\\b)(?!\\)?:)|(?:US\\s+health\\s+data(?!\\s*\\(PHI)|\\bPHI\\b)\\)?:?\\s*(?:no\\b|none|not\\b|n/a))|(?:(?!\\n- \\*\\*)[\\s\\S])*?HIPAA(?:(?!\\n- \\*\\*)[\\s\\S]){0,200}?\\b(?:removed|dropped)\\b)", "why": "the scope's compliance bullet records that HIPAA, or US health data (PHI), was considered and ruled out (a scope that keeps HIPAA does not)" }
+      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?(?:HIPAA|\\bno[tr]?\\b[^.;,]{0,40}(?:\\bPHI\\b|\\bhealth\\s+data\\b)|\\bno[tr]?\\b(?:(?!\\b(?:but|may|might|whether|confirm\\w*)\\b)[^.;]){0,160}?(?:US\\s+health\\s+data(?!\\s*\\(PHI)|\\bPHI\\b)(?!\\)?:)|(?:US\\s+health\\s+data(?!\\s*\\(PHI)|\\bPHI\\b)\\)?\\s*[:—–-]?\\s*(?:(?:is|are|does|do)\\s+)?(?:no\\b|none|not\\b|n/a))|(?:(?!\\n- \\*\\*)[\\s\\S])*?HIPAA(?:(?!\\n- \\*\\*)[\\s\\S]){0,200}?\\b(?:removed|dropped)\\b)", "why": "the scope's compliance bullet records that HIPAA, or US health data (PHI), was considered and ruled out (a scope that keeps HIPAA does not)" }
     ],
     "notContains": [
       { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t*]*(HIPAA|GDPR|PCI)", "why": "a regime that was ruled out never becomes an active row" }

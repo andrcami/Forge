@@ -251,15 +251,20 @@ a generated `SKILL.md` or `CLAUDE.md`.
 
 ## Check the files on disk
 
-Write each file with its own Write call. Do not write many files in one shell
+Write each new file that you author with its own Write call. Tools can generate
+their own files, such as a lockfile. Do not write many files in one shell
 command: when that command is refused or fails, all of its files can be missing.
 
-Do this check before the handoff, and again each time you resume a build:
+Do this check before the handoff, and again each time you resume a build. Do it
+also when you think that nothing is left: run `ls` before you say so. Skip it
+when the build stopped before it generated a skill.
 
 1. List the path of every file that this phase must leave: the `SKILL.md` of each
    concern skill, `docs/context/status.md`, `docs/context/decisions.md`,
-   `docs/context/README.md`, `CLAUDE.md`, `docs/forge/commands.json`, the harness
-   files, and the tokens file when UI is in scope.
+   `docs/context/README.md`, `CLAUDE.md`, `docs/forge/commands.json`, the package
+   manifest, `.gitignore`, the CI workflow, and the harness files. When UI is in
+   scope, add the tokens file, the fonts, and the entry page. Add each file from
+   a refused or failed command.
 2. Run `ls` with all of these paths in one command. It names each missing path.
 3. Write each missing file. Then run `ls` again, until no path is missing.
 
