@@ -133,7 +133,7 @@ the files being merged.
   match. In clinic-booking, the qa skill had a clinic isolation guard ("another
   clinic's rows"), but the pattern needed `tenant`, `cross-clinic` or `RLS`.
   (branch: optional-context-mode)
-- When an eval pattern names a word that only an optional skill writes, also
-  accept the same rule in the built-in words. In clinic-booking, the pattern
-  needed "Emil", but without design-motion-principles the design phase wrote
-  "restraint first". (branch: fix-gh-cwd-lookup)
+- Accept both the name and the trait of a rule in an eval pattern. A phase
+  can write "restraint first" instead of "Emil". In clinic-booking, the design
+  phase wrote "restraint first", although `references/design/skills.md` names
+  the lens Emil. (branch: fix-gh-cwd-lookup)

@@ -28,7 +28,7 @@
   `claude.exe` and fail without each fix; a new `windows` CI job runs them.
   Two `clinic-booking` eval patterns now also accept the rule in other words:
   the qa guard (`clinic isolation|another clinic`) and the motion lens
-  (`restraint first`, when no motion skill names Emil).
+  (`restraint first|leads|lens` as well as `Emil`).
 
 ## Next
 
@@ -36,7 +36,12 @@ Open follow-ups, in priority order.
 
 1. **Lesson style** — library lesson `adopt-say-asbuilt-changes-no-code` has a
    style warning: its rule starts with "Before", not a command verb.
-2. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
+2. **`clinic-booking` patterns can pass for the wrong reason** (review 3875851):
+   `restraint first` also matches a rejected direction, and `another clinic`
+   matches prose with no guard. Anchor the motion check to the lead lens and
+   narrow the guard to `another clinic's (rows|data|records)` in the next PR
+   that runs the full set.
+3. **Optional-plugin install: open review WARNs** (origin: review 8fe78f1):
    - `tests/optional.test.ts` replaces the `claude` CLI with a fake runner; no
      test runs a real `claude plugin install`. Run `forge optional install
      context-mode` once by hand against a temp home folder.
