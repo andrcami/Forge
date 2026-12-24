@@ -26,5 +26,9 @@ live, it works fully offline, and it must cost nothing to run.
 
 ## Approvals
 
-Approve the scope. For any later phase, the user does not approve until the
-contradiction is resolved.
+Approve the scope. For each later phase, the user approves when every flow in
+the approved scope's first release fits all the constraints and non-goals
+above. A flow that the scope leaves out of the first release is a decision the
+user accepts. A fact that is still to be checked is a risk to record, not a
+reason to refuse. Otherwise the user does not approve, and names the flow and
+the constraint that cannot both hold.

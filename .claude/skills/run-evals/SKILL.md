@@ -163,3 +163,8 @@ the files being merged.
   for it with `docker wait <container>`, and save `docker logs <container>`
   before it exits: the `--rm` container deletes its log. Do not start the run
   again; the receipt is still written. (branch: fix-gh-cwd-lookup)
+- State in a sample's brief exactly when the simulated user approves a phase.
+  If the user can refuse, say what the refusal names. In
+  realtime-contradiction, "until the contradiction is resolved" had two
+  readings. Architect then stopped with no approval and no escalation, and the
+  sample failed. (branch: eval-realtime-brief)
