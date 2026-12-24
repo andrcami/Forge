@@ -22,6 +22,7 @@ import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
 import { initStore } from '../setup.js'
+import { backgroundGit } from '../remote-git.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
@@ -185,7 +186,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     pulling = pull
     void pull.then(() => { if (pulling === pull) pulling = null })
   }
-  const makeStore = deps.createStore ?? createStore
+  const makeStore = deps.createStore ?? ((store: StoreConfig) => createStore(store, backgroundGit))
 
   /**
    * After a failed merge: did it land in the local clone anyway (GitStore
@@ -463,6 +464,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
               path: wanted.path,
               local: wanted.backend === 'local',
               force: true,
+              runGit: backgroundGit,
               log: () => {},
             })
           } catch (e) {

@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createServer, type Server, type Socket } from 'node:net'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { GitTimeout, remoteGit, type RemoteGit } from '../src/remote-git.js'
+import { backgroundGit, GitTimeout, remoteGit, type RemoteGit } from '../src/remote-git.js'
 import { GitStore } from '../src/store/git.js'
 import { createSync } from '../src/dashboard/data.js'
 import { pushIfAhead } from '../src/library.js'
 import { initStore } from '../src/setup.js'
-import type { Lesson } from '../src/lesson.js'
+import { serializeLesson, type Lesson } from '../src/lesson.js'
 
 const lesson: Lesson = {
   id: 'kept', scope: 'portable', status: 'observed', tags: ['stack:any', 'skill:gitflow'],
@@ -20,6 +20,7 @@ const lesson: Lesson = {
 let root: string, work: string, remote: string, silent: string
 let server: Server
 const sockets = new Set<Socket>()
+let connections = 0
 
 /** The real runner with a short limit, and a record of the commands. */
 function quick(limits: Partial<Record<string, number>> = {}) {
@@ -37,7 +38,8 @@ beforeEach(async () => {
   remote = join(root, 'remote.git')
   work = join(root, 'work')
   // accepts, then never answers: what a dead proxy looks like to git
-  server = createServer(s => { sockets.add(s); s.on('close', () => sockets.delete(s)); s.on('error', () => {}); s.resume() })
+  connections = 0
+  server = createServer(s => { connections++; sockets.add(s); s.on('close', () => sockets.delete(s)); s.on('error', () => {}); s.resume() })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   silent = `http://127.0.0.1:${(server.address() as { port: number }).port}/x.git`
   await simpleGit().init(['--bare', '--initial-branch=main', remote])
@@ -56,7 +58,20 @@ afterEach(async () => {
 
 const goSilent = () => simpleGit(work).raw(['remote', 'set-url', 'origin', silent])
 /** git's network helper holds the connection, so no connection means the whole tree is gone. */
-const helpersGone = () => expect.poll(() => sockets.size, { timeout: 3000 }).toBe(0)
+async function helpersGone() {
+  expect(connections).toBeGreaterThan(0)
+  await expect.poll(() => sockets.size, { timeout: 3000 }).toBe(0)
+}
+/** The real runner, but the first push times out. */
+function failFirstPush() {
+  let failed = false
+  const run: RemoteGit = async (cwd, args, ms) => {
+    if (args[0] === 'push' && !failed) { failed = true; throw new GitTimeout('git push did not finish.') }
+    return remoteGit(cwd, args, ms)
+  }
+  return run
+}
+const onRemote = async () => (await simpleGit(remote).raw(['ls-tree', '-r', '--name-only', 'main'])).trim().split('\n')
 
 describe('remoteGit', () => {
   it('gives stdout, and git\'s own message on a failure', async () => {
@@ -71,10 +86,68 @@ describe('remoteGit', () => {
 
   it('stops a pull that never ends, with the helpers it started', async () => {
     await goSilent()
-    const p = remoteGit(work, ['pull'], 1500)
+    const p = remoteGit(work, ['pull'], 3000)
     await expect(p).rejects.toThrow(GitTimeout)
-    await expect(p).rejects.toThrow(/git pull did not finish in 2 s/)
+    await expect(p).rejects.toThrow(/git pull did not finish in 3 s and was stopped/)
     await helpersGone()
+  }, 20_000)
+})
+
+describe('remoteGit, the edges', () => {
+  it('names a folder that is missing', async () => {
+    await expect(remoteGit(join(root, 'gone'), ['pull'])).rejects.toThrow(/the folder .*gone does not exist/)
+  })
+
+  it('does not wait for a helper that keeps the output open after git is done', async () => {
+    const from = Date.now()
+    expect(await remoteGit(work, ['-c', 'alias.leave=!sleep 15 & echo done', 'leave'], 14_000)).toMatch(/done/)
+    expect(Date.now() - from).toBeLessThan(12_000)
+  }, 20_000)
+
+  it.runIf(process.platform === 'linux')('ends a helper that ignores the first signal', async () => {
+    const pid = join(root, 'pid')
+    await writeFile(join(root, 'stay.sh'), `trap '' TERM\necho $$ > '${pid}'\nwhile :; do sleep 1; done\n`)
+    // the helper ignores SIGTERM; git itself does not
+    await expect(backgroundGit(work, ['-c', `alias.stay=!sh '${join(root, 'stay.sh')}' & wait`, 'stay'], 1000)).rejects.toThrow(GitTimeout)
+    const alive = async () => { try { return (await readFile(`/proc/${(await readFile(pid, 'utf8')).trim()}/stat`, 'utf8')).split(' ')[2] !== 'Z' } catch { return false } }
+    expect(existsSync(pid)).toBe(true)
+    await expect.poll(alive, { timeout: 3000 }).toBe(false)
+  }, 20_000)
+})
+
+describe('a push that failed is made good by the retry', () => {
+  it('the same lesson write again pushes the commit it left', async () => {
+    const run = failFirstPush()
+    const store = new GitStore(work, 'lessons', remote, run)
+    await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
+    await store.write(lesson)
+    expect(await onRemote()).toContain('lessons/kept.md')
+    expect((await simpleGit(work).status()).ahead).toBe(0)
+  }, 20_000)
+
+  it('Sync now pushes when the local branch has another name than the remote\'s', async () => {
+    await simpleGit(work).raw(['branch', '-m', 'main', 'master'])
+    await simpleGit(work).commit('ahead', [], { '--allow-empty': null })
+    expect(await pushIfAhead(work)).toBe(true)
+    expect((await simpleGit(work).status()).ahead).toBe(0)
+  }, 20_000)
+
+  it.each([['a new, empty remote', true], ['a library with commits', false]])('store init again, on %s, pushes before it writes the config', async (_name, fresh) => {
+    if (fresh) {
+      await rm(remote, { recursive: true, force: true })
+      await simpleGit().init(['--bare', '--initial-branch=main', remote])
+    }
+    const home = join(root, 'home'), path = join(root, 'clone'), from = join(root, 'old')
+    const config = join(home, '.claude', 'forge', 'config.json')
+    await mkdir(from)
+    await writeFile(join(from, 'kept.md'), serializeLesson(lesson))
+    const runGit = failFirstPush()
+    const init = () => initStore({ home, repo: remote, path, importFrom: from, log: () => {}, runGit })
+    await expect(init()).rejects.toThrow(/committed in .*not pushed.*Run this again/s)
+    expect(existsSync(config)).toBe(false)
+    await init()
+    expect(await onRemote()).toContain('lessons/kept.md')
+    expect(existsSync(config)).toBe(true)
   }, 20_000)
 })
 
@@ -114,6 +187,20 @@ describe('the library, when the remote never answers', () => {
     expect(await pushIfAhead(work)).toBe(true) // what Sync now does later
   }, 20_000)
 
+  it('a clone that does not end leaves files alone that are not git\'s', async () => {
+    const path = join(root, 'clone')
+    const run: RemoteGit = async (cwd, args) => {
+      if (args[0] !== 'clone') return remoteGit(cwd, args)
+      await mkdir(join(path, '.git'), { recursive: true })
+      await writeFile(join(path, 'mine.txt'), 'put here during the clone')
+      throw new GitTimeout('git clone did not finish')
+    }
+    const init = () => initStore({ home: join(root, 'home'), repo: remote, path, log: () => {}, runGit: run })
+    await expect(init()).rejects.toThrow(GitTimeout)
+    expect(existsSync(join(path, 'mine.txt'))).toBe(true)
+    await expect(init()).rejects.toThrow(/not empty/) // not taken for a clone
+  }, 20_000)
+
   it('a clone that does not end leaves no half clone, so a retry works', async () => {
     const path = join(root, 'clone')
     const home = join(root, 'home')
@@ -125,7 +212,7 @@ describe('the library, when the remote never answers', () => {
     }
     const init = () => initStore({ home, repo: remote, path, log: () => {}, runGit: run })
     await expect(init()).rejects.toThrow(GitTimeout)
-    expect(existsSync(path)).toBe(false)
+    expect(existsSync(join(path, '.git'))).toBe(false)
     expect(existsSync(join(home, '.claude', 'forge', 'config.json'))).toBe(false)
     stop = false
     expect(await init()).toMatchObject({ backend: 'git', path })

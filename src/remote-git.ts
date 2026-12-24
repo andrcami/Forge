@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { simpleGit } from 'simple-git'
 import { withNoCwdExe } from './child-env.js'
 import { systemRoot } from './dashboard/system-root.js'
 
-/** Long enough to sign in when git opens a window for it. */
 export const REMOTE_GIT_MS = 120_000
-export const CLONE_MS = 300_000
+/** For the first contact with a remote (setup): a clone, or a browser sign-in with a second factor. */
+export const FIRST_CONTACT_MS = 300_000
 /** After the kill, how long to wait for the processes to go. */
 const STOP_MS = 5_000
 /** After git exits, how long to wait for the rest of its output. A helper it left running can hold the pipe open. */
@@ -22,7 +24,10 @@ function gitEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-export class GitTimeout extends Error {}
+/** `stopped` is false when git did not go after the kill, so it may still be writing. */
+export class GitTimeout extends Error {
+  constructor(message: string, readonly stopped = true) { super(message) }
+}
 
 /** Runs git in `cwd` and gives its stdout. Rejects with git's own message, or a GitTimeout. */
 export type RemoteGit = (cwd: string | undefined, args: string[], timeoutMs?: number) => Promise<string>
@@ -36,16 +41,23 @@ export type RemoteGit = (cwd: string | undefined, args: string[], timeoutMs?: nu
  * started. On Windows `git` can be a wrapper, so the real `git pull` lives on
  * and can merge later, under another git command. This ends the whole tree and
  * waits for it to go. Keep local commands (add, commit) out: a kill in the
- * middle of one can leave an index.lock.
+ * middle of one can leave an index.lock. A pull also merges, after the network
+ * part; a limit that ends just then can leave one too, and git then names it.
+ *
+ * Linux and macOS: the kill reaches git's helpers through a process group. A
+ * group has no terminal, so remoteGit does not make one while a person at a
+ * terminal may have to type a passphrase; there only git itself is stopped.
+ * The dashboard asks nobody, so it uses backgroundGit, which always makes one.
  */
-export const remoteGit: RemoteGit = (cwd, args, timeoutMs = args[0] === 'clone' ? CLONE_MS : REMOTE_GIT_MS) =>
-  new Promise((resolve, reject) => {
+export const remoteGit: RemoteGit = (cwd, args, timeoutMs) => runRemote(cwd, args, timeoutMs, !process.stdin.isTTY)
+export const backgroundGit: RemoteGit = (cwd, args, timeoutMs) => runRemote(cwd, args, timeoutMs, true)
+
+function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] === 'clone' ? FIRST_CONTACT_MS : REMOTE_GIT_MS, ownGroup: boolean): Promise<string> {
+  return new Promise((resolve, reject) => {
     const windows = process.platform === 'win32'
-    // A group of its own lets the kill reach git's helpers. It also takes git's terminal away,
-    // so not when a person at a terminal may have to type a passphrase.
-    const group = !windows && !process.stdin.isTTY
+    const group = !windows && ownGroup
     const child = spawn('git', args, { cwd, windowsHide: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv() })
-    let stdout = '', stderr = '', timedOut = false
+    let stdout = '', stderr = '', timedOut = false, exited = false
     let last: NodeJS.Timeout | undefined
     child.stdout.setEncoding('utf8').on('data', d => { stdout += d })
     child.stderr.setEncoding('utf8').on('data', d => { stderr += d })
@@ -70,12 +82,15 @@ export const remoteGit: RemoteGit = (cwd, args, timeoutMs = args[0] === 'clone' 
     const finish = (code: number | null) => {
       if (settled) return
       settled = true
+      if (timedOut && group) signal('SIGKILL') // a helper that ignored SIGTERM
       clearTimeout(limit)
       clearTimeout(last)
       child.stdout.destroy()
       child.stderr.destroy()
       if (timedOut) {
-        reject(new GitTimeout(`git ${args[0]} did not finish in ${Math.round(timeoutMs / 1000)} s and was stopped. Check the network, and that git can sign in to the remote without asking.`))
+        reject(new GitTimeout(
+          `git ${args[0]} did not finish in ${Math.round(timeoutMs / 1000)} s and ${exited ? 'was stopped' : 'could not be stopped, so it may still run'}. ` +
+          'Check the network, and that git can sign in to the remote without asking.', exited))
       } else if (code === 0) resolve(stdout)
       else reject(new Error(stderr.trim() || stdout.trim() || `git ${args[0]} failed (exit ${code})`))
     }
@@ -84,8 +99,31 @@ export const remoteGit: RemoteGit = (cwd, args, timeoutMs = args[0] === 'clone' 
       settled = true
       clearTimeout(limit)
       clearTimeout(last)
-      reject(new Error(`could not run git: ${e.message}`))
+      reject(new Error(cwd !== undefined && !existsSync(cwd) ? `the folder ${cwd} does not exist` : `could not run git: ${e.message}`))
     })
     child.on('close', finish)
-    child.on('exit', code => { setTimeout(() => finish(code), OUTPUT_MS) })
+    child.on('exit', code => {
+      exited = true
+      if (!timedOut) clearTimeout(limit) // done in time, even when a helper still holds the pipe
+      setTimeout(() => finish(code), OUTPUT_MS)
+    })
   })
+}
+
+/**
+ * Pushes HEAD to the branch it tracks. A bare `git push` relies on push.default
+ * and a local branch name that matches its upstream — neither holds when the
+ * clone's default branch (e.g. "master", per the user's init.defaultBranch)
+ * differs from the remote's branch (e.g. "main"), which git then refuses as
+ * ambiguous. Naming the upstream's branch sidesteps that.
+ */
+export async function pushHead(repoDir: string, runGit: RemoteGit): Promise<void> {
+  try {
+    const upstream = await simpleGit(repoDir).raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+    const branch = upstream.trim().split('/').slice(1).join('/')
+    await runGit(repoDir, ['push', 'origin', `HEAD:refs/heads/${branch}`])
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e // a second push would only wait again
+    await runGit(repoDir, ['push'])
+  }
+}

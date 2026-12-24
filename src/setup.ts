@@ -6,7 +6,7 @@ import { simpleGit } from 'simple-git'
 import { LocalStore } from './store/local.js'
 import { parseLesson } from './lesson.js'
 import type { StoreConfig } from './store/types.js'
-import { GitTimeout, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
+import { FIRST_CONTACT_MS, GitTimeout, pushHead, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
 
 const run = promisify(execFile)
 const exists = (p: string) => access(p).then(() => true, () => false)
@@ -65,7 +65,7 @@ export const ghRunner: RunGh = async args => {
 /** Resolves a slug to a clone URL, creating the repo (private) if asked. */
 async function resolveRemote(repo: string, create: boolean, log: (s: string) => void, gh: RunGh, runGit: RemoteGit): Promise<string> {
   if (!SLUG.test(repo)) {
-    try { await runGit(undefined, ['ls-remote', '--', repo]) } catch {
+    try { await runGit(undefined, ['ls-remote', '--', repo], FIRST_CONTACT_MS) } catch {
       throw new Error(`cannot reach ${repo} — check the URL and your git credentials`)
     }
     return repo
@@ -74,7 +74,7 @@ async function resolveRemote(repo: string, create: boolean, log: (s: string) => 
   const hasGh = (await gh(['--version'])) !== null
   if (!hasGh) {
     const url = `git@github.com:${repo}.git`
-    try { await runGit(undefined, ['ls-remote', '--', url]); return url } catch {
+    try { await runGit(undefined, ['ls-remote', '--', url], FIRST_CONTACT_MS); return url } catch {
       throw new Error(create
         ? `${repo} does not exist or is unreachable, and creating it needs the GitHub CLI (gh), which is not installed. ` +
           `Create it as a private, empty repo at https://github.com/new, then run this again.`
@@ -150,7 +150,8 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   const runGit = o.runGit ?? remoteGit
   const remote = await resolveRemote(o.repo, !!o.create, o.log, o.runGh ?? ghRunner, runGit)
 
-  if (await exists(join(o.path, '.git'))) {
+  const found = await exists(join(o.path, '.git'))
+  if (found) {
     const origin = (await simpleGit(o.path).getRemotes(true)).find(r => r.name === 'origin')?.refs.fetch
     if (origin !== remote) throw new Error(`${o.path} is already a clone of ${origin ?? 'nothing'}, not ${remote}`)
     o.log(`using existing clone at ${o.path}`)
@@ -162,8 +163,11 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     try {
       await runGit(undefined, ['clone', '--', remote, o.path])
     } catch (e) {
-      // git was stopped before it could clean up. The folder was missing or empty before, so all in it is the half clone.
-      if (e instanceof GitTimeout) await rm(o.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      // git was stopped before it could clean up. A half clone must not pass for a clone on a retry: its
+      // missing files would be committed as deleted. Only git's own folder goes; other files may be the user's.
+      if (e instanceof GitTimeout && e.stopped) {
+        await rm(join(o.path, '.git'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      }
       throw e
     }
     o.log(`cloned ${remote} → ${o.path}`)
@@ -172,8 +176,10 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
   const git = simpleGit(o.path)
   // no commits anywhere: a freshly created repo (git exits silently non-zero on an unborn HEAD)
   const empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
+  // An earlier run can have committed here and then failed to push, so the remote can still be empty.
+  const remoteEmpty = found ? (await runGit(o.path, ['ls-remote', '--heads', 'origin'])).trim() === '' : empty
   if (empty) await git.raw(['checkout', '-q', '-B', 'main'])
-  else await runGit(o.path, ['pull'])
+  else if (!remoteEmpty) await runGit(o.path, ['pull'])
 
   const lessonsDir = join(o.path, 'lessons')
   const toCommit: string[] = []
@@ -191,15 +197,26 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     imported = await importLessons(o.importFrom, lessonsDir)
     if (imported) toCommit.push('lessons')
   }
+  let committed = false
   if (toCommit.length) {
     await git.add([...new Set(toCommit)])
-    const staged = (await git.status()).staged.length
-    if (staged) {
+    if ((await git.status()).staged.length) {
       await git.commit(imported ? `lessons: import ${imported} lessons` : 'lessons: initialise the library')
-      await runGit(o.path, ['push', 'origin', empty ? 'HEAD:refs/heads/main' : 'HEAD'])
-      if (empty) await git.raw(['branch', '--set-upstream-to=origin/main']).catch(() => {})
-      o.log(imported ? `imported ${imported} lessons, committed and pushed` : 'initialised the library, committed and pushed')
+      committed = true
     }
+  }
+  // Before the config is written: a library that is not pushed must not look ready.
+  if (committed || remoteEmpty || (await git.status()).ahead > 0) {
+    try {
+      if (remoteEmpty) {
+        await runGit(o.path, ['push', 'origin', 'HEAD:refs/heads/main'])
+        await git.raw(['branch', '--set-upstream-to=origin/main']).catch(() => {})
+      } else await pushHead(o.path, runGit)
+    } catch (e) {
+      throw new Error(`the library is committed in ${o.path}, but not pushed: ${(e as Error).message} Run this again to push it.`)
+    }
+    o.log(!committed ? 'pushed the commits that an earlier run left'
+      : imported ? `imported ${imported} lessons, committed and pushed` : 'initialised the library, committed and pushed')
   }
 
   const store: StoreConfig = { backend: 'git', path: o.path, remote, subdir: 'lessons' }

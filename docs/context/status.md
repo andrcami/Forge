@@ -42,10 +42,14 @@
 
 - `library-git-timeout` (0.26.2) — git commands that talk to the library's
   remote (pull, push, fetch, clone, `ls-remote`) stop after 2 minutes, a clone
-  after 5, with git's helper processes (`src/remote-git.ts`). Before, a pull that
+  after 5, with git's helper processes (`src/remote-git.ts`). A retry after a
+  push that failed now pushes the commit it left: a lesson write, and `forge
+  store init`, which also handles a remote that is still empty. Before, a pull that
   hung kept the dashboard busy until Stop. simple-git's own timeout leaves
   `git pull` running on Windows, so it is not used. Local git commands have no
-  limit: a kill in the middle of one can leave an `index.lock`.
+  limit: a kill in the middle of one can leave an `index.lock`. So a local
+  `commit` that waits for a GPG passphrase can still hang. In a terminal on
+  Linux or macOS, the CLI stops git but maybe not its network helper.
 
 ## Next
 
