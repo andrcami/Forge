@@ -7,6 +7,7 @@ import { LocalStore } from './store/local.js'
 import { parseLesson } from './lesson.js'
 import type { StoreConfig } from './store/types.js'
 import { FIRST_CONTACT_MS, GitTimeout, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
+import { withLibraryLock } from './store/lock.js'
 import { checkoutRemoteBranch, isBorn, pullLibrary, pushHead } from './store/remote.js'
 
 const run = promisify(execFile)
@@ -174,6 +175,15 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     o.log(`cloned ${remote} → ${o.path}`)
   }
 
+  await withLibraryLock(o.path, () => prepareClone(o, found, runGit))
+
+  const store: StoreConfig = { backend: 'git', path: o.path, remote, subdir: 'lessons' }
+  o.log(`config written: ${await writeConfig(o.home, store, !!o.force, o.log, o.projectDir)}`)
+  return store
+}
+
+/** Brings a clone up to date, seeds an empty library, imports lessons, and pushes. Runs under the library lock. */
+async function prepareClone(o: InitOptions, found: boolean, runGit: RemoteGit): Promise<void> {
   const git = simpleGit(o.path)
   // no commits anywhere: a freshly created repo (git exits silently non-zero on an unborn HEAD)
   let empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
@@ -236,8 +246,4 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
     o.log(!committed ? 'pushed the commits that an earlier run left'
       : imported ? `imported ${imported} lessons, committed and pushed` : 'initialised the library, committed and pushed')
   }
-
-  const store: StoreConfig = { backend: 'git', path: o.path, remote, subdir: 'lessons' }
-  o.log(`config written: ${await writeConfig(o.home, store, !!o.force, o.log, o.projectDir)}`)
-  return store
 }

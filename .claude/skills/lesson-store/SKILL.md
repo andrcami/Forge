@@ -28,7 +28,8 @@ re-litigate these in code.
 ## Boundaries
 
 - **Owns:** `src/store/` (`types.ts` `LessonStore`, `local.ts`, `git.ts`,
-  `index.ts` `createStore`), `src/lesson.ts` (format, validation),
+  `remote.ts` pull and push, `lock.ts` one Forge process at a time in the clone,
+  `index.ts` `createStore`), `src/remote-git.ts` (git with a time limit), `src/lesson.ts` (format, validation),
   `src/library.ts`, `src/project-lessons.ts`, `src/similarity.ts`.
 - **Contracts:**
   - `LessonStore` interface (`src/store/types.ts`) — backends are swappable

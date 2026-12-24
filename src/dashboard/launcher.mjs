@@ -186,7 +186,7 @@ export function isHealthy(url, timeoutMs = 1000) {
 /**
  * Creates the lock with `wx`; a lock older than 30 s whose pid is gone is
  * stale and replaced, one stealer at a time through a `.steal` claim file.
- * A copy of acquireLock in running.ts, which this file cannot import.
+ * A copy of acquireLock in file-lock.ts, which this file cannot import.
  * @param {string} path
  * @param {() => number} now
  * @returns {Promise<boolean>}
@@ -195,7 +195,7 @@ async function acquireLock(path, now) {
   await mkdir(dirname(path), { recursive: true })
   const mine = () => writeFile(path, JSON.stringify({ pid: process.pid, at: now() }), { flag: 'wx' })
   try { await mine(); return true } catch (e) { if (e.code !== 'EEXIST') throw e }
-  if (!(await lockIsStale(path, now))) return false
+  if (await lockState(path, now) === 'held') return false
   const claim = `${path}.steal`
   try {
     await writeFile(claim, String(process.pid), { flag: 'wx' })
@@ -206,8 +206,9 @@ async function acquireLock(path, now) {
     return false
   }
   try {
-    if (!(await lockIsStale(path, now))) return false
-    await rm(path, { force: true })
+    const state = await lockState(path, now)
+    if (state === 'held') return false
+    if (state === 'stale') await rm(path, { force: true }) // not when gone: another process can take it just now
     await mine()
     return true
   } catch (e) {
@@ -218,16 +219,16 @@ async function acquireLock(path, now) {
   }
 }
 
-async function lockIsStale(path, now) {
+async function lockState(path, now) {
   let text
-  try { text = await readFile(path, 'utf8') } catch { return true }
+  try { text = await readFile(path, 'utf8') } catch { return 'gone' }
   let held = null
   try { held = JSON.parse(text) } catch { /* judged by age below */ }
   if (typeof held?.pid === 'number' && typeof held?.at === 'number') {
-    return now() - held.at > STALE_LOCK_MS && !isAlive(held.pid)
+    return now() - held.at > STALE_LOCK_MS && !isAlive(held.pid) ? 'stale' : 'held'
   }
   const age = await stat(path).then(s => now() - s.mtimeMs, () => null)
-  return age === null || age > STALE_LOCK_MS
+  return age === null ? 'gone' : age > STALE_LOCK_MS ? 'stale' : 'held'
 }
 
 /**
