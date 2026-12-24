@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { request, createServer } from 'node:http'
 import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { healthProof, isHealthy, readRunning, writeRunning } from '../src/dashboard/running.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { serializeLesson, type Lesson } from '../src/lesson.js'
 import type { RunClaude } from '../src/dashboard/optimise.js'
 import type { Sync } from '../src/dashboard/data.js'
 import { main } from '../src/cli.js'
+import { loadOptional } from '../src/optional.js'
 import { LocalStore } from '../src/store/local.js'
 import type { MergeResult } from '../src/store/types.js'
 import type { initStore, InitOptions } from '../src/setup.js'
@@ -445,12 +446,12 @@ describe('dashboard server: optimise and apply', () => {
 
   it('one run at a time: a second optimise while one runs is 409', async () => {
     let release!: () => void
-    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    const gate = new Promise<void>(r => { release = r })
+    const runClaude: RunClaude = async () => { await gate; return MERGE_REPLY }
     await start({ runClaude })
     const first = await send('/api/optimise', { method: 'POST' })
     expect(first.status).toBe(200)
     expect((await send('/api/optimise', { method: 'POST' })).status).toBe(409)
-    await new Promise(r => setTimeout(r, 20))
     release()
     await untilFinished(first.json().runId)
     expect((await send('/api/optimise', { method: 'POST' })).status).toBe(200)
@@ -1011,21 +1012,23 @@ describe('dashboard server: switch library', () => {
 
   it('is refused while Optimise runs, and a second switch is refused while one runs', async () => {
     let release!: () => void
-    const runClaude: RunClaude = () => new Promise(r => { release = () => r(MERGE_REPLY) })
+    const optimiseGate = new Promise<void>(r => { release = r })
+    const runClaude: RunClaude = async () => { await optimiseGate; return MERGE_REPLY }
     await start({ runClaude, initStore: fakeInit() })
     const started = await send('/api/optimise', { method: 'POST' })
     expect((await switchTo({ backend: 'local', path: join(tmp, 'a') })).status).toBe(409)
-    await new Promise(r => setTimeout(r, 20))
     release()
     await untilFinished(started.json().runId)
 
     let finish!: () => void
     const gate = new Promise<void>(r => { finish = r })
-    const slow: typeof initStore = async o => { await gate; return fakeInit()(o) }
+    let entered!: () => void
+    const switching = new Promise<void>(r => { entered = r })
+    const slow: typeof initStore = async o => { entered(); await gate; return fakeInit()(o) }
     await dash!.close()
     await start({ initStore: slow })
     const first = switchTo({ backend: 'local', path: join(tmp, 'a') })
-    await new Promise(r => setTimeout(r, 50))
+    await switching
     expect((await switchTo({ backend: 'local', path: join(tmp, 'b') })).status).toBe(409)
     finish()
     expect((await first).status).toBe(200)
@@ -1121,5 +1124,107 @@ describe('dashboard server: switch library', () => {
       expect(r.json().error).toMatch(/explainer\.json/)
       expect(r.json().stages.map((s: { id: string }) => s.id)).toEqual(['scope', 'architecture', 'design', 'build'])
     })
+  })
+})
+
+describe('dashboard server: companion upgrade', () => {
+  const ENTRIES: any[] = JSON.parse(readFileSync(join(__dirname, '..', 'references', 'companions.json'), 'utf8')).companions
+  const taste = ENTRIES.find(c => c.name === 'taste-skill')
+  const design = ENTRIES.find(c => c.name === 'design-motion-principles')
+  const listing = (e: any) => `${e.commit}\trefs/tags/${e.tag}\n`
+  const installedAs = async (version: string) => {
+    await mkdir(join(home, '.claude', 'plugins'), { recursive: true })
+    await writeFile(join(home, '.claude', 'plugins', 'installed_plugins.json'),
+      JSON.stringify({ version: 2, plugins: { 'taste-skill@taste-skill': [{ version }] } }))
+  }
+  const post = (name: unknown) => send('/api/companions/upgrade', { method: 'POST', body: { name } })
+  const deps = (over: Partial<DashboardDeps> = {}): Partial<DashboardDeps> => ({
+    lsRemote: async repo => listing(ENTRIES.find(c => c.repo === repo)),
+    checkoutHead: async () => taste.commit,
+    ...over,
+  })
+
+  it('says which runners exist, and offers each companion by whether its button can work', async () => {
+    await start(deps({ runCli: async () => '', runNpx: null }))
+    const o = (await send('/api/overview')).json()
+    expect(o.upgradeAvailable).toEqual({ claude: true, npx: false })
+    expect(o.companions.find((r: any) => r.name === 'taste-skill')).toMatchObject({ offered: true, action: 'Install' })
+    expect(o.companions.find((r: any) => r.name === 'design-motion-principles')).toMatchObject({ offered: false })
+  })
+
+  it('answers 404 for an unknown companion, 405 for a GET', async () => {
+    await start(deps({ runCli: async () => '', runNpx: async () => '' }))
+    expect((await post('nope')).status).toBe(404)
+    expect((await post(undefined)).status).toBe(404)
+    expect((await send('/api/companions/upgrade')).status).toBe(405)
+  })
+
+  it('answers 503 when the needed runner is missing', async () => {
+    await start(deps({ runCli: null, runNpx: null }))
+    const a = await post('taste-skill')
+    expect(a.status).toBe(503)
+    expect(a.json().error).toBe('claude CLI not found; run the command yourself')
+    const b = await post(design.name)
+    expect(b.status).toBe(503)
+    expect(b.json().error).toBe('npx not found; run the command yourself')
+  })
+
+  it('upgrades by name with the fixed steps and answers with the row read again', async () => {
+    const calls: string[][] = []
+    await start(deps({
+      runCli: async a => { calls.push(a); if (a[1] === 'install') await installedAs(taste.tag.replace(/^v/, '')); return 'ok' },
+      runNpx: null,
+    }))
+    const res = await send('/api/companions/upgrade', { method: 'POST', body: { name: 'taste-skill', upgrade: { npx: ['evil'] } } })
+    expect(res.status).toBe(200)
+    expect(calls.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin marketplace remove', 'plugin marketplace add', 'plugin install taste-skill@taste-skill'])
+    expect(res.json()).toMatchObject({ ok: true, level: 'done', row: { name: 'taste-skill', state: 'current' } })
+    expect(res.json().output).toContain('$ claude plugin install taste-skill@taste-skill')
+  })
+
+  it('answers 502 with the output when a step fails', async () => {
+    await start(deps({ runCli: async a => { if (a[1] === 'install') throw new Error('exited with code 1: boom'); return '' }, runNpx: null }))
+    const res = await post('taste-skill')
+    expect(res.status).toBe(502)
+    expect(res.json().error).toMatch(/boom/)
+  })
+
+  it('shares the install lock with Install: 409 while one runs', async () => {
+    const cm = loadOptional().find(p => p.name === 'context-mode')!.pin!
+    let release: () => void = () => {}
+    const gate = new Promise<void>(r => { release = r })
+    let onCall: () => void = () => {}
+    const called = new Promise<void>(r => { onCall = r })
+    await start(deps({
+      runCli: async () => { onCall(); await gate; return '' },
+      runNpx: null,
+      lsRemote: async () => `${cm.commit}\trefs/tags/${cm.tag}\n`,
+      checkoutHead: async () => cm.commit,
+    }))
+    const first = send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })
+    await called
+    const second = await post('taste-skill')
+    expect(second.status).toBe(409)
+    expect(second.json().error).toMatch(/install is still running/)
+    release()
+    await first
+  })
+
+  it('answers 409 and runs nothing when the row offers no upgrade', async () => {
+    const calls: string[][] = []
+    await installedAs(taste.tag.replace(/^v/, ''))
+    await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
+    const res = await post('taste-skill')
+    expect(res.status).toBe(409)
+    expect(res.json()).toEqual({ error: 'taste-skill has no upgrade to offer right now; reload the page', code: 'not-offered' })
+    expect(calls).toEqual([])
+  })
+
+  it('runs the steps for a row that is behind', async () => {
+    const calls: string[][] = []
+    await installedAs('0.0.1')
+    await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
+    expect((await post('taste-skill')).status).toBe(200)
+    expect(calls.length).toBe(3)
   })
 })

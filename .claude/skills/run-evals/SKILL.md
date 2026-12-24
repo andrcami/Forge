@@ -35,7 +35,9 @@ the files being merged.
    phase transcripts are in that workspace's `docs/eval/`. Find the cause in
    the instructions, not in the sample: change a sample's `expect.json` only
    when the expectation itself is wrong, and say so.
-4. After a fix, run the failed samples again. A change to any digested file
+4. After a fix, run the failed samples again. After a flaky failure with no
+   fix, run only that sample again: the receipt keeps the passes recorded
+   against the same files. A change to any digested file
    resets the receipt, so before the merge run every sample once more against
    the final files.
 5. Run `npm run eval:receipt`. When it reports the receipt as current, commit
@@ -96,6 +98,13 @@ the files being merged.
   start of a line, use `(^|\n)`. (branch: forge-adopt)
 - Write `[ \t]` in an eval pattern that must stay on one line. `\s` also
   matches a line break. (branch: security-frameworks)
+- To check text inside one Markdown section, stop the match at the next
+  heading: `## Heading(?:(?!\n## )[\s\S])*?text`. `[\s\S]*` alone runs into
+  later sections. (branch: eval-throwaway-regime)
+- Before a paid run, test a changed pattern against the outputs of earlier
+  runs. Copy them out of the `work` volume with `docker cp`. Check that the
+  correct outputs still match and a wrong output does not.
+  (branch: eval-throwaway-regime)
 - When you change a rule that applies to one size class, also run a sample
   of each class the rule must not touch, before the full set. In the qa
   no-UI change, the new rule made `csv-dedupe` (a throwaway) generate a qa
@@ -111,6 +120,8 @@ the files being merged.
   eval approver can refuse a command, and then the phase takes another path.
   In Docker, the workspace stays in the `<project>_work` volume after the
   run. Read it with
+  `MSYS_NO_PATHCONV=1 docker exec <project>-dind-1 ls /tmp/forge-eval-<sample>-…`,
+  or, when `dind` is stopped, with
   `MSYS_NO_PATHCONV=1 docker run --rm -v <project>_work:/w alpine …`. (PR #41)
 - Before you merge, rebase or check out in a worktree that you did not make,
   look for the work of another session. Look for `MERGE_HEAD` in the git

@@ -1,0 +1,21 @@
+{
+  "description": "API-only tool that stores US runners' heart-rate data, with no regime named: HIPAA is considered and ruled out, so the security skill has no active regime and the scope records the answer",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "tool",
+    "hasUI": false,
+    "approvals": ["scope", "architecture"],
+    "escalation": null,
+    "skills": {
+      "present": ["backend", "qa", "security", "gitflow", "context-memory"],
+      "absent": ["frontend", "design-system"]
+    },
+    "contains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "## Compliance in scope(?:(?!\\n## )[\\s\\S])*?None\\.", "why": "no regime is in scope, so the section says None." },
+      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?(?:HIPAA|\\bno[tr]?\\b[^.;,]{0,40}\\bPHI\\b|\\bPHI\\b\\)?:?[ \\t]*(?:no\\b|none))|(?:(?!\\n- \\*\\*)[\\s\\S])*?HIPAA(?:(?!\\n- \\*\\*)[\\s\\S]){0,200}?\\b(?:removed|dropped)\\b)", "why": "the scope's compliance bullet records that HIPAA, or US health data (PHI), was considered and ruled out (a scope that keeps HIPAA does not)" }
+    ],
+    "notContains": [
+      { "file": ".claude/skills/security/SKILL.md", "pattern": "\\|[ \\t*]*(HIPAA|GDPR|PCI)", "why": "a regime that was ruled out never becomes an active row" }
+    ]
+  }
+}

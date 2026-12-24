@@ -69,8 +69,8 @@
       },
       {
         "file": ".claude/skills/security/SKILL.md",
-        "pattern": "## Compliance in scope[\\s\\S]*None",
-        "why": "compliance none: the section says None"
+        "pattern": "## Compliance in scope(?:(?!\\n## )[\\s\\S])*?None\\.",
+        "why": "compliance none: the section itself says None. (a None. under a later heading does not count)"
       }
     ],
     "notContains": [

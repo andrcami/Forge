@@ -46,6 +46,7 @@ async function api(path, opts = {}) {
   try { data = await res.json() } catch { /* not JSON */ }
   if (!res.ok) {
     const err = new Error((data && data.error) || `${res.status} ${res.statusText}`)
+    err.status = res.status
     err.data = data // some errors carry what could still be read, such as the explainer's steps
     throw err
   }
@@ -472,7 +473,7 @@ function donut(parts) {
   return svg
 }
 
-const stateClass = st => (st === 'current' ? 'good' : st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
+const stateClass = st => (st === 'current' ? 'good' : st === 'behind' || st === 'missing' || st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
 const needsUpdate = r => r.update && r.state !== 'current'
 
 function renderFloorRow() {
@@ -740,25 +741,79 @@ function renderCompanions() {
   const o = state.overview
   if (!o) return
   const rows = o.companions || []
-  const card = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
-    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. To update, copy the command into Claude Code, then start a new session.'))
+  const card = h('div', { class: 'card', id: 'companions-card' }, h('h2', { text: 'Companion skills' }),
+    hint('Plugins Forge works with. "Tested" is the version Forge was checked against. Upgrade brings a companion to that version. A companion from the official marketplace gets the version the marketplace has now. Start a new Claude Code session after an upgrade.'))
   if (!rows.length) { card.append(h('p', { class: 'muted', text: 'No companions reported.' })); root.append(card); return }
   const body = h('tbody')
+  const busy = runGoing()
   for (const r of rows) {
+    const run = upgrades[r.name] || {}
+    const action = r.offered
+      ? h('button', { class: 'btn', type: 'button', disabled: busy, text: run.running ? (r.action === 'Install' ? 'Installing...' : 'Upgrading...') : r.action,
+        onclick: () => upgradeCompanion(r.name) })
+      : needsUpdate(r) && r.state !== 'newer' ? h('code', { text: r.update }) : null
     body.append(h('tr', { 'data-companion': r.name },
       h('td', { text: r.name }),
       h('td', { text: r.tag }),
       h('td', { text: r.installed || '-' }),
       h('td', { class: 'latest', text: '...' }),
       h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
-      h('td', null, needsUpdate(r) ? h('code', { text: r.update }) : null)))
+      h('td', null, action)))
+    if (run.message || run.error) {
+      body.append(h('tr', { 'data-result': r.name }, h('td', { colspan: '6' },
+        run.error
+          ? h('p', { class: 'bad small', tabindex: '-1', text: r.update ? 'Upgrade failed. Run the command yourself: ' + r.update : 'Upgrade failed.' })
+          : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, tabindex: '-1', text: run.message }),
+        run.error || run.output ? h('pre', { text: run.error || run.output }) : null)))
+    }
   }
   card.append(tableWrap(h('table', null,
-    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Update'].map(t => h('th', { scope: 'col', text: t })))),
+    h('thead', null, h('tr', null, ['Companion', 'Tested', 'Installed', 'Latest', 'State', 'Action'].map(t => h('th', { scope: 'col', text: t })))),
     body)))
   root.append(card)
   root.append(optionalCard(o))
   loadLatest()
+}
+
+// The upgrade result survives re-renders, so a refresh does not hide what happened.
+const upgrades = {} // name → { running, level, message, output, error }
+
+// Upgrade and Install share one lock on the server, so one run disables every button here.
+const runGoing = () => [...Object.values(upgrades), ...Object.values(installs)].some(run => run.running)
+const RUN_GOING = 'Another install or upgrade is running. Try again when it ends.'
+// The server's 409 for a busy lock; its other 409 ('not-offered') carries its own words.
+const lockHeld = e => e.status === 409 && !(e.data && e.data.code === 'not-offered')
+
+async function upgradeCompanion(name) {
+  if (runGoing()) return
+  upgrades[name] = { running: true }
+  // the region is outside the card, so it stays in the page across re-renders
+  const status = $('companion-status')
+  status.textContent = ''
+  renderCompanions()
+  try {
+    const r = await api('/api/companions/upgrade', { method: 'POST', body: { name } })
+    upgrades[name] = { level: r.level, message: r.message, output: r.output || '' }
+  } catch (e) {
+    upgrades[name] = lockHeld(e) ? { level: 'warn', message: RUN_GOING }
+      : e.status === 409 ? { level: 'warn', message: errText(e) }
+      : { error: errText(e) }
+  }
+  await loadOverview()
+  status.textContent = `${name}: ${upgrades[name].error ? 'Upgrade failed.' : upgrades[name].message}`
+  if (currentTab === 'companions') {
+    renderCompanions()
+    focusAfterUpgrade(name)
+  } else if (currentTab === 'floor') renderFloor()
+}
+
+// The re-render replaced the pressed button: focus its successor, or else the result. Focus the user moved elsewhere stays.
+function focusAfterUpgrade(name) {
+  if (document.activeElement && document.activeElement !== document.body) return
+  const n = CSS.escape(name)
+  const target = document.querySelector(`tr[data-companion="${n}"] button:not(:disabled)`)
+    || document.querySelector(`tr[data-result="${n}"] p`)
+  if (target) target.focus()
 }
 
 // Optional plugins: help in a Forge session, not needed by Forge, not part of the evals.
@@ -776,7 +831,7 @@ function optionalCard(o) {
     const installed = r.state === 'installed'
     const action = installed ? null
       : o.installAvailable
-        ? h('button', { class: 'btn primary', type: 'button', disabled: !!run.running, text: run.running ? 'Installing...' : 'Install',
+        ? h('button', { class: 'btn primary', type: 'button', disabled: runGoing(), text: run.running ? 'Installing...' : 'Install',
           onclick: () => installOptional(r.name) })
         : h('code', { text: r.command })
     body.append(h('tr', { 'data-optional': r.name },
@@ -784,12 +839,13 @@ function optionalCard(o) {
       h('td', null, h('div', { text: r.why }), r.note ? h('div', { class: 'muted small', text: r.note }) : null),
       h('td', null, h('span', { class: `pill ${installed ? 'good' : 'mut'}`, text: installed ? `installed${r.installed ? ' ' + r.installed : ''}` : 'optional' })),
       h('td', null, action)))
-    if (run.output || run.error) {
+    if (run.output || run.error || run.busy) {
       body.append(h('tr', null, h('td', { colspan: '4' },
-        run.error
-          ? h('p', { class: 'bad small', text: 'Install failed. Run the command yourself: ' + r.command })
-          : h('p', { class: 'good small', text: 'Installed. Start a new Claude Code session to load it.' }),
-        h('pre', { text: run.error || run.output }))))
+        run.busy ? h('p', { class: 'warn small', text: RUN_GOING })
+          : run.error
+            ? h('p', { class: 'bad small', text: 'Install failed. Run the command yourself: ' + r.command })
+            : h('p', { class: 'good small', text: 'Installed. Start a new Claude Code session to load it.' }),
+        run.busy ? null : h('pre', { text: run.error || run.output }))))
     }
   }
   card.append(tableWrap(h('table', null,
@@ -802,16 +858,19 @@ function optionalCard(o) {
 }
 
 async function installOptional(name) {
-  if (installs[name] && installs[name].running) return
+  if (runGoing()) return
   installs[name] = { running: true }
+  const status = $('companion-status')
+  status.textContent = ''
   renderCompanions()
   try {
     const r = await api('/api/optional/install', { method: 'POST', body: { name } })
     installs[name] = { output: r.output || '' }
   } catch (e) {
-    installs[name] = { error: errText(e) }
+    installs[name] = lockHeld(e) ? { busy: true } : { error: errText(e) }
   }
   await loadOverview()
+  if (installs[name].busy) status.textContent = `${name}: ${RUN_GOING}`
   if (currentTab === 'companions') renderCompanions()
   else if (currentTab === 'floor') renderFloor()
 }

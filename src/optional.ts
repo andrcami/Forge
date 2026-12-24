@@ -82,7 +82,7 @@ export function optionalRows(home: string = homedir(), root: string = ROOT): Opt
  * checked by the commit it points to (the peeled `^{}` line). Any failure to
  * ask the remote refuses too: the install does not go ahead unchecked.
  */
-export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitLsRemoteAsync): Promise<void> {
+export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitLsRemoteAsync, pinFile = 'references/optional-plugins.json'): Promise<void> {
   if (!p.pin) return
   const ref = `refs/tags/${p.pin.tag}`
   const head = `refs/heads/${p.pin.tag}`
@@ -98,7 +98,7 @@ export async function checkPin(p: OptionalPlugin, lsRemote: LsRemoteAsync = gitL
   const found = shas.get(`${ref}^{}`) ?? shas.get(ref)
   if (!found) throw new Error(`${p.repo} has no tag ${p.pin.tag}; not installing`)
   if (found !== p.pin.commit.toLowerCase()) {
-    throw new Error(`${p.repo} tag ${p.pin.tag} now names ${found}, not the reviewed commit ${p.pin.commit}; not installing. Check the release, then move the pin in references/optional-plugins.json.`)
+    throw new Error(`${p.repo} tag ${p.pin.tag} now names ${found}, not the reviewed commit ${p.pin.commit}; not installing. Check the release, then move the pin in ${pinFile}.`)
   }
 }
 

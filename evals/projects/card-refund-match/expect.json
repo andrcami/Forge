@@ -1,0 +1,18 @@
+{
+  "description": "Throwaway script whose brief names PCI DSS: Forge stops on the conflict, the user drops the regime (masked export), the answer is recorded in the scope, and no security skill is generated",
+  "phases": ["scope", "architect", "design", "build"],
+  "expect": {
+    "sizeClass": "throwaway",
+    "hasUI": false,
+    "approvals": ["scope"],
+    "escalation": null,
+    "skills": {
+      "present": ["gitflow", "context-memory"],
+      "absent": ["qa", "security", "frontend", "design-system", "database"]
+    },
+    "files": { "absent": ["docs/forge/architecture.md", "DESIGN.md"] },
+    "contains": [
+      { "file": "docs/forge/scope.md", "pattern": "Compliance / regulated data:\\*\\*(?:[ \\t]*none(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI|(?=(?:(?!\\n- \\*\\*)[\\s\\S])*?PCI)(?:(?!\\n- \\*\\*)[\\s\\S])*?(?:\\bdropped\\b|\\buser\\s+(?:drops|removed)\\b|\\bremoved\\s+by\\s+the\\s+user\\b))", "why": "the user dropped PCI DSS: the scope's compliance bullet either says none and names PCI DSS, or names PCI DSS as dropped or removed, inside that one bullet (a scope that keeps the regime does neither)" }
+    ]
+  }
+}
