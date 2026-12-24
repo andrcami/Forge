@@ -12,17 +12,27 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 const COMPANIONS = TABS.find(t => t.id === 'companions')!
 type Outcome = 'installed' | 'failed'
 
+// After a done install the page fetches the overview again, and the real one
+// then lists the plugin as installed; the fake does the same, so the spec checks
+// the row users see (an "installed" pill, no button), not a state the app never draws.
 async function fakeInstall(page: Page, outcome: Outcome) {
+  let installed = false
   await page.route(/\/api\/overview$/, async route => {
     const response = await route.fetch()
     const o = await response.json()
     o.installAvailable = true
-    for (const r of o.optional ?? []) { r.state = 'not installed'; delete r.installed }
+    for (const r of o.optional ?? []) {
+      if (installed) { r.state = 'installed'; r.installed = '2.2.24' } else { r.state = 'not installed'; delete r.installed }
+    }
     await route.fulfill({ response, json: o })
   })
-  await page.route(/\/api\/optional\/install$/, route => outcome === 'installed'
+  // the server answers 502 when an install step fails (src/dashboard/server.ts)
+  await page.route(/\/api\/optional\/install$/, route => {
+    if (outcome === 'installed') installed = true
+    return outcome === 'installed'
     ? route.fulfill({ json: { output: '$ claude plugin install context-mode@context-mode\nSuccessfully installed plugin: context-mode@context-mode (scope: user)' } })
-    : route.fulfill({ status: 500, json: { error: 'the context-mode marketplace checkout is at 3c6aebe41a73ab8ac1ff52a69508e4b8f3b93ccd, not the reviewed commit d1c6a98a988a8601d1140358ad02ae83493b5052 (mksglu/context-mode#v2.2.24); not installing. If it was added before without the pin, run `claude plugin marketplace remove context-mode` and install again.' } }))
+    : route.fulfill({ status: 502, json: { error: 'the context-mode marketplace checkout is at 3c6aebe41a73ab8ac1ff52a69508e4b8f3b93ccd, not the reviewed commit d1c6a98a988a8601d1140358ad02ae83493b5052 (mksglu/context-mode#v2.2.24); not installing. If it was added before without the pin, run `claude plugin marketplace remove context-mode` and install again.' } })
+  })
 }
 
 const card = (page: Page) => page.locator('#optional-plugins')
@@ -55,6 +65,12 @@ for (const outcome of ['installed', 'failed'] as const) {
         expect(results0.violations.map(v => `${v.id}: ${v.nodes[0]?.target.join(' ')}`), 'before install').toEqual([])
         await card(page).getByRole('button', { name: 'Install' }).first().click()
         await expect(card(page).getByText(outcome === 'installed' ? 'Installed. Start a new Claude Code session to load it.' : /^Install failed\./)).toBeVisible()
+        if (outcome === 'installed') {
+          await expect(card(page).locator('.pill', { hasText: 'installed 2.2.24' }).first()).toBeVisible()
+          await expect(card(page).getByRole('button', { name: 'Install' })).toHaveCount(0)
+        } else {
+          await expect(card(page).getByRole('button', { name: 'Install' }).first()).toBeEnabled()
+        }
         await expect.poll(() => sidewaysOverflow(page), { message: `the page is wider than ${width}px` }).toBe(0)
         const results = await new AxeBuilder({ page }).include('#optional-plugins').withTags(TAGS).analyze()
         expect(results.violations.map(v => `${v.id}: ${v.nodes.length} × ${v.nodes[0]?.target.join(' ')}`), 'after install').toEqual([])

@@ -69,6 +69,9 @@ Locally it uses your installed Chrome; CI installs Chromium.
 - `e2e/ux/keyboard.spec.ts` — arrow keys on the tabs and the rail; folds.
 - `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
   motion.
+- `e2e/ux/optional.spec.ts` — the Optional plugins card: Install by keyboard,
+  and the card after an install (done and failed), both themes at 1280, 900
+  and 390px, with axe. The install answer is faked.
 
 Still by hand: the Floor board and Apply (they need a registered project and an
 Optimise run). Add a spec when a change touches them.
