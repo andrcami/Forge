@@ -55,6 +55,11 @@ Open follow-ups, in priority order.
 3. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
    that the "predates the framework sections" notice prints when a
    lockfile-only diff runs the `security` reviewer, after `5771d32`.
+4. **`harvest-lessons` pattern too narrow** — its `expect.json` wants
+   `1-based|0-based|at 1|default is 1` in a project skill; a correct lesson
+   "Count delivery attempts from 1, as the `deliveries.attempt` column does"
+   failed (eval-throwaway-regime full run, 2026-12-24). Also accept
+   `from 1`. Lesson `eval-check-accept-allowed-wording`. Needs a full eval run.
 
 ## Drift
 
