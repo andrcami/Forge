@@ -151,8 +151,8 @@ check fails, it stops. A context-mode marketplace you added before without the
 pin is left as it is, so Install stops there; run
 `claude plugin marketplace remove context-mode` and install again.
 
-After the install, Forge does not check the version; later updates are yours,
-through context-mode's own `/ctx-upgrade`.
+After the install, Forge only compares the version with its pinned release. For a
+release newer than the pin, use context-mode's own `/ctx-upgrade`.
 
 ### Architecture diagrams
 

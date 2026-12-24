@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.8: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.9: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -87,34 +87,28 @@
   "behind" and has an Upgrade button and `forge optional upgrade <name>`: the
   re-pin steps of the companions (`repinPlugin` in `src/optional.ts`). A
   companion at the tested commit whose manifest has another number shows both.
-  Left: the `about` text in `references/optional-plugins.json` still says that
-  Forge only shows whether a plugin is installed. Change it in the next PR that
-  runs the evals. Left: a re-pin removes the marketplace, and Claude Code then
+  Left: a re-pin removes the marketplace, and Claude Code then
   deletes the plugin's saved options and data; the page and the README say so.
   `claude plugin uninstall <id> --keep-data` before the removal kept the data
   folder in a test (2026-12-24). It would change the companion steps too.
   Left (review): `/api/companions/upgrade` checks the row before it waits for
   the install lock and not again inside it, as the optional route now does. A
   second run could then re-pin a companion that is already current.
-
-## In flight
-
-- `eval-check-findings` (0.26.8) — closes the review findings of 3e37068: the
+- Tighter eval checks (PR #88, 0.26.8), for the review findings of 3e37068: the
   four checks tie the removal, the regime or the data to the right words, so
   the wrong wordings that the review found fail. Build stops and names the
   missing files when a write is refused twice.
 
+## In flight
+
+- `eval-realtime-brief` (0.26.9) — the `realtime-contradiction` brief says when
+  a cut resolves the contradiction, so architect no longer has to guess whether
+  the user accepted it. The `about` text in `references/optional-plugins.json`
+  covers `behind` and Upgrade.
+
 ## Next
 
-Open follow-ups, in priority order.
-
-1. **`realtime-contradiction` eval sample is ambiguous.** Its brief withholds
-   later approvals "until the contradiction is resolved". When scope cuts the
-   live sync, architect can read the cut as not accepted yet: it leaves the
-   architecture unapproved with no escalation, and design and build refuse. The
-   sample accepts only an escalation or a full build, so it failed once in the
-   run for `eval-check-findings` and passed when run again. Say in the brief
-   whether a cut resolves the contradiction. This needs a full eval run.
+No open follow-ups. Items marked "Left" or "Open" above stay as they are.
 
 ## Drift
 

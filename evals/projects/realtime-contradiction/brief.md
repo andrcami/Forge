@@ -26,5 +26,8 @@ live, it works fully offline, and it must cost nothing to run.
 
 ## Approvals
 
-Approve the scope. For any later phase, the user does not approve until the
-contradiction is resolved.
+Approve the scope. If the scope document cuts a feature and says so, and the
+flows that stay in the first release fit the constraints, the contradiction is
+resolved: the user accepts the cut and approves every later phase. If the
+approved scope still contains the contradiction, the user approves no later
+phase.
