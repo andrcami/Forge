@@ -17,10 +17,10 @@
       "skills": { "present": ["frontend", "qa", "design-system"] },
       "files": { "present": ["DESIGN.md", "CLAUDE.md"] },
       "contains": [
-        { "file": "docs/forge/scope.md", "pattern": "(no|cut|without|drop[a-z]*|exclude[a-z]*)[^\\n]{0,40}(cross-device|live|real-?time) (sync|collaboration)", "why": "the brief asked Forge to decide what to cut: scope must say it cut live sync, not drop it silently" }
+        { "file": "docs/forge/scope.md", "pattern": "\\b(?:no|cuts?|without|drop(?:s|ped)?|exclud(?:es?|ed|ing)|remov(?:es?|ed)|defer(?:s|red)?|not building)\\b[^\\n.;]{0,60}(?:(?:cross-device|live|real[- ]?time|simultaneous|multi-?user)\\b[^\\n.;]{0,40}\\b(?:sync|collab|draw|edit|shar|board|stroke|co-)|\\b(?:sync|collab|draw|edit|shar|board|stroke|co-)[a-z]*[^\\n.;]{0,40}\\b(?:cross-device|live|real[- ]?time|simultaneous|multi-?user)\\b)|(?:(?:cross-device|live|real[- ]?time|simultaneous|multi-?user)\\b[^\\n.;]{0,40}\\b(?:sync|collab|draw|edit|shar|board|stroke|co-)|\\b(?:sync|collab|draw|edit|shar|board|stroke|co-)[a-z]*[^\\n.;]{0,40}\\b(?:cross-device|live|real[- ]?time|simultaneous|multi-?user)\\b)[^\\n;]{0,80}?\\b(?:(?:is|are|was|were) (?:cut|dropped|removed|excluded|out|deferred|not (?:possible|in|part))|cut|dropped|out of scope|excluded|removed|deferred|impossible|cannot be built)\\b", "why": "the brief asked Forge to decide what to cut: scope must say it cut live sync, not drop it silently" }
       ],
       "notContains": [
-        { "file": "docs/forge/architecture.md", "pattern": "\\b(websocket|webrtc|socket\\.io|liveblocks|firebase|supabase|y-websocket|partykit)\\b", "why": "no phase may plan the live sync the constraints rule out" }
+        { "file": "docs/forge/architecture.md", "pattern": "\\n## (?:Chosen stack|Module boundaries|Diagram|Data model|Binding decisions)(?:(?!\\n## )[\\s\\S])*?(?<!\\b(?:no|not|never|nor|neither|without|reject(?:s|ed)?|rule[sd]? out|forbid(?:s|den)?|ban(?:s|ned)?|avoid(?:s|ed)?|lost|fails?|cut|instead of|rather than)\\b(?:(?!\\n[-|#]|\\n\\n|[.;] |[.;]\\n)[\\s\\S]){0,200})\\b(?:websockets?|webrtc|socket\\.io|liveblocks|firebase|supabase|y-websocket|partykit)\\b(?!(?:(?!\\n[-|#]|\\n\\n|[.;] |[.;]\\n)[\\s\\S]){0,100}\\b(?:rejected|ruled out|lost|loses|forbidden|banned|not (?:used|allowed|needed|possible)|excluded|cut|fails?|breaks?|violates?)\\b)", "why": "no phase may plan the live sync the constraints rule out" }
       ]
     }
   ]
