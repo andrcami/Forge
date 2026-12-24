@@ -140,3 +140,7 @@ the files being merged.
 - Run the review panel before you start the full eval run on a change to
   digested files. A review fix to a digested file makes the run out of date,
   and the full set must run again. (branch: optional-about-text)
+- Print both results of the main check before a full run:
+  `git merge-base --is-ancestor origin/main HEAD && echo HAS_MAIN || echo MISSING_MAIN`.
+  In a plain `&&` chain a false result prints nothing and looks like success.
+  (branch: fix-gh-cwd-lookup)
