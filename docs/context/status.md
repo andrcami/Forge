@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.0: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -26,10 +26,26 @@
 
 ## In flight
 
-- `optional-about-text` (0.25.5) — the `about` text in
-  `references/optional-plugins.json` now says Install checks the tag with
-  `git ls-remote` first, and that an old unpinned marketplace makes Install
-  stop at the checkout check, with the remove hint. Text only.
+- `companion-upgrade` (0.26.0) — Upgrade/Install button on each companion on
+  the Companions tab, and `forge companions upgrade <name>`. Target is the
+  tested tag only. Plugins re-pin their marketplace to the tested tag; superpowers
+  updates through its marketplace; a skill is installed from a checkout of its
+  tested commit by `skills@1.9.0`. Real run by hand against a temp HOME, on
+  Windows (2026-12-24):
+  - `taste-skill`: installed at v2.5.1 (`claude plugin marketplace add
+    leonxlnx/taste-skill#v2.5.1`, `claude plugin install`), `forge companions`
+    showed BEHIND. `forge companions upgrade taste-skill` ran marketplace
+    remove (also uninstalled the plugin), marketplace add `#v2.6.0`, plugin
+    install, then printed `Now at v2.6.0. Start a new Claude Code session to
+    load it.`, exit 0.
+  - `archify`: printed the git clone (`--no-checkout --filter=blob:none`),
+    `checkout --detach 50e924b...`, `rev-parse HEAD` (= tested commit), then
+    `npx skills@1.9.0 add ./checkout/archify --skill archify -g -a claude-code
+    -y` (Found 6 skills, installed to `~\.claude\skills\archify`), then `Now at
+    v3.4.0. Start a new Claude Code session to load it.`, exit 0. The whole run
+    took 19 s, so the 120 s npx timeout is not close. The `checkout\archify`
+    folder was gone afterwards.
+  - Still to do: review panel, full eval run, receipt.
 
 ## Next
 

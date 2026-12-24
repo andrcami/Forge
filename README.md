@@ -528,7 +528,9 @@ Archify, the design skills) against the releases its evals last passed with,
 listed in `references/companions.json`. When an installed one is older, Forge
 mentions it once, with the update command. It needs no network, says nothing
 about skills you have not installed, and never updates them itself; the same
-`"updateCheck": false` turns it off. `forge companions` shows the table, and also
+`"updateCheck": false` turns it off. The dashboard's Companions tab (an
+Upgrade or Install button) and `forge companions upgrade <name>` do update one,
+on request, to the tested version and never a newer one. `forge companions` shows the table, and also
 looks up each companion's newest upstream release so you can see when one is out
 that Forge has not been tested with yet (`--offline` skips that lookup). A weekly
 workflow opens an issue when the evals' pins fall behind upstream, and a PR that

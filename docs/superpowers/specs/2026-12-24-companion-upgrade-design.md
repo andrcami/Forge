@@ -78,9 +78,8 @@ stays as it is (the CLI and the SessionStart hook print it).
 { "name": "taste-skill", "kind": "plugin", ...,
   "upgrade": { "marketplace": "taste-skill", "plugin": "taste-skill@taste-skill" } }
 
-{ "name": "archify", "kind": "skill", ...,
-  "upgrade": { "npx": ["skills@1.9.0", "add", "tt-a1i/archify@v3.4.0",
-                       "--skill", "archify", "-g", "-a", "claude-code", "-y"] } }
+{ "name": "archify", "kind": "skill", "skill": "archify", ...,
+  "upgrade": { "skills": "1.9.0" } }
 ```
 
 - Plugin: `upgrade.marketplace` and `upgrade.plugin` name what to re-pin and
@@ -92,25 +91,29 @@ stays as it is (the CLI and the SessionStart hook print it).
   → `claude plugin install <plugin>`. All through the existing `RunCli` (no
   shell). Reuse `installOptional`'s pin and checkout checks rather than copy
   them.
-- Skill: `upgrade.npx` is one fixed argument list. `skills add` pins with
-  `owner/repo@<tag>` (vercel-labs/skills docs), `-g` installs to the user
-  folder, `-a claude-code` targets `~/.claude/skills` (where both skills are
-  installed on this machine today), `-y` skips prompts. The `skills` package
-  version is pinned (`skills@1.9.0`).
+- Skill: `upgrade.skills` is the pinned version of the `skills` package.
+  Steps, all from the entry's own fields: `checkPin` (as for plugins), then
+  `git clone --no-checkout --filter=blob:none https://github.com/<repo>.git
+  <npxDir>/checkout/<skill>`, `git checkout --detach <commit>`, and
+  `git rev-parse HEAD`, which must equal the tested commit (else stop, install
+  nothing). Then, from `npxDir`, `npx skills@<version> add ./checkout/<skill>
+  --skill <skill> -g -a claude-code -y` installs that checkout to
+  `~/.claude/skills`. The checkout is removed afterwards, also on failure. This
+  installs the tested commit, not whatever the tag names by then.
 - A unit test checks every entry: a plugin's `upgrade.plugin` ends in
-  `@<upgrade.marketplace>`; the skill
-  argument list names `<repo>@<tag>` with the entry's own `repo` and `tag`, and
-  `--skill <skill>`; no element contains whitespace or shell metacharacters.
+  `@<upgrade.marketplace>`; a skill's
+  `upgrade.skills` is a plain version number.
 
 ## Running the steps
 
 - **Plugins:** `deps.runCli` (the `claude` runner already used by Install).
-- **Skills:** a new `npxRunner`: `spawn('npx', args)` with `cwd: tmpdir()`,
-  `withNoCwdExe()` env, `windowsHide`, a timeout (2 minutes). On Windows `npx`
-  is `npx.cmd`, which needs `shell: true`; the arguments are fixed text from
-  the reference file, quoted by Node, with no request data (the same exception
-  as `npm root -g` in `src/claude-bin.ts`). Injected like `runCli`, so tests
-  pass a fake.
+- **Skills:** `git` through `gitRunner` (no shell, 5 minutes a call) and
+  `npxRunner`: `spawn('npx', args)` with `cwd` = `~/.claude/forge/npx` (a
+  user-only folder with its own `package.json`), `withNoCwdExe()` env,
+  `windowsHide`, 2 minutes. On Windows npm's `npx-cli.js` runs through node when
+  it is found; otherwise `npx.cmd` runs with `shell: true`. The arguments are
+  fixed text from the reference file, with no request data. Both are injected
+  like `runCli`, so tests pass fakes.
 - One upgrade or install at a time: the server's existing `installing` lock is
   shared (409 while another runs).
 - Stop at the first failing step and return its output.
