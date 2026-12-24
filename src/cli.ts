@@ -66,7 +66,8 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
-import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunNpx } from './companion-upgrade.js'
+import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunGit, type RunNpx } from './companion-upgrade.js'
+import { withInstallLock } from './install-lock.js'
 import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
 import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
@@ -129,6 +130,9 @@ export interface CliIO {
   runCli?: RunCli | null
   /** for `forge companions upgrade` on a skill: runs `npx` with fixed arguments; null means no npx (tests inject a fake) */
   runNpx?: RunNpx | null
+  /** for `forge companions upgrade` on a skill: git for its checkout, and the folder it is made in (tests inject both) */
+  runGit?: RunGit
+  npxDir?: string
   /** for `forge store init` with a GitHub slug: runs `gh`; defaults to the GitHub CLI (tests inject a fake) */
   runGh?: RunGh
 }
@@ -648,12 +652,14 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         return 1
       }
       try {
-        const outcome = await upgradeCompanion(entry, {
+        const outcome = await withInstallLock(io.home, () => upgradeCompanion(entry, {
           runCli,
           runNpx,
+          runGit: io.runGit,
+          npxDir: io.npxDir,
           lsRemote: lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync,
           checkoutHead: io.checkoutHead ?? gitCheckoutHead(io.home),
-        }, () => companionRows(io.home, io.cwd).find(r => r.name === name))
+        }, () => companionRows(io.home, io.cwd).find(r => r.name === name)))
         if (outcome.output) io.out(outcome.output)
         io.out(outcome.message)
         return 0
@@ -683,7 +689,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
         if (!run) { io.err(`claude CLI not found. Run it yourself: ${optionalRows(io.home).find(r => r.name === name)!.command}`); return 1 }
         try {
           const lsRemote = io.lsRemote
-          io.out(await installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home)))
+          io.out(await withInstallLock(io.home, () => installOptional(plugin, run, lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync, io.checkoutHead ?? gitCheckoutHead(io.home))))
         } catch (e) {
           io.err(e instanceof Error ? e.message : String(e))
           return 1
