@@ -70,8 +70,9 @@ Locally it uses your installed Chrome; CI installs Chromium.
 - `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
   motion.
 - `e2e/ux/optional.spec.ts` — the Optional plugins card: Install by keyboard,
-  and the card after an install (done and failed), both themes at 1280, 900
-  and 390px, with axe. The install answer is faked.
+  the card after an install (done and failed), and Upgrade for a plugin behind
+  its pin, both themes at 1280, 900 and 390px, with axe; also the Floor pill and
+  the Help item for such a plugin. The install and upgrade answers are faked.
 - `e2e/ux/companions-upgrade.spec.ts` — the Upgrade button on the Companions
   card: by keyboard, and the result row (done and still behind), both themes at
   1280, 900 and 390px, with axe. The upgrade answer and the overview after it

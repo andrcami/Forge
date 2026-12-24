@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.7: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.8: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -79,15 +79,27 @@
   superpowers adds the official marketplace when it is not there. An error says
   so when a failed re-pin left the plugin uninstalled. The Companions tab
   announces installs, keeps focus, and has no primary button per row.
-- `forge review mark` adds the
+- Old-skill notice (PR #86, 0.26.6): `forge review mark` adds the
   old-skill notice on a lockfile-only diff that `security` reviewed. A security
   skill from before 0.24.0 has no supply chain row, so there nobody reviews such
-  a diff; the saved report now says that and names the refresh
-  (PR #86, 0.26.6).
+  a diff; the saved report now says that and names the refresh.
+- Optional upgrade (PR #87, 0.26.7): an optional plugin older than its pin shows
+  "behind" and has an Upgrade button and `forge optional upgrade <name>`: the
+  re-pin steps of the companions (`repinPlugin` in `src/optional.ts`). A
+  companion at the tested commit whose manifest has another number shows both.
+  Left: the `about` text in `references/optional-plugins.json` still says that
+  Forge only shows whether a plugin is installed. Change it in the next PR that
+  runs the evals. Left: a re-pin removes the marketplace, and Claude Code then
+  deletes the plugin's saved options and data; the page and the README say so.
+  `claude plugin uninstall <id> --keep-data` before the removal kept the data
+  folder in a test (2026-12-24). It would change the companion steps too.
+  Left (review): `/api/companions/upgrade` checks the row before it waits for
+  the install lock and not again inside it, as the optional route now does. A
+  second run could then re-pin a companion that is already current.
 
 ## In flight
 
-- `eval-check-findings` (0.26.7) — closes the review findings of 3e37068: the
+- `eval-check-findings` (0.26.8) — closes the review findings of 3e37068: the
   four checks tie the removal, the regime or the data to the right words, so
   the wrong wordings that the review found fail. Build stops and names the
   missing files when a write is refused twice.

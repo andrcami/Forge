@@ -20,7 +20,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { binExists, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { withNoCwdExe } from './child-env.js'
 import type { CompanionRow } from './companions.js'
-import { checkPin, installOptional, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
+import { checkPin, repinPlugin, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
 import type { LsRemoteAsync } from './pin-check.js'
 import { gitEnv } from './remote-git.js'
 import { ProgramTimeout, runProgram } from './run-program.js'
@@ -182,28 +182,8 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
       await runSteps('claude', runCli, [['plugin', missing ? 'install' : 'update', u.plugin]], out)
     } else {
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
-      // before the remove: offline or a moved tag must leave the installed marketplace in place
-      await checkPin(repin, runners.lsRemote, 'references/companions.json')
-      const failed = (e: unknown) => {
-        // the remove below can take the installed plugin with it
-        const lost = r.state !== 'missing' && reread()?.state === 'missing'
-        return new Error([lost ? `${r.name} is not installed any more: its marketplace was removed, and a later step failed. Install it again when the cause below is fixed.` : '', ...out, (e instanceof Error ? e.message : String(e)).trim()].filter(Boolean).join('\n'))
-      }
-      const remove = ['plugin', 'marketplace', 'remove', u.marketplace]
-      const line = `$ claude ${remove.join(' ')}`
-      try {
-        out.push(line, (await runCli(remove)).trim())
-      } catch (e) {
-        if (e instanceof ProgramTimeout) { out.push(line); throw failed(e) } // it may still run
-        // not added yet, or added under another name: the add below decides
-        out.push(line, `(skipped: ${(e instanceof Error ? e.message : String(e)).trim()})`)
-      }
-      try {
-        // installOptional checks the pin again (the tag may move in between), then the checkout
-        out.push(await installOptional(repin, runCli, runners.lsRemote, runners.checkoutHead, 'references/companions.json'))
-      } catch (e) {
-        throw failed(e)
-      }
+      out.push(...await repinPlugin(repin, runCli, runners.lsRemote, runners.checkoutHead,
+        () => r.state !== 'missing' && reread()?.state === 'missing', 'references/companions.json'))
     }
   }
   const after = reread()

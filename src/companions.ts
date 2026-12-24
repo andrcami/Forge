@@ -4,7 +4,7 @@
  * The status itself comes from hooks/companion-check.mjs.
  */
 // @ts-expect-error — a plain .mjs hook, no type declarations
-import { companionStatus } from '../hooks/companion-check.mjs'
+import { companionStatus, compareInstalled } from '../hooks/companion-check.mjs'
 import { newestTag, type LsRemote, type LsRemoteAsync } from './pin-check.js'
 
 /** The fixed steps that upgrade one companion: a plugin's marketplace and id, or the version of the `skills` package that installs a skill from a checkout of its tested commit. */
@@ -15,6 +15,8 @@ export type CompanionUpgrade =
 export interface CompanionRow {
   kind: 'plugin' | 'skill'; skill?: string; upgrade?: CompanionUpgrade
   name: string; repo: string; tag: string; commit: string; state: string; installed: string | null; update: string; where?: string
+  /** the installed version in words, when it is the tested release but its own manifest says another number */
+  shown?: string
   /** upstream's newest release tag, when looked up */
   latest?: string | null
   /** whether that release is the one Forge was tested with; null when upstream could not be read */
@@ -24,7 +26,8 @@ export interface CompanionRow {
 
 /** Each companion as installed on this machine (local files only, no network). */
 export function companionRows(home: string, cwd: string): CompanionRow[] {
-  return companionStatus({ home, cwd }) as CompanionRow[]
+  return (companionStatus({ home, cwd }) as CompanionRow[]).map(r =>
+    r.state === 'current' && compareInstalled(r.installed, r.tag) ? { ...r, shown: `${r.tag} (reports ${r.installed})` } : r)
 }
 
 /** One row with upstream's newest release filled in from `git ls-remote --tags` output. */
