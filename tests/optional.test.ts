@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { companionRows } from '../src/companions.js'
 import { withInstallLock } from '../src/install-lock.js'
 import { checkPin, cliRunner, gitCheckoutHead, commandLine, installOptional, loadOptional, optionalRows, type OptionalPlugin, type RunCli } from '../src/optional.js'
 import { startDashboard } from '../src/dashboard/server.js'
@@ -148,7 +149,7 @@ describe('optional plugins: behind the pin', () => {
   it('is behind when its version is older than the pin, and then the command removes the marketplace first', async () => {
     const r = await state({ version: '1.0.89', gitCommitSha: 'a'.repeat(40) })
     expect(r).toMatchObject({ state: 'behind', installed: '1.0.89', pinned: CM_PIN.tag })
-    expect(r.command).toBe('claude plugin marketplace remove context-mode && ' + commandLine(loadOptional().find(p => p.name === 'context-mode')!))
+    expect(r.command).toBe('claude plugin uninstall context-mode@context-mode --keep-data && claude plugin marketplace remove context-mode && ' + commandLine(loadOptional().find(p => p.name === 'context-mode')!))
   })
 
   it('is not behind at the pinned commit, with a newer version, or with one that cannot be read', async () => {
@@ -208,13 +209,13 @@ describe('forge optional', () => {
     expect(out.join('\n')).toMatch(/new Claude Code session/)
   })
 
-  const STEPS = ['plugin marketplace remove context-mode', 'plugin marketplace add mksglu/context-mode#v2.2.24', 'plugin install context-mode@context-mode']
+  const STEPS = ['plugin uninstall context-mode@context-mode --keep-data', 'plugin marketplace remove context-mode', 'plugin marketplace add mksglu/context-mode#v2.2.24', 'plugin install context-mode@context-mode']
   const old = () => installedAs({ 'context-mode@context-mode': [{ version: '1.0.89' }] })
 
-  it('upgrades one that is behind: remove, add at the pin, install', async () => {
+  it('upgrades one that is behind: uninstall with its data kept, remove, add at the pin, install', async () => {
     await old()
     expect(await main(['optional'], io(null))).toBe(0)
-    expect(out.join('\n')).toMatch(/installed 1\.0\.89, BEHIND the pinned v2\.2\.24[\s\S]*upgrade: forge optional upgrade context-mode[\s\S]*deletes the options and data/)
+    expect(out.join('\n')).toMatch(/installed 1\.0\.89, BEHIND the pinned v2\.2\.24[\s\S]*upgrade: forge optional upgrade context-mode[\s\S]*keeps the data folder/)
     const calls: string[][] = []
     expect(await main(['optional', 'upgrade', 'context-mode'], io(async a => {
       calls.push(a)
@@ -334,7 +335,7 @@ describe('dashboard: optional plugins', () => {
     expect(calls).toEqual([])
     const res = await up()
     expect(res.status).toBe(200)
-    expect(calls.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin marketplace remove', 'plugin marketplace add', 'plugin install context-mode@context-mode'])
+    expect(calls.map(c => c.slice(0, 3).join(' '))).toEqual(['plugin uninstall context-mode@context-mode', 'plugin marketplace remove', 'plugin marketplace add', 'plugin install context-mode@context-mode'])
     expect(res.json()).toMatchObject({ level: 'done', message: 'Now at v2.2.24. Start a new Claude Code session to load it.', row: { state: 'installed' } })
     expect((await up()).status).toBe(409)
   })
@@ -348,6 +349,39 @@ describe('dashboard: optional plugins', () => {
       writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'context-mode@context-mode': [{ version: '2.2.24' }] } }))
     })
     const res = await send('/api/optional/upgrade', 'POST', { name: 'context-mode' })
+    expect(res.status).toBe(409)
+    expect(res.json()).toMatchObject({ code: 'not-offered' })
+    expect(checked).toBe(1)
+    expect(calls).toEqual([])
+  })
+
+  it('runs nothing for a plugin that a project has installed too: the remove would delete its data', async () => {
+    const calls: string[][] = []
+    const both = (version: string) => [{ scope: 'user', version }, { scope: 'project', projectPath: '/work/app', version }]
+    await installedAs({ 'context-mode@context-mode': both('1.0.89'), 'taste-skill@taste-skill': both('0.0.1') })
+    await start(async a => { calls.push(a); return '' })
+    for (const [path, name] of [['optional', 'context-mode'], ['companions', 'taste-skill']]) {
+      const res = await send(`/api/${path}/upgrade`, 'POST', { name })
+      expect(res.status).toBe(409)
+      expect(res.json().code).toBe('not-offered')
+      expect(res.json().error).toContain(`installed in project scope (/work/app)`)
+      expect(res.json().error).toContain(`claude plugin uninstall ${name}@${name} --scope project --keep-data`)
+    }
+    expect(calls).toEqual([])
+    expect(optionalRows(home).find(r => r.name === 'context-mode')!.command).toMatch(/^claude plugin uninstall context-mode@context-mode --scope project --keep-data && /)
+  })
+
+  it('answers 409 and runs nothing when the run that held the lock had upgraded the companion', async () => {
+    const calls: string[][] = []
+    const taste = companionRows(home, home).find(r => r.name === 'taste-skill')!
+    const at = (version: string) => ({ 'taste-skill@taste-skill': [{ version }] })
+    let checked = 0
+    await installedAs(at('0.0.1'))
+    await start(async a => { calls.push(a); return '' }, () => {
+      checked++
+      writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: at(taste.tag.slice(1)) }))
+    })
+    const res = await send('/api/companions/upgrade', 'POST', { name: 'taste-skill' })
     expect(res.status).toBe(409)
     expect(res.json()).toMatchObject({ code: 'not-offered' })
     expect(checked).toBe(1)

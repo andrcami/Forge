@@ -1450,6 +1450,6 @@ describe('dashboard server: companion upgrade', () => {
     await installedAs('0.0.1')
     await start(deps({ runCli: async a => { calls.push(a); return '' }, runNpx: null }))
     expect((await post('taste-skill')).status).toBe(200)
-    expect(calls.length).toBe(3)
+    expect(calls.length).toBe(4)
   })
 })

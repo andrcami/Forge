@@ -3,10 +3,11 @@
  * steps in references/companions.json, shared by the CLI and the dashboard's
  * Upgrade button.
  *
- * A plugin is re-pinned: its marketplace is removed and added again at the
- * tested tag, the pin and the checkout are checked (installOptional), then the
- * plugin is installed. A plugin marked `update` (one from a shared marketplace)
- * is updated through its marketplace instead. A skill is installed from a
+ * A plugin is re-pinned (repinPlugin): it is uninstalled with its data folder
+ * kept, its marketplace is removed and added again at the tested tag, the pin and
+ * the checkout are checked (installOptional), then the plugin is installed. A
+ * plugin marked `update` (one from a shared marketplace) is updated through its
+ * marketplace instead. A skill is installed from a
  * local checkout of its tested commit (after the tag check), by the pinned
  * version of the `skills` package, so what gets installed is the commit that
  * was tested and not whatever the tag names by then.
@@ -183,11 +184,26 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
     } else {
       const repin = pinned(u.plugin, [['plugin', 'marketplace', 'add', `${r.repo}#${r.tag}`], ['plugin', 'install', u.plugin]])
       out.push(...await repinPlugin(repin, runCli, runners.lsRemote, runners.checkoutHead,
-        () => r.state !== 'missing' && reread()?.state === 'missing', 'references/companions.json'))
+        { installed: r.state !== 'missing', other: r.otherScope, missing: () => reread()?.state === 'missing' }, 'references/companions.json'))
     }
   }
   const after = reread()
   return { ...upgradeResult(r, after), output: out.filter(Boolean).join('\n'), row: after ?? null }
+}
+
+/** Nothing was run: the companion has no upgrade to offer (any more). */
+export class NotOffered extends Error {}
+
+/**
+ * Reads the row and upgrades it when an upgrade is offered. Call it inside the
+ * install lock: a run that held the lock may have upgraded the companion.
+ * A missing program is left to upgradeCompanion, which names it.
+ */
+export async function upgradeIfOffered(home: string, runners: UpgradeRunners, read: () => CompanionRow | undefined): Promise<UpgradeOutcome> {
+  const r = read()
+  if (!r) throw new NotOffered('Nothing was run: unknown companion.')
+  if (!upgradeOffered(r, home, { claude: true, npx: true })) throw new NotOffered(`Nothing was run: ${notOfferedReason(r)}.\nTo update it yourself: ${r.update}`)
+  return upgradeCompanion(r, runners, read)
 }
 
 /** What the row read after the steps says, in words. */
