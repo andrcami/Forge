@@ -145,8 +145,20 @@ the files being merged.
 - When a `contains` check fails, read the generated file before you debug
   the skill. The phase can state the rule in words that the pattern does not
   match. In clinic-booking, the qa skill had a clinic isolation guard ("another
-  clinic's rows"), but the pattern needs `tenant`, `cross-clinic` or `RLS`.
+  clinic's rows"), but the pattern needed `tenant`, `cross-clinic` or `RLS`.
   (branch: optional-context-mode)
+- Accept both the name and the trait of a rule in an eval pattern. A phase
+  can write "restraint first" instead of "Emil". In clinic-booking, the design
+  phase wrote "restraint first", although `references/design/skills.md` names
+  the lens Emil. (branch: fix-gh-cwd-lookup)
 - Run the review panel before you start the full eval run on a change to
   digested files. A review fix to a digested file makes the run out of date,
   and the full set must run again. (branch: optional-about-text)
+- Print both results of the main check before a full run:
+  `git merge-base --is-ancestor origin/main HEAD && echo HAS_MAIN || echo MISSING_MAIN`.
+  In a plain `&&` chain a false result prints nothing and looks like success.
+  (branch: fix-gh-cwd-lookup)
+- When the session that started a Docker eval run ends, the run goes on. Wait
+  for it with `docker wait <container>`, and save `docker logs <container>`
+  before it exits: the `--rm` container deletes its log. Do not start the run
+  again; the receipt is still written. (branch: fix-gh-cwd-lookup)

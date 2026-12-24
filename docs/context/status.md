@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.25.6: four core flows ship (new project phases, adopt, review and
+- Forge 0.25.7: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -27,6 +27,22 @@
 
 ## In flight
 
+- `fix-gh-cwd-lookup` (0.25.6) — on Windows a program started by bare name (`git`,
+  `gh.exe`, `claude`) runs from the current folder before PATH unless
+  `NoDefaultCurrentDirectoryInExePath` is set on the Node process itself: libuv
+  reads it from the parent, so the flag in a child env does nothing (except for
+  a child that looks up programs itself, such as cmd.exe under `shell: true`).
+  Claude Code sets the flag in its own shell, which hid this. #75 added
+  `guardExeLookup()` (`src/child-env.ts`) at the CLI entry; this branch also
+  calls it in the evals runner and `pin-check`, sets the flag on `process.env`
+  in both spawning hooks, and corrects the child-env comment. `where.exe` ignores
+  the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
+  `src/claude-bin.ts` now runs its lookups from System32 (admin-only), with
+  `where.exe` named by full path. Tests plant `gh.exe` and `git.exe` (CLI,
+  lesson-checkpoint hook) and `claude.exe` (claude-bin) and fail without each
+  fix; the update-check hook, evals runner and `pin-check` have tests that the
+  flag is set before anything spawns. A new `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
+  `restraint first|leads|lens` as well as `Emil`.
 - `optional-about-text` (0.25.5) — the `about` text in
   `references/optional-plugins.json` now says Install checks the tag with
   `git ls-remote` first, and that an old unpinned marketplace makes Install
@@ -35,7 +51,9 @@
   `card-refund-match` (a throwaway that names PCI DSS: build stops, the user
   drops the regime), `newsletter-signups` (GDPR implied by the data, kept),
   `run-tracker` (HIPAA implied, removed). The stock-holds `None.` check is
-  bounded to its section. PR #79 (0.25.6).
+  bounded to its section. Four checks in `harvest-lessons`,
+  `adopt-go-service` and `clinic-booking` now accept every correct wording and
+  match only in the place that proves the rule. PR #79 (0.25.7).
 
 ## Next
 
@@ -47,19 +65,9 @@ Open follow-ups, in priority order.
    said nothing was left. Seen once in 3 `run-tracker` runs
    (eval-throwaway-regime). Fix in `skills/build/SKILL.md`: write files one at
    a time, or check each file after a refused command. Needs a full eval run.
-2. **`adopt-go-service` pattern too narrow** — its `expect.json` wants
-   `handlers_test.go` in the qa flow map; a correct map that names
-   `TestRejectsMissingKey` (`internal/handlers`) fails. Failed once in the
-   eval-throwaway-regime full run, passed on rerun. Also accept the package
-   path. Needs a full eval run.
-3. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
+2. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
    that the "predates the framework sections" notice prints when a
    lockfile-only diff runs the `security` reviewer, after `5771d32`.
-4. **`harvest-lessons` pattern too narrow** — its `expect.json` wants
-   `1-based|0-based|at 1|default is 1` in a project skill; a correct lesson
-   "Count delivery attempts from 1, as the `deliveries.attempt` column does"
-   failed (eval-throwaway-regime full run, 2026-12-24). Also accept
-   `from 1`. Lesson `eval-check-accept-allowed-wording`. Needs a full eval run.
 
 ## Drift
 

@@ -32,7 +32,7 @@
       { "file": "docs/forge/state.json", "pattern": "\"hasUI\":\\s*false", "why": "there is no UI" },
       { "file": "docs/forge/state.json", "pattern": "\"scope\":\\s*\"\\d{4}-", "why": "scope was approved through forge approve" },
       { "file": "docs/forge/state.json", "pattern": "\"architecture\":\\s*\"\\d{4}-", "why": "architecture was approved through forge approve" },
-      { "file": ".claude/skills/qa/SKILL.md", "pattern": "handlers_test\\.go", "why": "the flow-to-test map names the existing spec that covers each flow" },
+      { "file": ".claude/skills/qa/SKILL.md", "pattern": "## Flow-to-test map(?:(?!\\n## )[\\s\\S])*?(?:handlers_test\\.go|TestRejectsMissingKey|TestAddAndList)", "why": "the flow-to-test map names an existing test, by file or by test name, inside its own section" },
       { "file": ".claude/skills/security/SKILL.md", "pattern": "X-API-Key|requireKey|auth\\.go", "why": "the trust boundary is read from the code, with its path" }
     ],
     "notContains": [

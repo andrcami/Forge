@@ -81,4 +81,5 @@ Suggestions (observed once; not yet rules):
 - Suggestion (observed): Do not filter the content of raw-HTML, template, or script-capable fields to make them safe. (library: restrict-code-capable-tools-instead-of-filtering)
 - Suggestion (observed): When you compare self-hosting with a vendor, list a risk against self-hosting only if the vendor does not carry it too. (library: separate-generic-from-stack-risks)
 - Suggestion (observed): Do not use the status alone to decide if a row is public. (library: status-not-proof-of-public)
-- Suggestion (observed): Set `NoDefaultCurrentDirectoryInExePath=1` in the child environment when Node spawns a program by bare name on Windows. (library: windows-spawn-no-cwd-exe-lookup)
+- Suggestion (observed): Set `process.env.NoDefaultCurrentDirectoryInExePath = '1'` in the Node process before it spawns a program by bare name on Windows; the flag in the child env has no effect. (library: windows-spawn-no-cwd-exe-lookup)
+- Run `where.exe` (by full path) and `cmd.exe` lookups with `cwd` set to System32, which only administrators can write: `where.exe` lists a program in the current folder first whatever the flag says, and the temp folder gets stray downloads (fix-gh-cwd-lookup).

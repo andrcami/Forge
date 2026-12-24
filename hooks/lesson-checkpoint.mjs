@@ -8,6 +8,10 @@
 // configured, when a checkpoint is turned off, or on any error.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+
+// On Windows, do not look up git.exe in the current folder, which may be an untrusted clone.
+// libuv reads this from this process's environment, not from a child's env, so set it here.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -58,9 +62,7 @@ export function reviewHold(config, state) {
  */
 function reviewState(cwd) {
   try {
-    // NoDefaultCurrentDirectoryInExePath: on Windows, do not resolve git.exe from the cwd, which may be an untrusted clone
-    const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' }
-    const git = (...args) => execFileSync('git', args, { cwd, env, timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const git = (...args) => execFileSync('git', args, { cwd, timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     const [top, common, sha] = git('rev-parse', '--show-toplevel', '--git-common-dir', 'HEAD').split(/\r?\n/)
     const state = readJson(join(top, 'docs', 'forge', 'state.json'))
     if (!state || !/^[0-9a-f]{40,64}$/i.test(sha)) return null
