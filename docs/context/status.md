@@ -39,9 +39,11 @@
   one. It keeps the same or a newer version, and one with work going. Optimise
   suggestions not yet applied are lost with the old server. Left as is: a stale
   `dashboard.json` sends its old token to whatever program now has the port
-  (loopback only, as before). The fix is
-  in the command, so an icon made earlier gets it without `forge dashboard
-  shortcut`. The launcher copy also changed: it now reports a new dashboard that
+  (loopback only, as before); a `git pull` that hangs keeps the old server busy
+  until the user presses Stop, because the library git calls have no timeout; and
+  no test covers the 12 s limit of a start that waits for another (origin:
+  review d738bc3). The fix is in the command, so an icon made earlier gets it
+  without `forge dashboard shortcut`. The launcher copy also changed: it now reports a new dashboard that
   fails to start after the old one stopped; that part needs the icon made again.
 
 ## Next
