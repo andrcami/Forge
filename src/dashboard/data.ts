@@ -6,6 +6,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { backgroundGit, type RemoteGit } from '../remote-git.js'
+import { pullLibrary } from '../store/remote.js'
 import type { StoreConfig } from '../store/types.js'
 import { parseLesson, type Lesson, type LessonStatus } from '../lesson.js'
 import { nearDuplicateTags, SIMILAR_MIN, similarPairs } from '../similarity.js'
@@ -90,7 +91,7 @@ export interface Sync { state: 'idle' | 'pulling' | 'done' | 'failed'; at: strin
  */
 export function createSync(
   store: StoreConfig,
-  pull: () => Promise<void> = () => runGit(store.path, ['pull']).then(() => undefined),
+  pull: () => Promise<void> = () => pullLibrary(store.path, runGit),
   runGit: RemoteGit = backgroundGit,
 ): { status(): Sync; start(): Promise<void> } {
   let sync: Sync = { state: 'idle', at: null, error: null }

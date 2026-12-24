@@ -151,6 +151,76 @@ describe('a push that failed is made good by the retry', () => {
   }, 20_000)
 })
 
+describe('two machines, and a push that failed', () => {
+  const other = { ...lesson, id: 'other' }, third = { ...lesson, id: 'third' }
+  /** What another machine does: its own clone, one lesson pushed. */
+  async function otherMachine(l: Lesson) {
+    const dir = join(root, 'machine2')
+    await simpleGit().clone(remote, dir)
+    await new GitStore(dir, 'lessons', remote).write(l)
+  }
+  // git's own default is unset; Git for Windows sets pull.rebase to false in its system config
+  const gitconfig = (extra: string) => writeFile(join(root, '.gitconfig'), `[user]\n\tname = test\n\temail = test@test\n${extra}`)
+
+  it.each([['unset', ''], ['pull.rebase true', '[pull]\n\trebase = true\n'], ['pull.ff only', '[pull]\n\tff = only\n']])('no lesson is lost when the next write has to join both sides (%s)', async (_n, extra) => {
+    await gitconfig(extra)
+    const store = new GitStore(work, 'lessons', remote, failFirstPush())
+    await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
+    await otherMachine(other)
+    await store.write(third)
+    expect(await onRemote()).toEqual(expect.arrayContaining(['lessons/kept.md', 'lessons/other.md', 'lessons/third.md']))
+  }, 20_000)
+
+  it('a pull that conflicts fails, keeps the unpushed lesson, and leaves no half merge', async () => {
+    const store = new GitStore(work, 'lessons', remote, failFirstPush())
+    await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
+    await otherMachine({ ...lesson, body: 'Another text for the same id.' })
+    await expect(store.list()).rejects.toThrow(/could not pull/)
+    expect(existsSync(join(work, '.git', 'MERGE_HEAD'))).toBe(false)
+    expect(await readFile(join(work, 'lessons', 'kept.md'), 'utf8')).toContain('Keep the lesson.')
+    expect((await simpleGit(work).status()).ahead).toBe(1)
+  }, 20_000)
+
+  it('the repair does not reset a branch with a commit that only this clone has', async () => {
+    const store = new GitStore(work, 'lessons', remote, failFirstPush())
+    await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
+    await simpleGit(work).raw(['branch', '--unset-upstream']) // the pull now fails for want of an upstream
+    await expect(store.list()).rejects.toThrow(/could not pull/)
+    expect(existsSync(join(work, 'lessons', 'kept.md'))).toBe(true)
+  }, 20_000)
+
+  it('Sync now fails when the remote refuses the push, and makes no new branch there', async () => {
+    await gitconfig('[push]\n\tdefault = current\n')
+    await simpleGit(work).raw(['branch', '-m', 'main', 'master'])
+    await simpleGit(work).commit('ahead', [], { '--allow-empty': null })
+    await otherMachine(other)
+    await expect(pushIfAhead(work)).rejects.toThrow(/rejected|fetch first/)
+    expect((await simpleGit(remote).branchLocal()).all).toEqual(['main'])
+  }, 20_000)
+
+  it('store init refuses a clone that was stopped before it wrote its files', async () => {
+    await otherMachine(other)
+    const path = join(root, 'half')
+    await simpleGit().clone(remote, path, ['--no-checkout'])
+    const init = () => initStore({ home: join(root, 'home'), repo: remote, path, log: () => {} })
+    await expect(init()).rejects.toThrow(/lacks 1 file.*other\.md.*git restore/s)
+    expect(await onRemote()).toContain('lessons/other.md')
+    await simpleGit(path).raw(['restore', '--staged', '--worktree', '.']) // the advice works
+    await init()
+    expect(await onRemote()).toContain('lessons/other.md')
+  }, 20_000)
+
+  it('store init takes in a library that came after an empty clone was made', async () => {
+    const path = join(root, 'early'), bare = join(root, 'late.git')
+    await simpleGit().init(['--bare', '--initial-branch=main', bare])
+    await simpleGit().clone(bare, path)
+    await simpleGit(work).push(bare, 'main')
+    await initStore({ home: join(root, 'home'), repo: bare, path, log: () => {} })
+    const log = await simpleGit(bare).raw(['log', '--format=%s', 'main'])
+    expect(log.trim().split('\n')).toEqual(['lessons: initialise the library', 'init'])
+  }, 20_000)
+})
+
 describe('the library, when the remote never answers', () => {
   it('a background sync ends as failed', async () => {
     await goSilent()

@@ -6,7 +6,8 @@ import { simpleGit } from 'simple-git'
 import { LocalStore } from './store/local.js'
 import { parseLesson } from './lesson.js'
 import type { StoreConfig } from './store/types.js'
-import { FIRST_CONTACT_MS, GitTimeout, pushHead, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
+import { FIRST_CONTACT_MS, GitTimeout, REMOTE_GIT_MS, remoteGit, type RemoteGit } from './remote-git.js'
+import { checkoutRemoteBranch, pullLibrary, pushHead } from './store/remote.js'
 
 const run = promisify(execFile)
 const exists = (p: string) => access(p).then(() => true, () => false)
@@ -175,11 +176,23 @@ export async function initStore(o: InitOptions): Promise<StoreConfig> {
 
   const git = simpleGit(o.path)
   // no commits anywhere: a freshly created repo (git exits silently non-zero on an unborn HEAD)
-  const empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
+  let empty = (await git.raw(['rev-list', '-n', '1', '--all'])).trim() === ''
   // An earlier run can have committed here and then failed to push, so the remote can still be empty.
   const remoteEmpty = found ? (await runGit(o.path, ['ls-remote', '--heads', 'origin'])).trim() === '' : empty
-  if (empty) await git.raw(['checkout', '-q', '-B', 'main'])
-  else if (!remoteEmpty) await runGit(o.path, ['pull'])
+  if (empty && !remoteEmpty) {
+    // cloned while the remote was empty, or stopped early; the library has come since
+    if (!(await checkoutRemoteBranch(o.path, runGit))) throw new Error(`could not check out the library in ${o.path} — delete that folder and run this again`)
+    empty = false
+  } else if (empty) await git.raw(['checkout', '-q', '-B', 'main'])
+  else {
+    // A clone that was stopped before it wrote its files looks like one whose lessons were all deleted.
+    const missing = (await git.raw(['diff', '--name-only', '--diff-filter=D', 'HEAD'])).split('\n').filter(Boolean)
+    if (missing.length) {
+      throw new Error(`${o.path} lacks ${missing.length} file(s) that its last commit has, such as ${missing[0]}. ` +
+        `It may be a clone that was stopped. Run \`git restore --staged --worktree .\` in it, then run this again.`)
+    }
+    if (!remoteEmpty) await pullLibrary(o.path, runGit)
+  }
 
   const lessonsDir = join(o.path, 'lessons')
   const toCommit: string[] = []

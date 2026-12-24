@@ -1,7 +1,8 @@
 import { isAbsolute, join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import type { StoreConfig } from './store/types.js'
-import { backgroundGit, pushHead, type RemoteGit } from './remote-git.js'
+import { backgroundGit, type RemoteGit } from './remote-git.js'
+import { pushHead } from './store/remote.js'
 
 /** A browsable web link for the library's remote, or null when there is none to show. */
 export function libraryUrl(store: StoreConfig): string | null {

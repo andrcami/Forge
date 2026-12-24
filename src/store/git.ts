@@ -3,7 +3,8 @@ import { simpleGit, type SimpleGit } from 'simple-git'
 import { LocalStore } from './local.js'
 import type { LessonStore, MergeResult } from './types.js'
 import type { Lesson } from '../lesson.js'
-import { GitTimeout, pushHead, remoteGit, type RemoteGit } from '../remote-git.js'
+import { GitTimeout, remoteGit, type RemoteGit } from '../remote-git.js'
+import { checkoutRemoteBranch, pullLibrary, pushHead } from './remote.js'
 
 /**
  * Wraps LocalStore with git sync: pull before a read so the library is current,
@@ -28,37 +29,14 @@ export class GitStore implements LessonStore {
   private async pull(): Promise<void> {
     if (!this.remote) return
     try {
-      await this.remoteRun(this.repoDir, ['pull'])
+      await pullLibrary(this.repoDir, this.remoteRun)
     } catch (e) {
       // a remote that does not answer will not answer the fetch either
-      if (!(e instanceof GitTimeout) && await this.recoverBrokenCheckout()) return
+      if (!(e instanceof GitTimeout) && await checkoutRemoteBranch(this.repoDir, this.remoteRun)) return
       throw new Error(
         `could not pull the lesson library — resolve this before writing, or the ` +
         `next push will conflict: ${(e as Error).message}`,
       )
-    }
-  }
-
-  /**
-   * A fresh clone can land with no commits and no branch tracking a remote
-   * ref — e.g. the bare remote's HEAD symref points at a branch (named per
-   * whichever machine's init.defaultBranch initialized it) that was never
-   * pushed, so the clone's checkout fails silently and `git pull` has no
-   * upstream to resolve. If exactly one remote branch exists, that's
-   * unambiguous: fetch and check it out rather than erroring on a state
-   * every other GitStore operation would also hit.
-   */
-  private async recoverBrokenCheckout(): Promise<boolean> {
-    try {
-      await this.remoteRun(this.repoDir, ['fetch', 'origin'])
-      const branches = await this.git.branch(['-r'])
-      const remoteBranches = branches.all.filter(b => b !== 'origin/HEAD')
-      if (remoteBranches.length !== 1) return false
-      const name = remoteBranches[0].replace(/^origin\//, '')
-      await this.git.checkout(['-B', name, '--track', `origin/${name}`])
-      return true
-    } catch {
-      return false
     }
   }
 

@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { simpleGit } from 'simple-git'
 import { withNoCwdExe } from './child-env.js'
 import { systemRoot } from './dashboard/system-root.js'
 
@@ -58,7 +57,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
     const group = !windows && ownGroup
     const child = spawn('git', args, { cwd, windowsHide: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv() })
     let stdout = '', stderr = '', timedOut = false, exited = false
-    let last: NodeJS.Timeout | undefined
+    let last: NodeJS.Timeout | undefined, output: NodeJS.Timeout | undefined
     child.stdout.setEncoding('utf8').on('data', d => { stdout += d })
     child.stderr.setEncoding('utf8').on('data', d => { stderr += d })
 
@@ -78,11 +77,17 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
       last = setTimeout(() => { if (!windows) signal('SIGKILL'); finish(null) }, STOP_MS)
     }, timeoutMs)
 
+    // Ctrl+C does not reach a group of its own: do not leave it behind when Forge ends.
+    const onExit = () => signal('SIGTERM')
+    if (group) process.once('exit', onExit)
+
     let settled = false
     const finish = (code: number | null) => {
       if (settled) return
       settled = true
       if (timedOut && group) signal('SIGKILL') // a helper that ignored SIGTERM
+      clearTimeout(output)
+      process.off('exit', onExit)
       clearTimeout(limit)
       clearTimeout(last)
       child.stdout.destroy()
@@ -97,6 +102,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
     child.on('error', e => {
       if (settled) return
       settled = true
+      process.off('exit', onExit)
       clearTimeout(limit)
       clearTimeout(last)
       reject(new Error(cwd !== undefined && !existsSync(cwd) ? `the folder ${cwd} does not exist` : `could not run git: ${e.message}`))
@@ -105,25 +111,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
     child.on('exit', code => {
       exited = true
       if (!timedOut) clearTimeout(limit) // done in time, even when a helper still holds the pipe
-      setTimeout(() => finish(code), OUTPUT_MS)
+      output = setTimeout(() => finish(code), OUTPUT_MS)
     })
   })
-}
-
-/**
- * Pushes HEAD to the branch it tracks. A bare `git push` relies on push.default
- * and a local branch name that matches its upstream — neither holds when the
- * clone's default branch (e.g. "master", per the user's init.defaultBranch)
- * differs from the remote's branch (e.g. "main"), which git then refuses as
- * ambiguous. Naming the upstream's branch sidesteps that.
- */
-export async function pushHead(repoDir: string, runGit: RemoteGit): Promise<void> {
-  try {
-    const upstream = await simpleGit(repoDir).raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
-    const branch = upstream.trim().split('/').slice(1).join('/')
-    await runGit(repoDir, ['push', 'origin', `HEAD:refs/heads/${branch}`])
-  } catch (e) {
-    if (e instanceof GitTimeout) throw e // a second push would only wait again
-    await runGit(repoDir, ['push'])
-  }
 }
