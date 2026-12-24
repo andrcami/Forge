@@ -605,7 +605,8 @@ describe('forge dashboard (CLI)', () => {
     })
     return { out, err, opened, stop, done }
   }
-  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = 5000): Promise<T> {
+  // Windows starts servers and processes more slowly (see testTimeout in vitest.config.ts)
+  async function until<T>(fn: () => Promise<T | null | false | undefined>, ms = process.platform === 'win32' ? 15_000 : 5000): Promise<T> {
     const end = Date.now() + ms
     for (;;) {
       const v = await fn()
@@ -614,6 +615,9 @@ describe('forge dashboard (CLI)', () => {
       await new Promise(r => setTimeout(r, 20))
     }
   }
+  // main() writes dashboard.json, then releases its lock, then prints the ready line:
+  // a test that reads the output must wait for the line, not only for the file.
+  const readyLine = (a: { out: string[] }) => until(async () => a.out.find(l => l.startsWith('Forge dashboard: ')))
   const runningUp = () => until(async () => {
     const r = await readRunning(home)
     return r && r.pid === process.pid && (await isHealthy(r.url)) ? r : null
@@ -622,7 +626,7 @@ describe('forge dashboard (CLI)', () => {
   it('writes the running file while it runs and removes it after', async () => {
     const a = run(['--no-open'])
     const info = await runningUp()
-    expect(info.url).toBe(a.out.join('\n').match(/Forge dashboard: (\S+)/)![1])
+    expect(info.url).toBe((await readyLine(a)).slice('Forge dashboard: '.length))
     a.stop()
     expect(await a.done).toBe(0)
     expect(await readRunning(home)).toBeNull()
@@ -649,6 +653,7 @@ describe('forge dashboard (CLI)', () => {
       await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), bad)
       const a = run(['--no-open'])
       const info = await runningUp()
+      await readyLine(a)
       expect(a.out.join('\n')).toMatch(/^Forge dashboard: http:\/\/127\.0\.0\.1:\d+\/\?t=/m)
       expect(info.url).not.toContain(':1/')
       a.stop()
@@ -672,6 +677,7 @@ describe('forge dashboard (CLI)', () => {
       await writeFile(join(home, '.claude', 'forge', 'dashboard.json'), JSON.stringify({ url: staleUrl, pid: process.pid, startedAt: '2026-12-20T00:00:00.000Z' }))
       const a = run(['--no-open'])
       const info = await runningUp()
+      await readyLine(a)
       expect(a.out.join('\n')).not.toContain('already running')
       expect(info.url).not.toBe(staleUrl)
       expect(info.startedAt).not.toBe('2026-12-20T00:00:00.000Z')
@@ -696,6 +702,7 @@ describe('forge dashboard (CLI)', () => {
       return r && r.url !== first.url ? r : null
     })
     expect(new URL(second.url).port).toBe(String(freePort))
+    await readyLine(b)
     expect(b.out.join('\n')).not.toContain('already running')
     b.stop()
     expect(await b.done).toBe(0)

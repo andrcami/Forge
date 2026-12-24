@@ -76,8 +76,8 @@ Optimise run). Add a spec when a change touches them.
 ## Before the PR
 
 1. `/forge:review` passes for this `HEAD` (`forge review status`).
-2. `npm run verify` green locally (3 tests fail on Windows only — see
-   `docs/context/status.md`; CI on Ubuntu is the reference).
+2. `npm run verify` green locally, on Windows and Ubuntu; CI on Ubuntu is the
+   reference.
 3. A change to `skills/`, `references/`, `hooks/` or `evals/` has a fresh eval
    receipt (`run-evals` skill).
 4. New or changed flows have their test; the map above is current.
@@ -95,6 +95,8 @@ Optimise run). Add a spec when a change touches them.
      Prune stale lines in the same pass as you add new ones. -->
 
 - Wait for the loaded data, not a static heading, before a layout or axe check: tab headings render before `/api` data (dashboard-e2e review).
+- Pass an external CLI (`gh`, `claude`) in through `CliIO` in a test; a stub on PATH does not replace `gh.exe` on Windows (fix-windows-tests).
+- Wait for the `Forge dashboard:` line before you read the CLI output: `main()` prints it after it writes `dashboard.json` (fix-windows-tests).
 
 Rules (confirmed in the library):
 
