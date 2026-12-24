@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.5: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.6: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -72,25 +72,26 @@
   one refused command held 16 files, 15 were written again, and the summary
   listed all 16 from memory. Four eval checks accept more correct wordings
   (PR #84, 0.26.4).
-
-## In flight
-
-- `companion-upgrade-fixes` (0.26.5) — the open findings of review 62dac12.
-  One install or upgrade at a time on a machine, CLI and dashboard together
+- Companion upgrade fixes (PR #85, 0.26.5): one install or upgrade at a time on
+  a machine, CLI and dashboard together
   (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
   and git (`src/run-program.ts`, shared with `src/remote-git.ts`). Install of
   superpowers adds the official marketplace when it is not there. An error says
   so when a failed re-pin left the plugin uninstalled. The Companions tab
   announces installs, keeps focus, and has no primary button per row.
 
+## In flight
+
+- `old-skill-notice-lockfile` (0.26.6) — checked: `forge review mark` adds the
+  old-skill notice on a lockfile-only diff that `security` reviewed. A security
+  skill from before 0.24.0 has no supply chain row, so there nobody reviews such
+  a diff; the saved report now says that and names the refresh.
+
 ## Next
 
 Open follow-ups, in priority order.
 
-1. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
-   that the "predates the framework sections" notice prints when a
-   lockfile-only diff runs the `security` reviewer, after `5771d32`.
-2. **Widened eval checks: open review findings** (review 3e37068). Each fix
+1. **Widened eval checks: open review findings** (review 3e37068). Each fix
    changes a digested file, so it needs a full eval run. No real run produced
    these wordings; the reviewer made them up.
    - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch
