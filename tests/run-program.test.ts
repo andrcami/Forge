@@ -1,0 +1,33 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { isAlive } from '../src/file-lock.js'
+import { runProgram } from '../src/run-program.js'
+
+let dir: string
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'forge-run-')) })
+afterEach(async () => { await rm(dir, { recursive: true, force: true, maxRetries: 5 }) })
+const node = (code: string, timeoutMs = 20_000) => runProgram('demo', process.execPath, ['-e', code], { cwd: dir, timeoutMs })
+
+describe('runProgram', () => {
+  it('gives stdout, and names the program and the end of its output on an error', async () => {
+    expect(await node('console.log("hi")')).toBe('hi\n')
+    await expect(node('console.error("bad news"); process.exit(3)')).rejects.toThrow('demo exited with code 3: bad news')
+  })
+
+  it('rejects when the program does not exist', async () => {
+    await expect(runProgram('demo', join(dir, 'nope'), [], { cwd: dir, timeoutMs: 5000 })).rejects.toThrow(/ENOENT/)
+  })
+
+  it('at the time limit ends the programs that its program started too', async () => {
+    const pidFile = join(dir, 'pid')
+    // the grandchild is the one a plain kill leaves running; on Windows node would end it with its parent, unless detached
+    const run = node(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform === 'win32' }); require('fs').writeFileSync('pid', String(c.pid)); setInterval(() => {}, 1000)`, 3000)
+    await expect(run).rejects.toThrow(/^demo timed out after 3s$/)
+    expect(existsSync(pidFile)).toBe(true)
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    await expect.poll(() => isAlive(pid), { timeout: 5000 }).toBe(false)
+  }, 20_000)
+})

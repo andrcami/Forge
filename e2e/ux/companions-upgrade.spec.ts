@@ -10,7 +10,7 @@ import { openDashboard, showTab, sidewaysOverflow, TABS, THEMES, WIDTHS } from '
 // (current and no button after a done run, still behind after a warn run).
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 const COMPANIONS = TABS.find(t => t.id === 'companions')!
-type Outcome = 'done' | 'still behind'
+type Outcome = 'done' | 'still behind' | 'failed'
 
 async function fakeUpgrade(page: Page, outcome: Outcome) {
   let answered = false
@@ -29,6 +29,7 @@ async function fakeUpgrade(page: Page, outcome: Outcome) {
   })
   await page.route(/\/api\/companions\/upgrade$/, route => {
     answered = true
+    if (outcome === 'failed') return route.fulfill({ status: 502, json: { error: `$ claude plugin update ${name}\nclaude exited with code 1: boom` } })
     return route.fulfill({
       json: outcome === 'done'
         ? { ok: true, level: 'done', message: 'Now at v1.0.0. Start a new Claude Code session to load it.', output: `$ claude plugin update ${name}\nUpdated.`, row: null }
@@ -140,7 +141,21 @@ test('an upgrade the server no longer offers (409 not-offered) shows its words',
   await expect(card(page).getByText(/Another install or upgrade is running/)).toHaveCount(0)
 })
 
-for (const outcome of ['done', 'still behind'] as const) {
+test('a failed Install says Install, not Upgrade', async ({ page }) => {
+  await fakeUpgrade(page, 'failed')
+  await page.route(/\/api\/overview$/, async route => {
+    const o = await (await route.fetch()).json()
+    Object.assign(o.companions[0], { state: 'missing', installed: null, offered: true, action: 'Install' })
+    await route.fulfill({ json: o })
+  })
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  await page.locator('[data-companion]').first().getByRole('button', { name: 'Install' }).click()
+  await expect(card(page).getByText(/^Install failed\./)).toBeVisible()
+  await expect(page.locator('#companion-status')).toHaveText(/: Install failed\.$/)
+})
+
+for (const outcome of ['done', 'still behind', 'failed'] as const) {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
       test(`the companions card after an upgrade (${outcome}) fits and passes axe — ${theme}, ${width}px`, async ({ page }) => {
@@ -153,7 +168,7 @@ for (const outcome of ['done', 'still behind'] as const) {
         const results0 = await new AxeBuilder({ page }).include('#companions-card').withTags(TAGS).analyze()
         expect(results0.violations.map(v => `${v.id}: ${v.nodes[0]?.target.join(' ')}`), 'before upgrade').toEqual([])
         await first.getByRole('button', { name: 'Upgrade' }).click()
-        await expect(card(page).getByText(outcome === 'done' ? /^Now at / : /^The upgrade ran, but /)).toBeVisible()
+        await expect(card(page).getByText(outcome === 'done' ? /^Now at / : outcome === 'failed' ? /^Upgrade failed\./ : /^The upgrade ran, but /)).toBeVisible()
         if (outcome === 'done') {
           await expect(first.getByRole('button', { name: 'Upgrade' })).toHaveCount(0)
           await expect(first.locator('.pill', { hasText: 'current' })).toBeVisible()

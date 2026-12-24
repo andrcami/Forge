@@ -32,6 +32,7 @@ re-litigate these in code.
 
 - **Owns:** `src/cli.ts` and the CLI modules (`blueprint`, `state`, `adopt`,
   `review`, `scorers`, `judge`, `setup`, `projects`, `config`, `companions`,
+  `install-lock`, `run-program`,
   `explainer`, `skill-results`, `pin-check`), `bin/forge`, and
   `src/dashboard/` (server, data, launcher, running, optimise, shortcut).
 - **Contracts:**

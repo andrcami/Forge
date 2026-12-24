@@ -7,7 +7,7 @@
  * Installing runs the steps the reference file fixes, through the claude CLI
  * with no shell, so nothing a caller sends ends up on a command line.
  */
-import { execFile, spawn } from 'node:child_process'
+import { execFile, type spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from './pin-check.js'
+import { runProgram } from './run-program.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -133,8 +134,8 @@ export function gitCheckoutHead(home: string = homedir()): CheckoutHead {
  * That covers a tag moved between the check and the fetch, and a marketplace
  * that was already added from another ref.
  */
-export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync = gitLsRemoteAsync, checkoutHead: CheckoutHead = gitCheckoutHead()): Promise<string> {
-  await checkPin(p, lsRemote)
+export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: LsRemoteAsync = gitLsRemoteAsync, checkoutHead: CheckoutHead = gitCheckoutHead(), pinFile?: string): Promise<string> {
+  await checkPin(p, lsRemote, pinFile)
   const out: string[] = []
   for (const [i, step] of p.install.entries()) {
     const line = `$ claude ${step.join(' ')}`
@@ -158,19 +159,8 @@ export async function installOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
 }
 
 /** The real `claude` runner, or null when no claude binary is found. Two minutes a step. */
-export function cliRunner(deps: ClaudeBinDeps = systemDeps, spawnFn: typeof spawn = spawn, timeoutMs = 120_000): RunCli | null {
+export function cliRunner(deps: ClaudeBinDeps = systemDeps, spawnFn?: typeof spawn, timeoutMs = 120_000): RunCli | null {
   const bin = resolveClaudeBin(deps)
   if (!binExists(bin, deps)) return null
-  return args => new Promise<string>((resolve, reject) => {
-    const child = spawnFn(bin, args, { cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    let stdout = '', stderr = '', settled = false
-    const finish = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f() } }
-    const timer = setTimeout(() => { child.kill(); finish(() => reject(new Error(`claude timed out after ${Math.round(timeoutMs / 1000)}s`))) }, timeoutMs)
-    child.stdout?.setEncoding('utf8').on('data', (d: string) => { stdout += d })
-    child.stderr?.setEncoding('utf8').on('data', (d: string) => { stderr += d })
-    child.on('error', err => finish(() => reject(err)))
-    child.on('close', code => finish(() => code === 0
-      ? resolve(stdout)
-      : reject(new Error(`exited with code ${code}: ${(stderr || stdout).trim().slice(-500)}`))))
-  })
+  return args => runProgram('claude', bin, args, { cwd: tmpdir(), spawnFn, timeoutMs })
 }

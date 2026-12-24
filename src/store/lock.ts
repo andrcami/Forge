@@ -45,14 +45,20 @@ export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>
   return withLock(path, work, waitMs)
 }
 
-/** The same for a lock file at `path`: setup takes one beside the folder while there is no clone in it yet. */
-export async function withLock<T>(path: string, work: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
+/**
+ * The same for a lock file at `path`: setup takes one beside the folder while
+ * there is no clone in it yet. With `refuse`, a lock that is held ends the call
+ * at once with that error.
+ */
+export async function withLock<T>(path: string, work: () => Promise<T>, wait: number | { refuse: () => Error } = WAIT_MS): Promise<T> {
+  const waitMs = typeof wait === 'number' ? wait : WAIT_MS
   const from = Date.now()
   let refusedAt: number | null = null
   let told = false
   for (;;) {
     try {
       if (await acquireLock(path)) break
+      if (typeof wait !== 'number') throw wait.refuse()
       refusedAt = null
     } catch (e) {
       if (!['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e

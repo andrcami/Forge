@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.4: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.5: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -67,15 +67,21 @@
   the error names the file to delete (PR #83, 0.26.3).
 - CI on Ubuntu: `npm run verify`, `npm run eval:receipt`, plugin manifest
   validation, skill checks.
+- Build checks its files on disk before the handoff and on a resume, and writes
+  each file with its own Write call. Cause of the lost `docs/context/status.md`:
+  one refused command held 16 files, 15 were written again, and the summary
+  listed all 16 from memory. Four eval checks accept more correct wordings
+  (PR #84, 0.26.4).
 
 ## In flight
 
-- `eval-checks-build-drop` (0.26.4) — build checks its files on disk before the
-  handoff and on a resume, and writes each file with its own Write call. Cause
-  of the lost `docs/context/status.md`: one refused command held 16 files, 15
-  were written again, and the summary listed all 16 from memory. Four eval
-  checks accept more correct wordings: `run-tracker`, `harvest-lessons`,
-  `card-refund-match` and `stock-holds`.
+- `companion-upgrade-fixes` (0.26.5) — the open findings of review 62dac12.
+  One install or upgrade at a time on a machine, CLI and dashboard together
+  (`src/install-lock.ts`). A timeout ends the whole process tree of npx, claude
+  and git (`src/run-program.ts`, shared with `src/remote-git.ts`). Install of
+  superpowers adds the official marketplace when it is not there. An error says
+  so when a failed re-pin left the plugin uninstalled. The Companions tab
+  announces installs, keeps focus, and has no primary button per row.
 
 ## Next
 
@@ -84,32 +90,7 @@ Open follow-ups, in priority order.
 1. **Old-skill notice on a lockfile-only diff (PR #61 minor)** — re-check
    that the "predates the framework sections" notice prints when a
    lockfile-only diff runs the `security` reviewer, after `5771d32`.
-2. **Companion upgrade: open review SUGGESTs** (review 62dac12, line numbers of
-   541795a):
-   - A plugin whose re-pin fails after `marketplace remove` stays removed, and
-     the error does not say so. Install on the reloaded page restores it.
-   - Install for superpowers fails on a machine without the
-     `claude-plugins-official` marketplace: the first step is
-     `marketplace update`.
-   - On Windows a timeout stops only the first process of `npx`
-     (`src/companion-upgrade.ts:197`).
-   - `installOptional` names `optional-plugins.json` when a companion's tag
-     moves between the two pin checks (`src/companion-upgrade.ts:325`).
-   - A CLI upgrade and a dashboard upgrade of one skill at the same moment share
-     one checkout folder; the lock covers the dashboard only.
-   - Tests to add: a skill upgrade through the API and the CLI (`runGit` and
-     `npxDir` are not injectable there), the real `gitRunner`, the `npxRunner`
-     timeout, the lock after a failed run, Install refused with 409 while an
-     upgrade runs (server), and axe on the failed row.
-   - "Installed" and "Install failed" of an optional plugin are not announced to
-     screen readers; the upgrade results are.
-   - Card details: the output `pre` takes no keyboard focus, "Upgrade failed"
-     also shows for Install, the stacked result is bold under 700px, and the
-     Help list and glossary use old state words.
-3. **Optional plugins card shows one primary button per Install row**, against
-   "one ember accent per card" (`DESIGN.md`). It predates the companion upgrade.
-
-4. **Widened eval checks: open review findings** (review 3e37068). Each fix
+2. **Widened eval checks: open review findings** (review 3e37068). Each fix
    changes a digested file, so it needs a full eval run. No real run produced
    these wordings; the reviewer made them up.
    - WARN `stock-holds/expect.json:62`: the "remove … also/even … fail" branch

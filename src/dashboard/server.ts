@@ -17,7 +17,8 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
-import { upgradeCompanion, upgradeLabel, upgradeOffered, type RunNpx } from '../companion-upgrade.js'
+import { upgradeCompanion, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
+import { INSTALL_RUNNING, InstallRunning, withInstallLock } from '../install-lock.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
 import { libraryUrl, parseSwitch, pushIfAhead } from '../library.js'
@@ -54,6 +55,9 @@ export interface DashboardDeps {
   runCli?: RunCli | null
   /** runs `npx` for a companion skill's upgrade steps; null or absent → Upgrade disabled for skills */
   runNpx?: RunNpx | null
+  /** injected in tests; git for a skill's checkout, and the folder it is made in */
+  runGit?: RunGit
+  npxDir?: string
   /** injected in tests; the Forge root that holds references/optional-plugins.json */
   optionalRoot?: string
   /** injected in tests; what /api/health gives as this Forge's version. null leaves it out, as 0.26.0 and older did */
@@ -93,7 +97,6 @@ interface OptimiseRun { done: number; total: number; finished: boolean; error: s
 const APPLY_RUNNING = 'an Apply is still running — try again when it is done'
 const SWITCH_RUNNING = 'the library is being switched — try again when it is done'
 const BUSY = 'work is still running here (an install, an upgrade, Optimise, Apply, or a library sync or switch)'
-const INSTALL_RUNNING = 'an install is still running — try again when it is done'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
@@ -346,9 +349,11 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       if (installing) throw new HttpError(409, INSTALL_RUNNING)
       installing = true
       try {
-        const output = await installOptional(plugin, deps.runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home))
+        const runCli = deps.runCli
+        const output = await withInstallLock(deps.home, () => installOptional(plugin, runCli, deps.lsRemote ?? gitLsRemoteAsync, deps.checkoutHead ?? gitCheckoutHead(deps.home)))
         return json(res, 200, { ok: true, output, row: optional().find(r => r.name === name) ?? null })
       } catch (e) {
+        if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING) // the CLI runs one
         return json(res, 502, { error: message(e) })
       } finally {
         installing = false
@@ -371,12 +376,13 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       }
       installing = true
       try {
-        const outcome = await upgradeCompanion(entry, {
-          runCli: deps.runCli ?? null, runNpx: deps.runNpx ?? null,
+        const outcome = await withInstallLock(deps.home, () => upgradeCompanion(entry, {
+          runCli: deps.runCli ?? null, runNpx: deps.runNpx ?? null, runGit: deps.runGit, npxDir: deps.npxDir,
           lsRemote: deps.lsRemote ?? gitLsRemoteAsync, checkoutHead: deps.checkoutHead ?? gitCheckoutHead(deps.home),
-        }, () => companions().find(r => r.name === name))
+        }, () => companions().find(r => r.name === name)))
         return json(res, 200, { ok: true, ...outcome })
       } catch (e) {
+        if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING)
         return json(res, 502, { error: message(e) })
       } finally {
         installing = false
