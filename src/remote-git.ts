@@ -51,6 +51,40 @@ export type RemoteGit = (cwd: string | undefined, args: string[], timeoutMs?: nu
 export const remoteGit: RemoteGit = (cwd, args, timeoutMs) => runRemote(cwd, args, timeoutMs, !process.stdin.isTTY)
 export const backgroundGit: RemoteGit = (cwd, args, timeoutMs) => runRemote(cwd, args, timeoutMs, true)
 
+/** Stops the git commands that run in a group of their own; one entry for each. */
+const groups = new Set<() => void>()
+let endGroups: (() => void) | null = null
+
+/**
+ * Ctrl+C and kill reach Forge, but not a git in another process group: pass
+ * them on. Node ends by itself on these signals only while nobody listens, so
+ * when no one else does, the signal is sent again after this listener is gone.
+ */
+function track(stop: () => void): () => void {
+  groups.add(stop)
+  if (!endGroups) {
+    const names = ['SIGINT', 'SIGTERM'] as const
+    const others = new Map(names.map(n => [n, process.listenerCount(n) > 0]))
+    const stopAll = () => { for (const s of groups) s() }
+    const onSignal = (name: NodeJS.Signals) => {
+      stopAll()
+      endGroups?.()
+      if (!others.get(name as 'SIGINT') && process.listenerCount(name) === 0) process.kill(process.pid, name)
+    }
+    for (const n of names) process.on(n, onSignal)
+    process.on('exit', stopAll)
+    endGroups = () => {
+      for (const n of names) process.off(n, onSignal)
+      process.off('exit', stopAll)
+      endGroups = null
+    }
+  }
+  return () => {
+    groups.delete(stop)
+    if (groups.size === 0) endGroups?.()
+  }
+}
+
 function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] === 'clone' ? FIRST_CONTACT_MS : REMOTE_GIT_MS, ownGroup: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
     const windows = process.platform === 'win32'
@@ -77,9 +111,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
       last = setTimeout(() => { if (!windows) signal('SIGKILL'); finish(null) }, STOP_MS)
     }, timeoutMs)
 
-    // Ctrl+C does not reach a group of its own: do not leave it behind when Forge ends.
-    const onExit = () => signal('SIGTERM')
-    if (group) process.once('exit', onExit)
+    const untrack = group ? track(() => signal('SIGTERM')) : () => {}
 
     let settled = false
     const finish = (code: number | null) => {
@@ -87,7 +119,7 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
       settled = true
       if (timedOut && group) signal('SIGKILL') // a helper that ignored SIGTERM
       clearTimeout(output)
-      process.off('exit', onExit)
+      untrack()
       clearTimeout(limit)
       clearTimeout(last)
       child.stdout.destroy()
@@ -97,12 +129,16 @@ function runRemote(cwd: string | undefined, args: string[], timeoutMs = args[0] 
           `git ${args[0]} did not finish in ${Math.round(timeoutMs / 1000)} s and ${exited ? 'was stopped' : 'could not be stopped, so it may still run'}. ` +
           'Check the network, and that git can sign in to the remote without asking.', exited))
       } else if (code === 0) resolve(stdout)
-      else reject(new Error(stderr.trim() || stdout.trim() || `git ${args[0]} failed (exit ${code})`))
+      else {
+        // git names a conflict on stdout, and stderr then holds only the fetch
+        const conflicts = stdout.split('\n').filter(l => l.startsWith('CONFLICT')).join('\n')
+        reject(new Error(conflicts || stderr.trim() || stdout.trim() || `git ${args[0]} failed (exit ${code})`))
+      }
     }
     child.on('error', e => {
       if (settled) return
       settled = true
-      process.off('exit', onExit)
+      untrack()
       clearTimeout(limit)
       clearTimeout(last)
       reject(new Error(cwd !== undefined && !existsSync(cwd) ? `the folder ${cwd} does not exist` : `could not run git: ${e.message}`))

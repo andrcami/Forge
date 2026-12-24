@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createServer, type Server, type Socket } from 'node:net'
 import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -115,6 +117,22 @@ describe('remoteGit, the edges', () => {
   }, 20_000)
 })
 
+describe.runIf(process.platform === 'linux')('Ctrl+C while a git command hangs', () => {
+  it.each([['with no other listener', '', null], ['with a listener of its own, which decides the end', "let n = 0; process.on('SIGINT', () => { n++; setTimeout(() => process.exit(6 + n), 200) });", 7]])('ends git too, %s', async (_n, listener, code) => {
+    await goSilent()
+    const file = join(root, 'run.mts')
+    await writeFile(file, `import { backgroundGit } from '${pathToFileURL(join(process.cwd(), 'src', 'remote-git.ts')).href}'
+backgroundGit('${work}', ['pull'], 60000).catch(() => {})
+${listener}`)
+    const child = spawn(process.execPath, ['--import', pathToFileURL(join(process.cwd(), 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href, file], { stdio: 'inherit' })
+    const ended = new Promise(r => child.on('exit', (c, s) => r(c ?? s)))
+    await expect.poll(() => connections, { timeout: 10_000 }).toBeGreaterThan(0)
+    child.kill('SIGINT')
+    expect(await ended).toBe(code ?? 'SIGINT')
+    await helpersGone()
+  }, 20_000)
+})
+
 describe('a push that failed is made good by the retry', () => {
   it('the same lesson write again pushes the commit it left', async () => {
     const run = failFirstPush()
@@ -175,7 +193,7 @@ describe('two machines, and a push that failed', () => {
     const store = new GitStore(work, 'lessons', remote, failFirstPush())
     await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
     await otherMachine({ ...lesson, body: 'Another text for the same id.' })
-    await expect(store.list()).rejects.toThrow(/could not pull/)
+    await expect(store.list()).rejects.toThrow(/could not pull.*CONFLICT.*kept\.md/s)
     expect(existsSync(join(work, '.git', 'MERGE_HEAD'))).toBe(false)
     expect(await readFile(join(work, 'lessons', 'kept.md'), 'utf8')).toContain('Keep the lesson.')
     expect((await simpleGit(work).status()).ahead).toBe(1)
@@ -187,6 +205,15 @@ describe('two machines, and a push that failed', () => {
     await simpleGit(work).raw(['branch', '--unset-upstream']) // the pull now fails for want of an upstream
     await expect(store.list()).rejects.toThrow(/could not pull/)
     expect(existsSync(join(work, 'lessons', 'kept.md'))).toBe(true)
+  }, 20_000)
+
+  it.each([['a detached HEAD', ['checkout', '-q', '--detach', 'origin/main']], ['another branch', ['checkout', '-q', '-b', 'side', '--no-track', 'origin/main']]])('the repair keeps an unpushed lesson that is on a branch not checked out: %s', async (_n, args) => {
+    const store = new GitStore(work, 'lessons', remote, failFirstPush())
+    await expect(store.write(lesson)).rejects.toThrow(/not pushed/)
+    const kept = (await simpleGit(work).raw(['rev-parse', 'main'])).trim()
+    await simpleGit(work).raw(args)
+    await expect(store.write(third)).rejects.toThrow(/could not pull/)
+    expect((await simpleGit(work).raw(['rev-parse', 'main'])).trim()).toBe(kept)
   }, 20_000)
 
   it('Sync now fails when the remote refuses the push, and makes no new branch there', async () => {
@@ -205,7 +232,11 @@ describe('two machines, and a push that failed', () => {
     const init = () => initStore({ home: join(root, 'home'), repo: remote, path, log: () => {} })
     await expect(init()).rejects.toThrow(/lacks 1 file.*other\.md.*git restore/s)
     expect(await onRemote()).toContain('lessons/other.md')
-    await simpleGit(path).raw(['restore', '--staged', '--worktree', '.']) // the advice works
+    // the advice works, and leaves an edit alone
+    await writeFile(join(path, 'note.md'), 'mine')
+    await writeFile(join(root, 'missing'), await simpleGit(path).raw(['diff', '--name-only', '--diff-filter=D', 'HEAD']))
+    await simpleGit(path).raw(['restore', '--staged', '--worktree', `--pathspec-from-file=${join(root, 'missing')}`])
+    expect(await readFile(join(path, 'note.md'), 'utf8')).toBe('mine')
     await init()
     expect(await onRemote()).toContain('lessons/other.md')
   }, 20_000)

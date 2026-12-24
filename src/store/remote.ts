@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
 import type { RemoteGit } from '../remote-git.js'
 
@@ -9,6 +9,12 @@ import type { RemoteGit } from '../remote-git.js'
  * pushed when it is not.
  */
 
+/** Whether a merge is going on in the clone. Asks git, because `.git` can be a file that names another folder. */
+async function merging(repoDir: string): Promise<boolean> {
+  const path = await simpleGit(repoDir).raw(['rev-parse', '--git-path', 'MERGE_HEAD']).then(s => s.trim(), () => '')
+  return path !== '' && existsSync(resolve(repoDir, path))
+}
+
 /**
  * Pulls with a merge, whatever pull.rebase and pull.ff say: with neither set,
  * git refuses to pull once both sides have commits, which is the normal state
@@ -16,12 +22,11 @@ import type { RemoteGit } from '../remote-git.js'
  * usable and both sides keep their commits.
  */
 export async function pullLibrary(repoDir: string, runGit: RemoteGit): Promise<void> {
-  const mergeHead = join(repoDir, '.git', 'MERGE_HEAD')
-  const before = existsSync(mergeHead)
+  const before = await merging(repoDir)
   try {
     await runGit(repoDir, ['pull', '--no-rebase', '--ff', '--no-edit'])
   } catch (e) {
-    if (!before && existsSync(mergeHead)) await simpleGit(repoDir).raw(['merge', '--abort']).catch(() => {})
+    if (!before && await merging(repoDir)) await simpleGit(repoDir).raw(['merge', '--abort']).catch(() => {})
     throw e
   }
 }
@@ -43,6 +48,10 @@ export async function pushHead(repoDir: string, runGit: RemoteGit): Promise<void
   await runGit(repoDir, branch ? ['push', 'origin', `HEAD:refs/heads/${branch}`] : ['push'])
 }
 
+/** Whether HEAD names a commit; it does not in a clone whose branch was never made. */
+export const isBorn = (repoDir: string): Promise<boolean> =>
+  simpleGit(repoDir).raw(['rev-parse', '--verify', 'HEAD']).then(() => true, () => false)
+
 /**
  * Checks out the remote's branch in a clone that has none of its own, when the
  * remote has exactly one. A fresh clone can land with no commits and no branch
@@ -50,8 +59,9 @@ export async function pushHead(repoDir: string, runGit: RemoteGit): Promise<void
  * (named per whichever machine's init.defaultBranch initialized it) that was
  * never pushed — and then `git pull` has no upstream to resolve.
  *
- * `checkout -B` resets the branch, so this refuses (false) when HEAD has a
- * commit that the remote does not have: that can be a lesson not yet pushed.
+ * `checkout -B` resets a local branch of that name, so this refuses (false) when
+ * HEAD or any local branch has a commit that the remote does not have: that can
+ * be a lesson not yet pushed. It also refuses in the middle of a merge.
  */
 export async function checkoutRemoteBranch(repoDir: string, runGit: RemoteGit): Promise<boolean> {
   const git = simpleGit(repoDir)
@@ -59,8 +69,9 @@ export async function checkoutRemoteBranch(repoDir: string, runGit: RemoteGit): 
     await runGit(repoDir, ['fetch', 'origin'])
     const names = (await git.branch(['-r'])).all.filter(b => b !== 'origin/HEAD')
     if (names.length !== 1) return false
-    const born = await git.raw(['rev-parse', '--verify', 'HEAD']).then(() => true, () => false)
-    if (born && (await git.raw(['rev-list', '-n', '1', 'HEAD', '--not', '--remotes=origin'])).trim() !== '') return false
+    const head = await isBorn(repoDir) ? ['HEAD'] : []
+    if ((await git.raw(['rev-list', '-n', '1', ...head, '--branches', '--not', '--remotes=origin'])).trim() !== '') return false
+    if (await merging(repoDir)) return false
     const name = names[0]!.replace(/^origin\//, '')
     await git.checkout(['-B', name, '--track', `origin/${name}`])
     return true
