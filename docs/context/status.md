@@ -36,9 +36,11 @@
   calls it in the evals runner and `pin-check`, sets the flag on `process.env`
   in both spawning hooks, and corrects the child-env comment. `where.exe` ignores
   the flag and listed a `claude.exe` in the current folder first: `systemDeps` in
-  `src/claude-bin.ts` now runs its lookups from the temp folder. Tests plant
-  `gh.exe`, `git.exe` and `claude.exe` and fail without each fix; a new
-  `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
+  `src/claude-bin.ts` now runs its lookups from System32 (admin-only), with
+  `where.exe` named by full path. Tests plant `gh.exe` and `git.exe` (CLI,
+  lesson-checkpoint hook) and `claude.exe` (claude-bin) and fail without each
+  fix; the update-check hook, evals runner and `pin-check` have tests that the
+  flag is set before anything spawns. A new `windows` CI job runs them. The `clinic-booking` motion pattern also accepts
   `restraint first|leads|lens` as well as `Emil`.
 - `optional-about-text` (0.25.5) — the `about` text in
   `references/optional-plugins.json` now says Install checks the tag with
