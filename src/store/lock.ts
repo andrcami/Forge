@@ -1,12 +1,25 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { acquireLock, releaseLock } from '../file-lock.js'
+import { acquireLock, noteChild, releaseLock } from '../file-lock.js'
 
-/** Longer than one holder needs when the remote does not answer: a pull and a push of 2 minutes each. */
-const WAIT_MS = 300_000
+/**
+ * A change takes a few seconds. One that waits for a remote that does not answer
+ * takes minutes, and then this one would fail too. So stop before the 2 minutes
+ * that an agent's shell gives a command, and the reason is still printed.
+ */
+const WAIT_MS = 100_000
 /** Windows refuses to open a lock file that is just being deleted. Past this it is a real refusal. */
 const REFUSED_MS = 5_000
+
+const current = new AsyncLocalStorage<string>()
+
+/** For remoteGit: notes the git that runs now in the lock its caller holds, if any. */
+export function noteGit(pid: number | null): void {
+  const path = current.getStore()
+  if (path) noteChild(path, pid)
+}
 
 const pause = () => new Promise(r => setTimeout(r, 100 + Math.random() * 150))
 
@@ -18,7 +31,8 @@ const pause = () => new Promise(r => setTimeout(r, 100 + Math.random() * 150))
  *
  * Take it once around a whole change (pull, write, commit, push), not around
  * each git command. It does not nest: `work` must not call this again. The lock
- * is in the git folder, so it is never committed. Forge 0.26.2 and older, and
+ * is in the git folder, so it is never committed. It names the git that runs, so
+ * it still counts when Forge is killed and its git lives on. Forge 0.26.2 and older, and
  * git run by hand, do not know it.
  */
 export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
@@ -28,6 +42,11 @@ export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>
   } catch {
     return work() // not a clone: git says so in its own words
   }
+  return withLock(path, work, waitMs)
+}
+
+/** The same for a lock file at `path`: setup takes one beside the folder while there is no clone in it yet. */
+export async function withLock<T>(path: string, work: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
   const from = Date.now()
   let refusedAt: number | null = null
   let told = false
@@ -44,7 +63,7 @@ export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>
     if (waited > waitMs) {
       const pid = await readFile(path, 'utf8').then(t => JSON.parse(t).pid as unknown, () => null)
       throw new Error(
-        `another Forge command${typeof pid === 'number' ? ` (process ${pid})` : ''} has used the lesson library for ${Math.round(waited / 1000)} s, so this one did nothing. ` +
+        `the lesson library is in use by another Forge command${typeof pid === 'number' ? ` (now process ${pid})` : ''}. This one waited ${Math.round(waited / 1000)} s and did nothing. ` +
         `Try again. If no other Forge command runs, delete ${path}.`)
     }
     if (!told && waited > 3000) {
@@ -54,9 +73,10 @@ export async function withLibraryLock<T>(repoDir: string, work: () => Promise<T>
     await pause()
   }
   try {
-    return await work()
+    return await current.run(path, work)
   } finally {
-    await release(path)
+    // The change is made or refused by now: a lock that stays must not hide which.
+    await release(path).catch(e => { process.stderr.write(`could not delete ${path}: ${(e as Error).message}\n`) })
   }
 }
 

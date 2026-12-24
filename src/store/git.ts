@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import { LocalStore } from './local.js'
-import type { LessonStore, MergeResult, WriteResult } from './types.js'
+import type { LessonStore, MergeCheck, MergeResult, WriteResult } from './types.js'
 import type { Lesson } from '../lesson.js'
 import { GitTimeout, remoteGit, type RemoteGit } from '../remote-git.js'
 import { withLibraryLock } from './lock.js'
@@ -109,8 +109,8 @@ export class GitStore implements LessonStore {
     return this.change(() => this.local.retag(from, to), changed => `lessons: retag ${from} → ${to}\n\n${changed.join('\n')}`)
   }
 
-  merge(into: Lesson, from: string[]): Promise<MergeResult> {
-    return this.change(() => this.local.merge(into, from), result => {
+  merge(into: Lesson, from: string[], check?: MergeCheck): Promise<MergeResult> {
+    return this.change(() => this.local.merge(into, from, check), result => {
       const others = result.removed.length ? ` (merged ${result.removed.join(', ')})` : ''
       return `lessons: merge into ${result.lesson.id}${others}`
     })

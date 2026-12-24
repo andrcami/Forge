@@ -239,11 +239,12 @@ const sameTags = (x: string[], y: string[]) => JSON.stringify([...x].sort()) ===
  */
 export async function apply(p: Proposal, store: LessonStore): Promise<MergeResult> {
   if (p.verdict !== 'merge' || !p.merged) throw new Error(`only a merge proposal can be applied (this one is ${p.verdict})`)
-  for (const s of p.sources) {
-    const now = await store.read(s.id)
-    if (!now || now.id !== s.id || now.body !== s.body || !sameTags(now.tags, s.tags)) throw new StaleProposalError()
-  }
   // The merged lesson carries the kept source's evidence, and that source is in
   // `from` too; the store folds evidence by project and ref, so none is doubled.
-  return store.merge(p.merged, p.sources.map(s => s.id))
+  return store.merge(p.merged, p.sources.map(s => s.id), async read => {
+    for (const s of p.sources) {
+      const now = await read(s.id)
+      if (!now || now.id !== s.id || now.body !== s.body || !sameTags(now.tags, s.tags)) throw new StaleProposalError()
+    }
+  })
 }

@@ -1,7 +1,7 @@
 import { readFile, writeFile, readdir, mkdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseLesson, serializeLesson, validateLesson, type Evidence, type Lesson, type LessonStatus } from '../lesson.js'
-import type { LessonStore, MergeResult, WriteResult } from './types.js'
+import type { LessonStore, MergeCheck, MergeResult, WriteResult } from './types.js'
 
 const evidenceKey = (e: Evidence) => `${e.project}|${e.ref}`
 
@@ -84,7 +84,8 @@ export class LocalStore implements LessonStore {
    * it, and their files go. The old ids become aliases, so a later sighting
    * under one still lands here.
    */
-  async merge(into: Lesson, from: string[]): Promise<MergeResult> {
+  async merge(into: Lesson, from: string[], check?: MergeCheck): Promise<MergeResult> {
+    await check?.(id => this.read(id))
     const target = validateLesson(into)
     if (target.scope !== 'portable') throw new Error('the library holds portable lessons only')
     const sources: Lesson[] = []

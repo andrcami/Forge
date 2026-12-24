@@ -13,7 +13,7 @@ vi.mock('node:fs/promises', async original => {
   }
   return { ...fs, readFile }
 })
-const { acquireLock } = await import('../src/file-lock.js')
+const { acquireLock, releaseLock } = await import('../src/file-lock.js')
 
 let dir: string, path: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'forge-file-lock-')); path = join(dir, 'x.lock') })
@@ -29,5 +29,32 @@ describe('acquireLock', () => {
     const now = () => { if (++looks === 2) unlinkSync(path); return Date.now() }
     expect(await acquireLock(path, now)).toBe(false)
     expect(readFileSync(path, 'utf8')).toBe(other)
+  })
+
+  const put = (held: object) => writeFileSync(path, JSON.stringify(held))
+  const dead = 2 ** 22 + 12345, minute = 60_000
+
+  it('does not judge a pid of another machine or container, but does not wait for ever', async () => {
+    put({ pid: dead, at: Date.now() - 5 * minute, id: 'x', host: 'other/linux' })
+    expect(await acquireLock(path)).toBe(false)
+    put({ pid: dead, at: Date.now() - 16 * minute, id: 'x', host: 'other/linux' })
+    expect(await acquireLock(path)).toBe(true)
+  })
+
+  it('release leaves a lock alone that another process took over', async () => {
+    expect(await acquireLock(path)).toBe(true)
+    put({ pid: process.pid, at: Date.now(), id: 'theirs', host: 'other/linux' })
+    await releaseLock(path)
+    expect(JSON.parse(readFileSync(path, 'utf8')).id).toBe('theirs')
+  })
+
+  it('a stealer that slept while its claim was taken over deletes nothing', async () => {
+    put({ pid: dead, at: 0 })
+    let looks = 0
+    // at the second look, another process holds the claim
+    const now = () => { if (++looks === 3) writeFileSync(`${path}.steal`, 'another'); return Date.now() }
+    expect(await acquireLock(path, now)).toBe(false)
+    expect(JSON.parse(readFileSync(path, 'utf8')).pid).toBe(dead)
+    expect(readFileSync(`${path}.steal`, 'utf8')).toBe('another')
   })
 })

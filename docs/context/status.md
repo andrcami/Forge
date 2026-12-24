@@ -57,7 +57,9 @@
   clone (`src/store/lock.ts`, lock file `.git/forge.lock`). Two sessions that
   wrote at once on 2026-12-24 collided. A write is one lock, one pull and one
   push; it no longer reports a failure when only the read after it failed. A
-  waiter gives up after 5 minutes and changes nothing. Forge 0.26.2 and older,
+  waiter gives up after 100 s, before an agent's shell does, and changes nothing.
+  When Forge is killed and its git lives on, the lock still counts, for 15
+  minutes at most. Forge 0.26.2 and older,
   and git run by hand, do not know the lock.
 
 ## Next

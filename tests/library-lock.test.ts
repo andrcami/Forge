@@ -1,18 +1,33 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer, type Socket } from 'node:net'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { simpleGit } from 'simple-git'
-import { releaseLock } from '../src/file-lock.js'
 import { serializeLesson, type Lesson } from '../src/lesson.js'
 import { pushIfAhead } from '../src/library.js'
 import { createSync } from '../src/dashboard/data.js'
 import { initStore } from '../src/setup.js'
 import { GitStore } from '../src/store/git.js'
 import { withLibraryLock } from '../src/store/lock.js'
+
+// Counts how often the lock was refused, so a test can see that something waits for it.
+const seen = vi.hoisted(() => ({ refused: 0, keepLock: false }))
+vi.mock('../src/file-lock.js', async original => {
+  const real = await original<typeof import('../src/file-lock.js')>()
+  return { ...real, releaseLock: async (path: string) => {
+    if (seen.keepLock) throw new Error('refused')
+    return real.releaseLock(path)
+  }, acquireLock: async (...args: Parameters<typeof real.acquireLock>) => {
+    const got = await real.acquireLock(...args)
+    if (!got) seen.refused++
+    return got
+  } }
+})
+const { acquireLock, isAlive, releaseLock } = await import('../src/file-lock.js')
 
 const lesson = (id: string): Lesson => ({
   id, scope: 'portable', status: 'observed', tags: ['stack:any', 'skill:gitflow'],
@@ -43,9 +58,10 @@ afterEach(async () => {
 
 const onRemote = async () => (await simpleGit(remote).raw(['ls-tree', '-r', '--name-only', 'main'])).trim().split('\n')
 
+const tsx = pathToFileURL(join(process.cwd(), 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href
+
 /** `forge` in a process of its own, as another Claude session runs it. */
 function forge(...args: string[]): Promise<{ code: number | null; out: string }> {
-  const tsx = pathToFileURL(join(process.cwd(), 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href
   const child = spawn(process.execPath, ['--import', tsx, join(process.cwd(), 'src', 'cli.ts'), ...args], { cwd: root, windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home } })
   let out = ''
   child.stdout.on('data', d => { out += d })
@@ -109,12 +125,67 @@ describe('withLibraryLock', () => {
     ['store init on a clone', () => initStore({ home, repo: remote, path: work, log: () => {}, force: true })],
   ])('%s waits for the lock', async (_name, act) => {
     await writeFile(lock(), JSON.stringify({ pid: process.pid, at: Date.now() }))
+    seen.refused = 0
     let done = false
     const p = act().then(() => { done = true })
-    await new Promise(r => setTimeout(r, 1500))
+    await expect.poll(() => seen.refused, { timeout: 15_000 }).toBeGreaterThan(1)
     expect(done).toBe(false)
-    await releaseLock(lock())
+    await rm(lock())
     await p
     expect(existsSync(lock())).toBe(false)
   }, 30_000)
+
+  it('a lock that cannot be deleted does not hide the result', async () => {
+    const said = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    seen.keepLock = true
+    try {
+      expect(await withLibraryLock(work, async () => 'made')).toBe('made')
+      expect(said.mock.calls.join('')).toContain('could not delete')
+    } finally {
+      seen.keepLock = false
+      said.mockRestore()
+      await releaseLock(lock())
+    }
+  }, 30_000)
+
+  it('a second store init waits while the first one clones', async () => {
+    const path = join(root, 'new')
+    await writeFile(`${path}.forge-lock`, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    seen.refused = 0
+    const p = initStore({ home, repo: remote, path: path + '/', log: () => {}, force: true })
+    await expect.poll(() => seen.refused, { timeout: 15_000 }).toBeGreaterThan(1)
+    expect(existsSync(path)).toBe(false)
+    await rm(`${path}.forge-lock`)
+    await p
+    expect(existsSync(join(path, '.git'))).toBe(true)
+    expect(existsSync(`${path}.forge-lock`)).toBe(false)
+  }, 30_000)
+
+  it('still counts when Forge is killed and its git lives on', async () => {
+    const sockets = new Set<Socket>()
+    const server = createServer(c => { sockets.add(c); c.on('error', () => {}); c.resume() })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+    try {
+      await simpleGit(work).raw(['remote', 'set-url', 'origin', `http://127.0.0.1:${(server.address() as { port: number }).port}/x.git`])
+      const child = spawn(process.execPath, ['--import', tsx, join(process.cwd(), 'src', 'cli.ts'), 'lessons', 'list'], { cwd: root, windowsHide: true, stdio: 'ignore', env: { ...process.env, HOME: home, USERPROFILE: home } })
+      const ended = new Promise(r => child.on('exit', r))
+      await expect.poll(() => sockets.size, { timeout: 20_000 }).toBeGreaterThan(0)
+      const left = await readFile(lock(), 'utf8')
+      child.kill('SIGKILL')
+      await ended
+      expect(isAlive(JSON.parse(left).pid)).toBe(false)
+      const later = (ms: number) => () => Date.now() + ms
+      expect(await acquireLock(lock(), later(60_000))).toBe(false)
+      expect(await acquireLock(lock(), later(16 * 60_000))).toBe(true) // but not for ever
+      await releaseLock(lock())
+      // git ends when its connection does, and then the same lock is free at once
+      await writeFile(lock(), left)
+      for (const c of sockets) c.destroy()
+      await expect.poll(() => acquireLock(lock(), later(60_000)), { timeout: 20_000 }).toBe(true)
+      await releaseLock(lock())
+    } finally {
+      for (const c of sockets) c.destroy()
+      await new Promise(r => server.close(r))
+    }
+  }, 60_000)
 })
