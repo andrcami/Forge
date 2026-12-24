@@ -90,7 +90,7 @@
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
-  on every path, and a break is at least a `WARN`. The `review-always-on` sample
+  with each security skill, and a break is at least a `WARN`. The `review-always-on` sample
   covers item 12; no sample covers items 13–16. Still to do: the full eval run
   and the harvest.
 

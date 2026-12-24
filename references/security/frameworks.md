@@ -125,7 +125,7 @@ These add to the BLOCK, WARN, and SUGGEST rules in
   `references/security/skills.md` is a named rule. A diff line that breaks it is
   a `WARN`. It is a `BLOCK` when its estimated CVSS base score is 9.0 or higher,
   or when it also breaks a binding rule of the project. Write the rule as
-  `security checklist <n>`.
+  `security checklist <n>`. When it also breaks a binding rule, name both.
 
 ## Not applicable
 

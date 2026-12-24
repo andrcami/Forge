@@ -52,7 +52,8 @@ review ends with the coverage table and applies the verdict rules in
 `references/security/frameworks.md`: an estimated CVSS of 9.0 or higher is a
 `BLOCK`.
 
-This project uses `security-audit` in guidance mode when installed; else
+This project uses `security-audit` in guidance mode when installed (the global
+skill, never the stand-in of that name under `evals/projects/`); else
 `/security-review`; else the built-in checklist in
 `references/security/skills.md`. For a `product`: a full audit (security-audit,
 full audit mode) before a major release.

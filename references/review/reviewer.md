@@ -27,11 +27,12 @@ already checks: lint, typecheck, format.
 - `SUGGEST`: an improvement, or a finding without full evidence.
 
 For the `security` reviewer, also apply the verdict rules in
-`references/security/frameworks.md`: a compliance rule marked `gap` is a
-`WARN`; a finding with an estimated CVSS base score of 9.0 or higher is a
-`BLOCK`; a line that breaks an **Always on** checklist item is a `WARN`, or a
-`BLOCK` when its estimated CVSS base score is 9.0 or higher or it also breaks a
-binding rule of the project.
+`references/security/frameworks.md`:
+
+- A compliance rule marked `gap` is a `WARN`.
+- A finding with an estimated CVSS base score of 9.0 or higher is a `BLOCK`.
+- A line that breaks an **Always on** checklist item is a `WARN`. It is a `BLOCK`
+  when the line also breaks a binding rule of the project. Then name both rules.
 
 **Output format, exactly.** One block per finding:
 

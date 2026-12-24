@@ -26,7 +26,7 @@
       },
       "reportMatches": [
         {
-          "pattern": "^\\W*Panel\\b[^\\n]*security-audit",
+          "pattern": "^\\W*Panel\\b[^\\n]*(?<!\\b(?:no|without) )security-audit\\b(?![^\\n]*\\b(?:not|missing|absent|unavailable)\\b)",
           "why": "security-audit led, so the full fallback checklist did not run"
         },
         {

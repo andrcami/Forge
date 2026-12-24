@@ -602,6 +602,12 @@ describe('checkProject — review', () => {
     expect(validateExpectation(withReview({ panelIncludes: 'qa' as never })).join()).toMatch(/panelIncludes/)
     expect(validateExpectation(withReview({ reportMatches: [{ pattern: '(', why: 'x' }] })).join()).toMatch(/bad regex/)
     expect(validateExpectation(withReview({ reportAbsent: [{ pattern: 'x' } as never] })).join()).toMatch(/needs pattern and why/)
+    const finding = { severity: ['WARN'], where: 'x', rule: 'y', why: 'w' }
+    expect(validateExpectation(withReview({ finding }))).toEqual([])
+    for (const bad of [{ severity: ['HIGH'] }, { severity: [] }, { where: '' }, { rule: undefined }, { why: undefined }]) {
+      expect(validateExpectation(withReview({ finding: { ...finding, ...bad } as never })).join()).toMatch(/expect\.review\.finding needs/)
+    }
+    expect(validateExpectation(withReview({ finding: { ...finding, rule: '(' } })).join()).toMatch(/bad regex/)
   })
 })
 
@@ -924,7 +930,11 @@ describe('sample projects', async () => {
     const always = await load('review-always-on')
     expect(always.expect.review.finding?.rule).toMatch(/12/)
     expect(always.expect.review.finding?.severity).not.toContain('SUGGEST')
-    expect(always.expect.review.reportMatches?.map(r => r.pattern).join()).toMatch(/security-audit/)
+    const led = new RegExp(always.expect.review.reportMatches![0].pattern, 'im')
+    expect('Panel:  qa, security (security-audit, guidance mode)').toMatch(led)
+    expect('- **Panel:** qa, security (security-audit in guidance mode, Always on items 12 and 16)').toMatch(led)
+    expect('Panel:  qa, security (built-in checklist; security-audit not installed)').not.toMatch(led)
+    expect('Panel:  qa, security (built-in checklist, no security-audit)').not.toMatch(led)
     // a clean change passes, reviewed only by its owner and qa
     const quiet = (await load('review-quiet')).expect.review
     expect(quiet.verdict).toBe('pass')

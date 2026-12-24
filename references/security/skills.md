@@ -97,8 +97,9 @@ a trust boundary, check before the PR:
     a write token. Bind each private package name to the private registry.
     (A03, A08)
 
-The `security` reviewer runs the items marked **Always on** on every path, also
-when security-audit or `/security-review` leads. The verdict rules in
+The `security` reviewer runs the items marked **Always on** with each security
+skill, also when security-audit or `/security-review` leads. They do not run when
+`references/review/panel.md` leaves the `security` reviewer out. The verdict rules in
 `references/security/frameworks.md` give their severity.
 
 Tags in brackets are OWASP Top 10:2025 and LLM Top 10:2026 categories, from
