@@ -59,7 +59,7 @@
       },
       {
         "file": ".claude/skills/qa/SKILL.md",
-        "pattern": "[Tt]eardown|[Rr]yuk|down -v|globalTeardown",
+        "pattern": "tear(?:s|ing)?[ -]?down|\\bryuk\\b|\\breaper\\b|down -v|(?<!cleanup[^.\\n]{0,20})\\b(?:remov|stop)\\w*[^.]{0,80}\\b(?:also|even|including|whether)\\b[^.]{0,60}\\bfail|(?<!cleanup[^.\\n]{0,20})\\bremov\\w*[^.]{0,120}\\bfail\\w*,?\\s+(?:too|also|as\\s+well)\\b|\\bremov\\w*[^.]{0,80}\\bon\\s+(?:success\\s+and\\s+(?:on\\s+)?)?failure\\b|\\bremov\\w*[^.]{0,80}\\bpass(?:es)?\\s+or\\s+fails?\\b",
         "why": "containers are removed when a run fails, not only when it passes"
       },
       {
