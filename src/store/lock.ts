@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { acquireLock, noteChild, releaseLock } from '../file-lock.js'
+import { acquireLock, isAlive, noteChild, releaseLock } from '../file-lock.js'
 
 /**
  * A change takes a few seconds. One that waits for a remote that does not answer
@@ -61,7 +61,12 @@ export async function withLock<T>(path: string, work: () => Promise<T>, waitMs =
     }
     const waited = Date.now() - from
     if (waited > waitMs) {
-      const pid = await readFile(path, 'utf8').then(t => JSON.parse(t).pid as unknown, () => null)
+      const { pid, child } = await readFile(path, 'utf8').then(t => JSON.parse(t) as { pid?: unknown; child?: unknown }).catch(() => ({ pid: null, child: null }))
+      if (typeof child === 'number' && typeof pid === 'number' && (pid === child || !isAlive(pid))) {
+        throw new Error(
+          `a git command of a Forge that has ended still works in the lesson library (process ${child}, or one that it started). This one waited ${Math.round(waited / 1000)} s and did nothing. ` +
+          'End that git command, or try again later: Forge stops waiting for it after 15 minutes.')
+      }
       throw new Error(
         `the lesson library is in use by another Forge command${typeof pid === 'number' ? ` (now process ${pid})` : ''}. This one waited ${Math.round(waited / 1000)} s and did nothing. ` +
         `Try again. If no other Forge command runs, delete ${path}.`)

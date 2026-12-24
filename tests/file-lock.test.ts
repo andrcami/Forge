@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// Deletes of `fail.rm` are refused.
+const fail = vi.hoisted(() => ({ rm: '' }))
 // Runs `onMissing` at the moment a read of the lock finds no file.
 const hook = vi.hoisted(() => ({ onMissing: null as null | (() => void) }))
 vi.mock('node:fs/promises', async original => {
@@ -11,9 +13,13 @@ vi.mock('node:fs/promises', async original => {
   const readFile = async (...args: Parameters<typeof fs.readFile>) => {
     try { return await fs.readFile(...args) } catch (e) { hook.onMissing?.(); throw e }
   }
-  return { ...fs, readFile }
+  const rm = async (...args: Parameters<typeof fs.rm>) => {
+    if (args[0] === fail.rm) throw Object.assign(new Error('refused'), { code: 'EPERM' })
+    return fs.rm(...args)
+  }
+  return { ...fs, readFile, rm }
 })
-const { acquireLock, releaseLock } = await import('../src/file-lock.js')
+const { acquireLock, noteChild, releaseLock } = await import('../src/file-lock.js')
 
 let dir: string, path: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'forge-file-lock-')); path = join(dir, 'x.lock') })
@@ -46,6 +52,20 @@ describe('acquireLock', () => {
     put({ pid: process.pid, at: Date.now(), id: 'theirs', host: 'other/linux' })
     await releaseLock(path)
     expect(JSON.parse(readFileSync(path, 'utf8')).id).toBe('theirs')
+  })
+
+  it('hands the lock to a program that could not be stopped, while that runs', async () => {
+    expect(await acquireLock(path)).toBe(true)
+    noteChild(path, process.pid) // stands in for a git that is still alive
+    await releaseLock(path)
+    expect(await acquireLock(path)).toBe(false)
+    expect(await acquireLock(path, () => Date.now() + 16 * minute)).toBe(true) // but not for ever
+  })
+
+  it('has the lock even when its claim file cannot be deleted', async () => {
+    put({ pid: dead, at: 0 })
+    fail.rm = `${path}.steal`
+    try { expect(await acquireLock(path)).toBe(true) } finally { fail.rm = '' }
   })
 
   it('a stealer that slept while its claim was taken over deletes nothing', async () => {

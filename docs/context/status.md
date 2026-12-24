@@ -59,8 +59,10 @@
   push; it no longer reports a failure when only the read after it failed. A
   waiter gives up after 100 s, before an agent's shell does, and changes nothing.
   When Forge is killed and its git lives on, the lock still counts, for 15
-  minutes at most. Forge 0.26.2 and older,
-  and git run by hand, do not know the lock.
+  minutes at most. Forge 0.26.2 and older, and git run by hand, do not know
+  the lock. Open (review 414d5d6, SUGGEST): when Windows gives the process id of
+  a crashed Forge to another program, the lock counts while that program runs;
+  the error names the file to delete.
 
 ## Next
 

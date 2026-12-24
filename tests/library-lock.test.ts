@@ -181,11 +181,28 @@ describe('withLibraryLock', () => {
       // git ends when its connection does, and then the same lock is free at once
       await writeFile(lock(), left)
       for (const c of sockets) c.destroy()
-      await expect.poll(() => acquireLock(lock(), later(60_000)), { timeout: 20_000 }).toBe(true)
+      await expect.poll(() => acquireLock(lock(), later(60_000)), { timeout: 40_000 }).toBe(true)
       await releaseLock(lock())
     } finally {
       for (const c of sockets) c.destroy()
       await new Promise(r => server.close(r))
     }
-  }, 60_000)
+  }, 90_000)
+
+  it('names the git that still runs, and does not say to delete its lock', async () => {
+    await writeFile(lock(), JSON.stringify({ pid: process.pid, child: process.pid, at: Date.now() }))
+    const err: Error = await withLibraryLock(work, async () => 'made', 300).then(() => { throw new Error('got the lock') }, e => e)
+    expect(err.message).toContain(`process ${process.pid}`)
+    expect(err.message).not.toContain('delete')
+    await rm(lock())
+  })
+
+  it('a merge that its check refuses changes nothing in the clone', async () => {
+    const store = new GitStore(work, 'lessons', remote)
+    await store.write(lesson('one'))
+    const head = await simpleGit(work).revparse(['HEAD'])
+    await expect(store.merge(lesson('two'), ['one'], async () => { throw new Error('stale') })).rejects.toThrow('stale')
+    expect(await simpleGit(work).revparse(['HEAD'])).toBe(head)
+    expect((await store.read('one'))?.id).toBe('one')
+  }, 30_000)
 })

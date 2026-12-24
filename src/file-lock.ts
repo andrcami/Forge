@@ -1,7 +1,7 @@
 /** A lock file that several Forge processes share. launcher.mjs keeps a copy of acquireLock. */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -16,8 +16,17 @@ const STALE_LOCK_MS = 30_000
  */
 const UNSURE_LOCK_MS = 15 * 60_000
 
-/** Where a pid means something. WSL has the name of its Windows host, so the platform is in it too. */
-const HERE = `${hostname()}/${process.platform}`
+/**
+ * Where a pid means something. WSL has the name of its Windows host, so the
+ * platform is in it too; two containers or WSL systems can share both, so on
+ * Linux the pid namespace is as well.
+ */
+const HERE = `${hostname()}/${process.platform}${pidNamespace()}`
+
+function pidNamespace(): string {
+  if (process.platform !== 'linux') return ''
+  try { return `/${readlinkSync('/proc/self/ns/pid')}` } catch { return '' }
+}
 
 interface Held { pid: number; at: number; id?: string; host?: string; child?: number }
 
@@ -42,6 +51,13 @@ export function isAlive(pid: number): boolean {
 async function livesOn(pid: number): Promise<boolean> {
   if (isAlive(pid)) return true
   if (process.platform !== 'win32' || !Number.isSafeInteger(pid)) return false
+  // A waiter asks several times a second, and each answer starts a PowerShell.
+  if (asked?.pid !== pid || Date.now() - asked.at > 3000) asked = { pid, at: Date.now(), answer: hasChildren(pid) }
+  return asked.answer
+}
+let asked: { pid: number; at: number; answer: Promise<boolean> } | null = null
+
+function hasChildren(pid: number): Promise<boolean> {
   const ps = join(systemRoot(), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const query = `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' -ErrorAction Stop).Count`
   return new Promise(resolve => {
@@ -94,7 +110,8 @@ export async function acquireLock(path: string, now: () => number = Date.now): P
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
     throw e
   } finally {
-    if (await claimed()) await rm(claim, { force: true })
+    // A claim that stays expires; an error here would hide that this process now holds the lock.
+    if (await claimed()) await rm(claim, { force: true }).catch(() => {})
   }
 }
 
@@ -111,7 +128,8 @@ async function lockState(path: string, now: () => number): Promise<'held' | 'sta
   if (typeof held?.pid === 'number' && typeof held?.at === 'number') {
     const age = now() - held.at
     if (held.host !== undefined && held.host !== HERE) return age > UNSURE_LOCK_MS ? 'stale' : 'held'
-    if (age <= STALE_LOCK_MS || isAlive(held.pid)) return 'held'
+    // A lock handed to a git that could not be stopped names it twice, and counts only while it runs.
+    if (held.pid !== held.child && (age <= STALE_LOCK_MS || isAlive(held.pid))) return 'held'
     return typeof held.child === 'number' && age <= UNSURE_LOCK_MS && await livesOn(held.child) ? 'held' : 'stale'
   }
   const age = await stat(path).then(s => now() - s.mtimeMs, () => null)
@@ -133,13 +151,20 @@ export function noteChild(path: string, child: number | null): void {
   } catch { /* the note is an extra; the lock holds without it */ }
 }
 
-/** Gives up a lock of this process. One that another process has taken over since is left alone. */
+/**
+ * Gives up a lock of this process. One that another process has taken over since
+ * is left alone. When a program noted in it could not be stopped and still
+ * runs, the lock is handed to that program instead.
+ */
 export async function releaseLock(path: string): Promise<void> {
   const id = mineByPath.get(path)
   if (id === undefined) return
   const text = await readFile(path, 'utf8').catch(e => { if (e.code === 'ENOENT') return null; throw e })
   let held: Partial<Held> | null = null
   try { held = JSON.parse(text ?? 'null') } catch { /* not what we wrote */ }
-  if (held?.id === id) await rm(path, { force: true })
+  if (held?.id === id) {
+    if (typeof held.child === 'number' && await livesOn(held.child)) await writeFile(path, JSON.stringify({ ...held, pid: held.child }))
+    else await rm(path, { force: true })
+  }
   mineByPath.delete(path)
 }
