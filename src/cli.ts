@@ -24,6 +24,7 @@
  *   forge projects roots add|remove <dir> | roots list   (folders `forge dashboard` searches)
  *   forge chat-style [caveman|normal] [--level lite|full] [--json]
  *   forge companions [--offline] [--json]
+ *   forge companions upgrade <name>   (re-install a companion at the version Forge was tested with)
  *   forge optional [--json] | optional install <name>   (plugins that help but Forge does not need)
  *   forge flow [--json | --mermaid]        (the project's stages, and where it stands on each)
  *   forge flow next [--json]               (the stage to run next)
@@ -65,6 +66,7 @@ import { initStore, type RunGh } from './setup.js'
 import { listProjects, registerProject, unregisterProject } from './projects.js'
 import { chatStyleStatus, describe, setChatStyle, type ChatStyle, type Level } from './chatstyle.js'
 import { companionRows, withLatest, type CompanionRow } from './companions.js'
+import { notOfferedReason, npxRunner, upgradeCompanion, upgradeOffered, type RunNpx } from './companion-upgrade.js'
 import { cliRunner, gitCheckoutHead, installOptional, loadOptional, optionalRows, type CheckoutHead, type RunCli } from './optional.js'
 import { gitLsRemote, gitLsRemoteAsync, type LsRemote } from './pin-check.js'
 import { claudeRunner } from './dashboard/optimise.js'
@@ -124,6 +126,8 @@ export interface CliIO {
   judge?: JudgeRunner
   /** for `forge optional install`: runs `claude` with fixed arguments; null means no claude binary (tests inject a fake) */
   runCli?: RunCli | null
+  /** for `forge companions upgrade` on a skill: runs `npx` with fixed arguments; null means no npx (tests inject a fake) */
+  runNpx?: RunNpx | null
   /** for `forge store init` with a GitHub slug: runs `gh`; defaults to the GitHub CLI (tests inject a fake) */
   runGh?: RunGh
 }
@@ -196,6 +200,7 @@ const USAGE = `usage:
   forge projects roots list
   forge chat-style [caveman|normal] [--level lite|full] [--json]
   forge companions [--offline] [--json]
+  forge companions upgrade <name>
   forge optional [--json]
   forge optional install <name>
   forge flow [--json | --mermaid]
@@ -624,6 +629,39 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       return 0
     }
 
+    if (argv[0] === 'companions' && argv[1] === 'upgrade') {
+      const name = argv[2]
+      const rows = companionRows(io.home, io.cwd)
+      const entry = rows.find(r => r.name === name)
+      if (!entry || !entry.upgrade) {
+        io.err(`unknown companion: ${name ?? '(none)'}; known: ${rows.filter(r => r.upgrade).map(r => r.name).join(', ')}`)
+        return 1
+      }
+      const lsRemote = io.lsRemote
+      const runCli = io.runCli === undefined ? cliRunner() : io.runCli
+      const runNpx = io.runNpx === undefined ? npxRunner() : io.runNpx
+      // a missing program is left to upgradeCompanion, which names it
+      const runnable = 'skills' in entry.upgrade ? !!runNpx : !!runCli
+      if (runnable && !upgradeOffered(entry, io.home, { claude: !!runCli, npx: !!runNpx })) {
+        io.err(`Nothing was run: ${notOfferedReason(entry)}.\nTo update it yourself: ${entry.update}`)
+        return 1
+      }
+      try {
+        const outcome = await upgradeCompanion(entry, {
+          runCli,
+          runNpx,
+          lsRemote: lsRemote ? async (repo, flags, patterns) => lsRemote(repo, flags, patterns) : gitLsRemoteAsync,
+          checkoutHead: io.checkoutHead ?? gitCheckoutHead(io.home),
+        }, () => companionRows(io.home, io.cwd).find(r => r.name === name))
+        if (outcome.output) io.out(outcome.output)
+        io.out(outcome.message)
+        return 0
+      } catch (e) {
+        io.err(e instanceof Error ? e.message : String(e))
+        return 1
+      }
+    }
+
     if (argv[0] === 'companions') {
       const flags = parseArgs(argv.slice(1)).bools
       let rows: CompanionRow[] = companionRows(io.home, io.cwd)
@@ -725,7 +763,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       }
       let dash: Awaited<ReturnType<typeof startDashboard>>
       try {
-        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), runCli: io.runCli === undefined ? cliRunner() : io.runCli }, port)
+        dash = await startDashboard({ home: io.home, staticDir: DASHBOARD_DIR, runClaude: claudeRunner(), runCli: io.runCli === undefined ? cliRunner() : io.runCli, runNpx: io.runNpx === undefined ? npxRunner() : io.runNpx }, port)
         try {
           await writeRunning(io.home, { url: dash.url, pid: process.pid, startedAt: new Date().toISOString() })
         } catch (e) { await dash.close().catch(() => {}); throw e }

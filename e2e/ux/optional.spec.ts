@@ -52,6 +52,21 @@ test('the Install button is reached and pressed from the keyboard', async ({ pag
   await expect(card(page).locator('pre')).toContainText('not the reviewed commit')
 })
 
+test('a refused install (409) says another run is going, on the card and to a screen reader', async ({ page }) => {
+  await fakeInstall(page, 'failed')
+  await page.route(/\/api\/optional\/install$/, route => route.fulfill({ status: 409, json: { error: 'the install is already running' } }))
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  const name = await card(page).locator('[data-optional]').first().getAttribute('data-optional')
+  const install = card(page).getByRole('button', { name: 'Install' }).first()
+  await install.click()
+  const message = 'Another install or upgrade is running. Try again when it ends.'
+  await expect(card(page).getByText(message)).toBeVisible()
+  await expect(page.locator('#companion-status')).toHaveText(`${name}: ${message}`)
+  await expect(card(page).getByText(/Install failed/)).toHaveCount(0)
+  await expect(install).toBeEnabled()
+})
+
 for (const outcome of ['installed', 'failed'] as const) {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {

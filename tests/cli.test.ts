@@ -840,3 +840,78 @@ describe('forge adopt outside a git repository', () => {
     expect(j).toMatchObject({ stage: 'none', next: null, survey: null })
   })
 })
+
+describe('forge companions upgrade', () => {
+  const entries = (): any[] => loadCompanions()
+  const taste = () => entries().find(c => c.name === 'taste-skill')
+  const withRunners = (over: object) => ({ ...io(), ...over })
+
+  it('refuses an unknown name and lists the known ones', async () => {
+    expect(await main(['companions', 'upgrade', 'nope'], withRunners({ runCli: async () => '', runNpx: async () => '' }))).toBe(1)
+    expect(err.join('\n')).toMatch(/unknown companion: nope; known: superpowers, .*taste-skill/)
+    err = []
+    expect(await main(['companions', 'upgrade'], withRunners({}))).toBe(1)
+    expect(err.join('\n')).toMatch(/unknown companion: \(none\); known: /)
+  })
+
+  it('says when the needed program is missing', async () => {
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli: null }))).toBe(1)
+    expect(err.join('\n')).toMatch(/claude CLI not found/)
+  })
+
+  const installTaste = async (version: string, id = 'taste-skill@taste-skill') => {
+    await mkdir(join(home, '.claude/plugins'), { recursive: true })
+    await writeFile(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ plugins: { [id]: [{ version }] } }))
+  }
+  const refused = async (version: string, id?: string) => {
+    const calls: string[][] = []
+    await installTaste(version, id)
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli: async (a: string[]) => { calls.push(a); return '' } }))).toBe(1)
+    expect(calls).toEqual([])
+    expect(out).toEqual([])
+    return err.join('\n')
+  }
+
+  it('runs nothing when already at the tested version, and names the update command', async () => {
+    const text = await refused(taste().tag.replace(/^v/, ''))
+    expect(text).toContain(`Nothing was run: taste-skill is already at the tested ${taste().tag}.`)
+    expect(text).toContain(`To update it yourself: ${taste().update}`)
+  })
+
+  it('runs nothing when newer than tested', async () => {
+    expect(await refused('99.0.0')).toContain(`Nothing was run: taste-skill 99.0.0 is newer than the tested ${taste().tag}.`)
+  })
+
+  it('runs nothing when installed from another source', async () => {
+    expect(await refused('0.0.1', 'taste-skill@other')).toContain('Nothing was run: taste-skill is installed from another source (taste-skill@other).')
+  })
+
+  it('runs the steps, prints their output, then the result', async () => {
+    const t = taste()
+    const calls: string[][] = []
+    lsRemote = () => `${t.commit}\trefs/tags/${t.tag}\n`
+    const runCli = async (a: string[]) => {
+      calls.push(a)
+      if (a[1] === 'install') {
+        await mkdir(join(home, '.claude/plugins'), { recursive: true })
+        await writeFile(join(home, '.claude/plugins/installed_plugins.json'),
+          JSON.stringify({ plugins: { 'taste-skill@taste-skill': [{ version: t.tag.replace(/^v/, '') }] } }))
+      }
+      return 'ok'
+    }
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli, checkoutHead: async () => t.commit }))).toBe(0)
+    expect(calls.length).toBe(3)
+    const text = out.join('\n')
+    expect(text).toContain('$ claude plugin install taste-skill@taste-skill')
+    expect(text).toMatch(/Now at .*\. Start a new Claude Code session to load it\.$/)
+    expect(text.indexOf('$ claude plugin')).toBeLessThan(text.indexOf('Now at'))
+  })
+
+  it('exits 1 with the output when a step fails', async () => {
+    const t = taste()
+    lsRemote = () => `${t.commit}\trefs/tags/${t.tag}\n`
+    const runCli = async (a: string[]) => { if (a[1] === 'install') throw new Error('boom'); return '' }
+    expect(await main(['companions', 'upgrade', 'taste-skill'], withRunners({ runCli, checkoutHead: async () => t.commit }))).toBe(1)
+    expect(err.join('\n')).toMatch(/boom/)
+  })
+})

@@ -53,7 +53,7 @@ and stays green.
 | New project phases | `tests/blueprint.test.ts`, `tests/cli.test.ts`; evals `scope-thin`, `bookclub-picks`, `clinic-booking`, `csv-dedupe`, `stock-holds`, `studio-membership`, `telehealth-billing`, `webhook-relay`, `bakery-landing`, `card-refund-match`, `newsletter-signups`, `run-tracker` | covered |
 | Adopt an existing repo | `tests/adopt.test.ts`; evals `adopt-conflict`, `adopt-go-service`, `adopt-no-tests`, `adopt-resume` | covered |
 | Review and harvest | `tests/review.test.ts`, `tests/lesson-checkpoint.test.ts`; evals `review-*`, `harvest-*` | covered |
-| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion; `optional.spec.ts` for the Optional plugins card) |
+| Lessons and dashboard | `tests/store-*.test.ts`, `tests/lesson.test.ts`, `tests/library.test.ts`, `tests/dashboard-*.test.ts`; evals `lessons-dedupe`, `lessons-sync` | covered; browser: `e2e/ux/*.spec.ts` (layout, axe, keyboard, motion; `optional.spec.ts` for the Optional plugins card, `companions-upgrade.spec.ts` for the Upgrade button) |
 
 ## UI/UX checks
 
@@ -72,6 +72,10 @@ Locally it uses your installed Chrome; CI installs Chromium.
 - `e2e/ux/optional.spec.ts` — the Optional plugins card: Install by keyboard,
   and the card after an install (done and failed), both themes at 1280, 900
   and 390px, with axe. The install answer is faked.
+- `e2e/ux/companions-upgrade.spec.ts` — the Upgrade button on the Companions
+  card: by keyboard, and the result row (done and still behind), both themes at
+  1280, 900 and 390px, with axe. The upgrade answer and the overview after it
+  are faked.
 
 Still by hand: the Floor board and Apply (they need a registered project and an
 Optimise run). Add a spec when a change touches them.
