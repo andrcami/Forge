@@ -65,7 +65,10 @@ export function track(stop: () => void): () => void {
   }
 }
 
-export interface RunOptions { cwd: string; env?: NodeJS.ProcessEnv; shell?: boolean; timeoutMs: number; spawnFn?: typeof spawn }
+/** Gets a program's output (stdout and stderr) piece by piece, while it runs. */
+export type OnOutput = (text: string) => void
+
+export interface RunOptions { cwd: string; env?: NodeJS.ProcessEnv; shell?: boolean; timeoutMs: number; spawnFn?: typeof spawn; onOutput?: OnOutput }
 
 /**
  * Runs `cmd` and gives its stdout. Rejects on a non-zero exit with the end of
@@ -104,8 +107,8 @@ export function runProgram(label: string, cmd: string, args: string[], o: RunOpt
       stopTree(child, group, 'SIGTERM')
       last = setTimeout(stopped, STOP_MS)
     }, o.timeoutMs)
-    child.stdout?.setEncoding('utf8').on('data', (d: string) => { stdout += d })
-    child.stderr?.setEncoding('utf8').on('data', (d: string) => { stderr += d })
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => { stdout += d; o.onOutput?.(d) })
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => { stderr += d; o.onOutput?.(d) })
     child.on('error', err => finish(() => reject(err)))
     const ended = (code: number | null) => finish(() => {
       child.stdout?.destroy()

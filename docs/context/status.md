@@ -1,10 +1,10 @@
 # Status
 
-**Updated:** 2026-12-24
+**Updated:** 2026-12-25
 
 ## Current state
 
-- Forge 0.26.11: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.12: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -103,18 +103,19 @@
   the options and secrets set for the plugin, with or without `--keep-data`, and
   has no way to change a marketplace's tag without removing it (checked with
   2.1.347). The page, the command and the README say so (secrets: the README).
+- Security checklist (PR #91, 0.26.11): five new items (12–16); 12 and 16 are
+  **Always on**. The `review-always-on` sample covers item 12; no sample covers
+  items 13–16.
 
 ## In flight
 
-- `security-checklist-gaps` (0.26.11) — five new items (12–16) in the built-in
-  security checklist: request-body fields, atomic check-and-change, workflow
-  order and amounts, uploads and deserialization, untrusted CI code and private
-  packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
-  with each security skill, and a break is at least a `WARN`. The
-  `review-always-on` sample covers item 12; no sample covers items 13–16. The
-  evals passed 32/32 and the harvest is done; the PR is next. The `about` text in
-  `references/optional-plugins.json` now says that an upgrade keeps the plugin's
-  data folder.
+- `live-upgrade-panel` (0.26.12) — the Companions tab shows the output and the
+  elapsed time of an install or upgrade while it runs, also after a reload
+  (`src/dashboard/progress.ts`, `GET /api/install-progress`). For a skill whose
+  files carry no version, Forge records the release and a fingerprint of the files
+  that it installed (`src/skill-installs.ts`), so the row can say "current"; the
+  files must match the tested checkout. A skill installed before 0.26.12 shows
+  "version can't be confirmed" until one more Upgrade.
 
 ## Next
 

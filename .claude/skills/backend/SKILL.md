@@ -32,9 +32,9 @@ re-litigate these in code.
 
 - **Owns:** `src/cli.ts` and the CLI modules (`blueprint`, `state`, `adopt`,
   `review`, `scorers`, `judge`, `setup`, `projects`, `config`, `companions`,
-  `install-lock`, `run-program`,
+  `skill-installs`, `install-lock`, `run-program`,
   `explainer`, `skill-results`, `pin-check`), `bin/forge`, and
-  `src/dashboard/` (server, data, launcher, running, optimise, shortcut).
+  `src/dashboard/` (server, progress, data, launcher, running, optimise, shortcut).
 - **Contracts:**
   - Skills call the CLI by command and read its printed output — changing a
     message a skill quotes is a contract change; update the skill.

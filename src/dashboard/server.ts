@@ -17,7 +17,7 @@ import { readProjectLessons } from '../project-lessons.js'
 import { companionRows, withLatestAsync, type CompanionRow } from '../companions.js'
 import { gitCheckoutHead, installOptional, loadOptional, optionalRows, upgradeOptional, NotBehind, OtherScope, type CheckoutHead, type OptionalRow, type RunCli } from '../optional.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from '../pin-check.js'
-import { NotOffered, upgradeIfOffered, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
+import { gitRunner, NotOffered, NPX_DIR, upgradeIfOffered, upgradeLabel, upgradeOffered, type RunGit, type RunNpx } from '../companion-upgrade.js'
 import { INSTALL_RUNNING, InstallRunning, withInstallLock } from '../install-lock.js'
 import { createStore } from '../store/index.js'
 import { buildExplainer, explainerStages } from '../explainer.js'
@@ -27,6 +27,7 @@ import { backgroundGit } from '../remote-git.js'
 import type { LessonStore, MergeResult, StoreConfig } from '../store/types.js'
 import { createSync, lessonStats, readLibrary } from './data.js'
 import { healthProof } from './running.js'
+import { cleanOutput, LiveRun } from './progress.js'
 import { FORGE_VERSION } from '../version.js'
 import { apply, StaleProposalError, suggest, type Proposal, type RunClaude } from './optimise.js'
 import { loadKeptApart, recordKeptApart } from './kept-apart.js'
@@ -169,6 +170,7 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
   let applying = false
   let switching = false
   let installing = false
+  let liveRun: LiveRun | null = null // the install or upgrade that runs, or the last one
   let boundPort = 0
   // The latest pull, so Apply can wait for it: two git commands on one clone collide on index.lock.
   let syncing: Promise<void> = Promise.resolve()
@@ -225,6 +227,14 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
     return scanned.list
   }
   const library = () => readLibrary(config.store)
+  /** The upstream tag check, named in the run's output: it can take a while and runs no visible command. */
+  const watchedLsRemote = (live: LiveRun): LsRemoteAsync => {
+    const lsRemote = deps.lsRemote ?? gitLsRemoteAsync
+    return (repo, flags, patterns) => {
+      live.line(`Checking the release tag of ${repo}...`)
+      return lsRemote(repo, flags, patterns)
+    }
+  }
   const companions = (): CompanionRow[] => {
     try { return companionRows(deps.home, process.cwd()) } catch { return [] }
   }
@@ -338,6 +348,11 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       return json(res, 200, await withLatestAsync(companions(), deps.lsRemote ?? gitLsRemoteAsync))
     }
 
+    if (path === '/api/install-progress') {
+      route('GET')
+      return json(res, 200, { run: liveRun?.view() ?? null })
+    }
+
     if (path === '/api/optional/install' || path === '/api/optional/upgrade') {
       route('POST')
       const body = await readBody(req) as { name?: unknown } | null
@@ -352,19 +367,24 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const notOffered = () => json(res, 409, { error: `${name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
       if (upgrade && row()?.state !== 'behind') return notOffered()
       installing = true
+      const live = liveRun = new LiveRun('optional', name, upgrade ? 'Upgrade' : 'Install')
       try {
-        const runCli = deps.runCli
-        const lsRemote = deps.lsRemote ?? gitLsRemoteAsync, checkoutHead = deps.checkoutHead ?? gitCheckoutHead(deps.home)
+        const runCli = live.watch('claude', deps.runCli)
+        const lsRemote = watchedLsRemote(live), checkoutHead = deps.checkoutHead ?? gitCheckoutHead(deps.home)
         if (upgrade) {
-          return json(res, 200, { ok: true, ...await withInstallLock(deps.home, () => upgradeOptional(plugin, runCli, lsRemote, checkoutHead, row)) })
+          const outcome = await withInstallLock(deps.home, () => upgradeOptional(plugin, runCli, lsRemote, checkoutHead, row))
+          live.end({ level: outcome.level, message: outcome.message })
+          return json(res, 200, { ok: true, ...outcome, output: cleanOutput(outcome.output) })
         }
         const output = await withInstallLock(deps.home, () => installOptional(plugin, runCli, lsRemote, checkoutHead))
-        return json(res, 200, { ok: true, output, row: row() ?? null })
+        live.end({ level: 'done', message: 'Installed. Start a new Claude Code session to load it.' })
+        return json(res, 200, { ok: true, output: cleanOutput(output), row: row() ?? null })
       } catch (e) {
+        live.end({ error: cleanOutput(message(e)) })
         if (e instanceof OtherScope) return json(res, 409, { error: e.message, code: 'not-offered' })
         if (e instanceof NotBehind) return notOffered() // upgraded by the run that held the lock
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING) // the CLI runs one
-        return json(res, 502, { error: message(e) })
+        return json(res, 502, { error: cleanOutput(message(e)) })
       } finally {
         installing = false
       }
@@ -384,17 +404,22 @@ export async function startDashboard(deps: DashboardDeps, port = 0): Promise<Das
       const notOffered = () => json(res, 409, { error: `${name} has no upgrade to offer right now; reload the page`, code: 'not-offered' })
       if (!upgradeOffered(entry, deps.home, { claude: !!deps.runCli, npx: !!deps.runNpx })) return notOffered()
       installing = true
+      const live = liveRun = new LiveRun('companion', name, upgradeLabel(entry))
       try {
         const outcome = await withInstallLock(deps.home, () => upgradeIfOffered(deps.home, {
-          runCli: deps.runCli ?? null, runNpx: deps.runNpx ?? null, runGit: deps.runGit, npxDir: deps.npxDir,
-          lsRemote: deps.lsRemote ?? gitLsRemoteAsync, checkoutHead: deps.checkoutHead ?? gitCheckoutHead(deps.home),
+          runCli: deps.runCli ? live.watch('claude', deps.runCli) : null,
+          runNpx: deps.runNpx ? live.watch('npx', deps.runNpx) : null,
+          runGit: live.watch('git', deps.runGit ?? gitRunner(deps.npxDir ?? NPX_DIR)), npxDir: deps.npxDir,
+          lsRemote: watchedLsRemote(live), checkoutHead: deps.checkoutHead ?? gitCheckoutHead(deps.home),
         }, () => companions().find(r => r.name === name)))
-        return json(res, 200, { ok: true, ...outcome })
+        live.end({ level: outcome.level, message: outcome.message })
+        return json(res, 200, { ok: true, ...outcome, output: cleanOutput(outcome.output) })
       } catch (e) {
+        live.end({ error: cleanOutput(message(e)) })
         if (e instanceof OtherScope) return json(res, 409, { error: e.message, code: 'not-offered' })
         if (e instanceof NotOffered) return notOffered() // upgraded by the run that held the lock
         if (e instanceof InstallRunning) throw new HttpError(409, INSTALL_RUNNING)
-        return json(res, 502, { error: message(e) })
+        return json(res, 502, { error: cleanOutput(message(e)) })
       } finally {
         installing = false
       }
