@@ -8,7 +8,7 @@ origin: adopted
      agent can make its next decision and stay on-system in a case this file never
      covered. -->
 
-**Date:** 2026-12-19 (as-built record by /forge:adopt, 2026-12-23; How Forge works revised 2026-12-23)
+**Date:** 2026-12-19 (as-built record by /forge:adopt, 2026-12-23; How Forge works revised 2026-12-23; merged into Help 2026-12-25)
 **Scope:** `docs/forge/scope.md` · **Architecture:** `docs/forge/architecture.md`. Earlier specs: `docs/superpowers/specs/2026-12-17-forge-dashboard-design.md`, `docs/superpowers/specs/2026-12-19-dashboard-launcher-design.md`, `docs/superpowers/specs/2026-12-22-forge-explainer-design.md`
 **Surfaces:** app (the local `forge dashboard` page, `dashboard/`). No marketing, no mobile. [repo] `src/dashboard/server.ts`, `dashboard/`
 **Lead skills:** ui-ux-pro-max (visual lead, dashboard) · design-motion-principles (motion). taste-skill is installed but not used: it excludes dashboards.
@@ -42,8 +42,12 @@ Adjectives and anti-adjective: [you]
 "Forge" and the phase model. The look was chosen from three mockups the user
 compared.
 
-**How Forge works tab — "Rail and sheet" (revision 2026-12-23).** [you] The
-tab teaches the phase model, so it shows the steps as a vertical rail with the
+**How Forge works is part of the Help tab (revision 2026-12-25).** [you] One
+tab answers "what do I do now", "how does this work" and "what does this word
+mean". The rail and sheet below did not change; only their tab did.
+
+**How Forge works — "Rail and sheet" (revision 2026-12-23).** [you] The
+section teaches the phase model, so it shows the steps as a vertical rail with the
 selected step's sheet beside it. The flow and its detail are on screen
 together. The rail has two parts: **Once per project** (scope, architecture,
 design, build, with `/forge:adopt` joining at build) and a boxed **For each
@@ -121,7 +125,7 @@ No web fonts: the page is local and must open with no network.
 ## Components
 
 - **Header** — brand mark (inline SVG flame, no emoji), tabs, sync status, **Optimise button with a count** of near-duplicate pairs. The button shows on every tab. It is disabled with a reason when `claude` is not on PATH or a run is going.
-- **Tabs** — Floor · Lessons · Companions · How Forge works · Settings · Help. [repo] `dashboard/app.js:80` One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
+- **Tabs** — Floor · Lessons · Companions · Settings · Help. [repo] `dashboard/app.js:80` One selected state: `--color-surface-2` fill. Keyboard: arrow keys move between tabs (`role="tablist"`).
 - **Getting started checklist** — four steps, each done or not **from real data**, never from clicks: (1) projects found (2) a project has `docs/forge/state.json` (3) project or library lessons exist (4) no near-duplicate pairs left. Progress ring shows done/4. "Hide" stores the choice in `localStorage`. It comes back by itself only while there are no projects at all.
 - **Section hint** — one line under a card title, 2px ember rule on the left, muted text. Says what the section is and what to do. Every card has one, at most one.
 - **Pipeline board** — four columns: scope, architect, design, build. Header shows the phase number, name and count. An empty column shows a dashed box with one line about that phase. Repos with no Forge state (`no-state`, `no-forge`) go in a fifth, collapsed lane "Not on Forge (n)" under the board, not in a phase column.
@@ -134,7 +138,7 @@ No web fonts: the page is local and must open with no network.
 - **How Forge works — step rail** — `<ol>` of step buttons, each a 34px icon disc, the step name, its command, and "approve" when the step ends with an approval. Dashed disc and "only with UI" for a step that can be skipped. Selected: `--color-accent-soft` fill and accent border, `aria-current="true"`. Two parts: "Once per project", then the branch loop box (2px `--color-chart-2` border, 8% slate tint, heading "For each branch of the plan", "× each branch" pill, dashed return arrow labelled "next branch"). Loop text is ink or muted, never slate (slate fails 4.5:1 for small text). Arrow keys move between steps.
 - **How Forge works — step sheet** — header (icon, name, command, "You approve" pill), purpose as a 15px lead, an at-a-glance row (things you do · skills that run · the file it makes), then folding sections: What you do and What runs open; Reads and writes, References, Concepts closed. Each section header shows its count. Skills keep their kind icon and label (Forge skill · Companion · Other skill · Written for you); the separate chip-colour legend goes.
 - **Icons** — one line-icon set, inline SVG `<symbol>`s, 24px grid, 1.8 stroke, `currentColor`: one per step (scope target, architecture layers, design pen, build hammer, implement code, review magnifier, harvest sprout, pull request, adopt enter), per skill kind (Forge flame, companion plug, other skill puzzle, written-for-you file-pen), and per sheet section. Always next to a text label; `aria-hidden="true"`.
-- **Help tab** — "Do this next" (built from current data: duplicates, companions behind, optional plugins behind their pin, escalations), a glossary (lesson, observed, confirmed, retired, library, project lesson, harvest, companion, phase, size class, escalation), and "Not seeing a project?" with `forge projects roots add <folder>`.
+- **Help tab** — in this order: jump links to the sections · "Do this next" (built from current data: duplicates, companions behind, optional plugins behind their pin, escalations) · How Forge works (rail and sheet) · "How to" (closed folds: tidy the library, use another library, find a missing project, start and stop) · concern skills · the lessons library · all skills · "Words", one A–Z list. A word is defined once: the dashboard's own words in `dashboard/app.js`, all others in `references/explainer.json`. New data redraws only "Do this next", so the reader keeps their place. When the explainer does not load, the to-do list, the how-tos and the dashboard's own words still show.
 
 ## Layout
 

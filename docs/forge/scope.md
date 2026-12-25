@@ -64,7 +64,8 @@ None recorded: different users and teams work differently. [you]
    companions and the "How Forge works" explainer. [repo] `src/store/`,
    `skills/lessons/SKILL.md`, `src/dashboard/server.ts`, `dashboard/app.js`
    **Check:** `forge dashboard` opens on 127.0.0.1 and shows every registered
-   project with its phase, the library's lessons, and the How Forge works tab. [you]
+   project with its phase, the library's lessons, and How Forge works on
+   the Help tab. [you]
 
 ## First release
 

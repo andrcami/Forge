@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { openDashboard, showTab, TABS } from '../fixtures/dashboard'
 
-// Review gate: the keyboard path through the tabs and the How Forge works rail.
+// Review gate: the keyboard path through the tabs and the Help tab's step rail.
 test('arrow keys move between tabs and wrap around', async ({ page }) => {
   await openDashboard(page)
   const floor = page.getByRole('tab', { name: 'Floor' })
@@ -18,7 +18,7 @@ test('arrow keys move between tabs and wrap around', async ({ page }) => {
 
 test('the explainer rail moves with arrow keys and opens a step with Enter', async ({ page }) => {
   await openDashboard(page)
-  await showTab(page, TABS[3])
+  await showTab(page, TABS.find(t => t.id === 'help')!)
   const rail = page.locator('nav.rail-col')
   const first = rail.locator('button.rail-step').first()
   await expect(first).toHaveAttribute('aria-current', 'true')
@@ -36,7 +36,7 @@ test('the explainer rail moves with arrow keys and opens a step with Enter', asy
 
 test('a fold opens and closes from the keyboard', async ({ page }) => {
   await openDashboard(page)
-  await showTab(page, TABS[3])
+  await showTab(page, TABS.find(t => t.id === 'help')!)
   const fold = page.locator('#explainer-panel details.fold').first()
   const wasOpen = await fold.evaluate(d => (d as HTMLDetailsElement).open)
   const isOpen = (open: boolean) => open ? expect(fold).toHaveAttribute('open', '') : expect(fold).not.toHaveAttribute('open')

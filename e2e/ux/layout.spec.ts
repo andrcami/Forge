@@ -30,8 +30,8 @@ test('under 700px the tabs wrap and every tab stays on screen', async ({ page })
 test('under 700px tables stack, each value beside its column name', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openDashboard(page)
-  await showTab(page, TABS[3]) // How Forge works
-  const cell = page.locator('#tab-explainer .table-wrap td[data-label="What it does"]').first()
+  await showTab(page, TABS.find(t => t.id === 'help')!)
+  const cell = page.locator('#tab-help .table-wrap td[data-label="What it does"]').first()
   await expect(cell).toBeVisible()
   await expect(cell).toHaveCSS('display', 'grid')
   expect(await cell.evaluate(td => getComputedStyle(td, '::before').content)).toBe('"What it does"')
@@ -40,7 +40,7 @@ test('under 700px tables stack, each value beside its column name', async ({ pag
 test('at 1280px tables stay tables and the header stays on screen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await openDashboard(page)
-  await showTab(page, TABS[3])
-  await expect(page.locator('#tab-explainer table').first()).toHaveCSS('display', 'table')
+  await showTab(page, TABS.find(t => t.id === 'help')!)
+  await expect(page.locator('#tab-help table').first()).toHaveCSS('display', 'table')
   await expect(page.locator('body > header')).toHaveCSS('position', 'sticky')
 })

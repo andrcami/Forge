@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.15: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.16: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -115,15 +115,20 @@
   "version can't be confirmed" until one more Upgrade.
 - Hidden lookups (PR #93, 0.26.13): the `claude` lookups in `src/claude-bin.ts`
   and the `gh` calls in `src/setup.ts` set `windowsHide`. This did not remove the
-  terminal window at dashboard launch; see `launcher-no-tsx-window`.
-
-## In flight
-
-- `launcher-no-tsx-window` (0.26.15) — on Windows the desktop icon left an empty
+  terminal window at dashboard launch; see PR #94.
+- No terminal window at launch (PR #94, 0.26.15): on Windows the desktop icon left an empty
   terminal window open. The launcher ran tsx's `cli.mjs`, which starts a second
   node without `windowsHide`; it now loads tsx into one node with `--import`. The
   shortcut runs a copy of the launcher, so an existing shortcut needs
   `forge dashboard shortcut` again to get this.
+
+## In flight
+
+- `merge-help-tab` (0.26.16) — How Forge works is now part of the Help tab, with
+  one word list and jump links (`DESIGN.md`, `docs/context/decisions.md`). It also
+  fixes the Refresh button, which stayed disabled and loaded nothing. The
+  `$comment` in `references/explainer.json` still says "How Forge works tab":
+  change it in the next PR that runs the evals.
 
 ## Next
 
@@ -132,5 +137,3 @@ No open follow-ups. Items marked "Left" or "Open" above stay as they are.
 ## Drift
 
 - None found against D1–D9.
-- `DESIGN.md` listed four tabs; the code has six. Fixed in the as-built
-  `DESIGN.md` (`dashboard/app.js:80`).

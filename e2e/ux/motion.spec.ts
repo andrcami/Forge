@@ -8,14 +8,14 @@ const chevron = '#explainer-panel details.fold > summary .chev'
 test('the fold chevron animates with motion allowed', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await openDashboard(page)
-  await showTab(page, TABS[3])
+  await showTab(page, TABS.find(t => t.id === 'help')!)
   await expect(page.locator(chevron).first()).toHaveCSS('transition-duration', '0.16s')
 })
 
 test('nothing animates under reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openDashboard(page)
-  await showTab(page, TABS[3])
+  await showTab(page, TABS.find(t => t.id === 'help')!)
   await expect(page.locator(chevron).first()).toHaveCSS('transition-duration', '0s')
   // any element with an animation or a transition longer than 0s, on any property
   const animated = await page.evaluate(() => {
