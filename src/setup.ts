@@ -61,7 +61,7 @@ export function ghCommand(platform: NodeJS.Platform = process.platform): string 
 export type RunGh = (args: string[]) => Promise<string | null>
 
 export const ghRunner: RunGh = async args => {
-  try { return (await run(ghCommand(), args, { timeout: REMOTE_GIT_MS })).stdout.trim() } catch { return null }
+  try { return (await run(ghCommand(), args, { timeout: REMOTE_GIT_MS, windowsHide: true })).stdout.trim() } catch { return null }
 }
 
 /** Resolves a slug to a clone URL, creating the repo (private) if asked. */

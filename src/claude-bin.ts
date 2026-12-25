@@ -74,7 +74,7 @@ export const systemDeps: ClaudeBinDeps = {
   env: process.env,
   exists: existsSync,
   // npm is npm.cmd on Windows, so this needs a shell; the command is fixed, with no user input in it
-  npmRoot: () => quiet(() => execFileSync('npm root -g', { shell: true, cwd: lookupDir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null, null),
-  where: () => quiet(() => execFileSync(win32.join(lookupDir(), 'where.exe'), ['claude.exe'], { cwd: lookupDir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  npmRoot: () => quiet(() => execFileSync('npm root -g', { shell: true, cwd: lookupDir(), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null, null),
+  where: () => quiet(() => execFileSync(win32.join(lookupDir(), 'where.exe'), ['claude.exe'], { cwd: lookupDir(), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     .split(/\r?\n/).map(l => l.trim()).filter(Boolean), []),
 }

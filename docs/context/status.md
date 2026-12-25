@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.12: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.13: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -106,16 +106,19 @@
 - Security checklist (PR #91, 0.26.11): five new items (12–16); 12 and 16 are
   **Always on**. The `review-always-on` sample covers item 12; no sample covers
   items 13–16.
-
-## In flight
-
-- `live-upgrade-panel` (0.26.12) — the Companions tab shows the output and the
+- Live install output (PR #92, 0.26.12): the Companions tab shows the output and the
   elapsed time of an install or upgrade while it runs, also after a reload
   (`src/dashboard/progress.ts`, `GET /api/install-progress`). For a skill whose
   files carry no version, Forge records the release and a fingerprint of the files
   that it installed (`src/skill-installs.ts`), so the row can say "current"; the
   files must match the tested checkout. A skill installed before 0.26.12 shows
   "version can't be confirmed" until one more Upgrade.
+
+## In flight
+
+- `hide-npm-root-window` (0.26.13) — on Windows, opening the dashboard no longer
+  shows an empty `npm root` terminal window: the `claude` lookups in
+  `src/claude-bin.ts` and the `gh` calls in `src/setup.ts` set `windowsHide`.
 
 ## Next
 
