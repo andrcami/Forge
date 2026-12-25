@@ -67,6 +67,28 @@ test('a reloaded page picks the run up again, and shows its result', async ({ pa
   await expect(page.locator('#companion-status')).toHaveText(/: Upgrade failed\.$/)
 })
 
+test('a re-render keeps following the output, or the place the reader scrolled up to', async ({ page }) => {
+  const { fake, view } = await fakeRun(page)
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  await page.locator('[data-companion]').first().getByRole('button', { name: 'Upgrade' }).click()
+  const box = page.locator('tr[data-progress] pre')
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n')
+  fake.run = view({ output: lines(60) })
+  await expect(box).toContainText('line 59')
+  const rerender = async () => { await showTab(page, TABS.find(t => t.id === 'help')!); await showTab(page, COMPANIONS) }
+  await rerender()
+  fake.run = view({ output: lines(90) })
+  await expect(box).toContainText('line 89')
+  expect(await box.evaluate(b => b.scrollHeight - b.scrollTop - b.clientHeight)).toBeLessThan(2)
+  // resolves after the page's own scroll listener has run
+  await box.evaluate(b => new Promise(r => { b.addEventListener('scroll', r, { once: true }); b.scrollTop = 40 }))
+  await rerender()
+  fake.run = view({ output: lines(120) })
+  await expect(box).toContainText('line 119')
+  expect(await box.evaluate(b => b.scrollTop)).toBe(40)
+})
+
 test('a skill without a readable version says so, and is not listed as work to do', async ({ page }) => {
   await fakeRun(page)
   await openDashboard(page)
@@ -78,6 +100,14 @@ test('a skill without a readable version says so, and is not listed as work to d
   const name = await row.getAttribute('data-companion')
   await showTab(page, TABS.find(t => t.id === 'help')!)
   await expect(page.locator('#tab-help .card', { hasText: 'Do this next' })).not.toContainText(name!)
+  await page.route(/\/api\/overview$/, async route => {
+    const o = await (await route.fetch()).json()
+    o.companions.forEach((r: any, i: number) => Object.assign(r, { state: i ? 'current' : 'unknown' }))
+    await route.fulfill({ json: o })
+  })
+  await page.reload()
+  await expect(page.locator('#tab-floor')).toContainText("1 version can't be confirmed.")
+  await expect(page.locator('#tab-floor')).not.toContainText('All up to date')
 })
 
 for (const theme of THEMES) {

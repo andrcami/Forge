@@ -80,6 +80,13 @@ describe('live output', () => {
     expect(cleanOutput('\x1b[?25l│\r\n\x1b[32mok\x1b[0m\r\n1%\r50%\r100%\nend\r')).toBe('│\nok\n100%\nend')
   })
 
+  it('cleans one very long line without holding up the server', () => {
+    const line = 'x'.repeat(MAX_OUTPUT)
+    const from = performance.now()
+    expect(cleanOutput(line)).toBe(line)
+    expect(performance.now() - from).toBeLessThan(500) // a backtracking regex took 3 s
+  })
+
   it('starts each command on its own line and keeps only the newest output', () => {
     const run = new LiveRun('companion', 'x', 'Upgrade')
     run.write('no newline')

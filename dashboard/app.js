@@ -518,8 +518,11 @@ function renderFloorRow() {
 
   const comps = o.companions || []
   const behind = comps.filter(isBehind).length
+  const unread = comps.filter(r => r.state === 'unknown').length
   const cc = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
-    hint(behind ? `${plural(behind, 'skill')} to install or update.` : 'Plugins Forge works with. All up to date.'))
+    hint(behind ? `${plural(behind, 'skill')} to install or update.`
+      : unread ? `Plugins Forge works with. None is known to be behind. ${plural(unread, 'version')} can't be confirmed.`
+      : 'Plugins Forge works with. All up to date.'))
   if (!comps.length) cc.append(h('p', { class: 'muted small', text: 'No companions reported.' }))
   for (const r of comps.slice(0, 6)) {
     cc.append(h('div', { class: 'comp' }, h('span', { text: r.name }), h('span', { class: `pill ${stateClass(r.state)}`, text: stateWord(r) })))
@@ -780,6 +783,8 @@ function renderCompanions() {
     body)))
   root.append(card)
   root.append(optionalCard(o))
+  // a new live box starts at its top: put it back where it was
+  for (const runs of [upgrades, installs]) for (const [name, run] of Object.entries(runs)) if (run.running) paintProgress(name, run)
   loadLatest()
 }
 
@@ -802,9 +807,13 @@ const progressTitle = (name, run) => `${doing(run.action)} ${name}... ${elapsed(
 
 /** The live row under a run's own row: elapsed time, and the output so far. paintProgress keeps it current. */
 function progressRow(name, run, cols) {
+  const box = outputBox(name, run.live || 'Starting...')
+  // null = follow the newest output; else where the reader scrolled up to. Kept on the run, so a re-render keeps it.
+  box.addEventListener('scroll', () => {
+    run.scroll = box.scrollHeight - box.scrollTop - box.clientHeight < 24 ? null : box.scrollTop
+  })
   return h('tr', { 'data-progress': name }, h('td', { colspan: String(cols) },
-    h('p', { class: 'small', text: progressTitle(name, run) }),
-    outputBox(name, run.live || 'Starting...')))
+    h('p', { class: 'small', text: progressTitle(name, run) }), box))
 }
 
 /** Updates the live row in place: a full re-render would lose the scroll position and the focus. */
@@ -814,10 +823,8 @@ function paintProgress(name, run) {
   row.querySelector('p').textContent = progressTitle(name, run)
   const box = row.querySelector('pre')
   const text = run.live || 'Starting...'
-  if (box.textContent === text) return
-  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 24
-  box.textContent = text
-  if (atEnd) box.scrollTop = box.scrollHeight // follow the output, unless the reader scrolled up
+  if (box.textContent !== text) box.textContent = text
+  box.scrollTop = run.scroll ?? box.scrollHeight
 }
 
 const POLL_MS = 1000

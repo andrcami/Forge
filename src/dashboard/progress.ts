@@ -18,7 +18,13 @@ export interface RunView extends RunResult {
 
 /** Program output as text for a page: no terminal control codes, and of a line redrawn with \r only its last state. */
 export function cleanOutput(text: string): string {
-  return stripVTControlCharacters(text).replace(/\r+\n/g, '\n').replace(/[^\n]*\r(?=[^\r\n])/g, '').replace(/\r/g, '')
+  // per line and without a regex over the whole line: one long line must not hold up the server
+  return stripVTControlCharacters(text).split('\n').map(line => {
+    let end = line.length
+    while (end > 0 && line[end - 1] === '\r') end--
+    const shown = line.slice(0, end)
+    return shown.slice(shown.lastIndexOf('\r') + 1)
+  }).join('\n')
 }
 
 export class LiveRun {
