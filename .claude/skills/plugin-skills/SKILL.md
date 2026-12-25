@@ -59,3 +59,8 @@ re-litigate these in code.
      Write the rule in Simplified Technical English: a command verb first,
      20 words or fewer, active voice (Forge's references/writing/ste.md).
      Prune stale lines in the same pass as you add new ones. -->
+
+- When you add a rule or a severity to the review, update every step that
+  lists the valid rules. In the Always on change, stage 4 of the review skill
+  did not know the new rule, so a `BLOCK` that cited it fell to `SUGGEST`.
+  (branch: security-checklist-gaps)

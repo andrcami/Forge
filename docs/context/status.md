@@ -110,9 +110,9 @@
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
-  with each security skill, and a break is at least a `WARN`. The `review-always-on` sample
-  covers item 12; no sample covers items 13–16. Still to do: the full eval run
-  and the harvest. The `about` text in
+  with each security skill, and a break is at least a `WARN`. The
+  `review-always-on` sample covers item 12; no sample covers items 13–16. The
+  evals passed 32/32 and the harvest is done; the PR is next. The `about` text in
   `references/optional-plugins.json` now says that an upgrade keeps the plugin's
   data folder.
 

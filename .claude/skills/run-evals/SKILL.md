@@ -168,3 +168,7 @@ the files being merged.
   realtime-contradiction, "until the contradiction is resolved" had two
   readings. Architect then stopped with no approval and no escalation, and the
   sample failed. (branch: eval-realtime-brief)
+- Check the severity, the place and the rule of a review finding on one marker
+  entry. Do not match them across the report text. In review-always-on, a
+  pattern over the report accepted an unrelated `WARN` followed by text that
+  named the rule. Use `expect.review.finding`. (branch: security-checklist-gaps)
