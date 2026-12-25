@@ -36,7 +36,14 @@ export class LiveRun {
 
   constructor(readonly kind: RunView['kind'], readonly name: string, readonly action: RunView['action']) {}
 
-  readonly write: OnOutput = text => { this.raw = (this.raw + text).slice(-MAX_OUTPUT) }
+  readonly write: OnOutput = text => {
+    this.raw += text
+    if (this.raw.length <= MAX_OUTPUT) return
+    this.raw = this.raw.slice(-MAX_OUTPUT)
+    // the cut can fall inside a control code: start at the next whole line, when there is one
+    const next = this.raw.indexOf('\n') + 1
+    if (next < this.raw.length) this.raw = this.raw.slice(next)
+  }
 
   /** Adds `text` on a line of its own. */
   line(text: string): void {

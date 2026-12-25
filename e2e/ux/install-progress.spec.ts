@@ -67,6 +67,46 @@ test('a reloaded page picks the run up again, and shows its result', async ({ pa
   await expect(page.locator('#companion-status')).toHaveText(/: Upgrade failed\.$/)
 })
 
+test('a run that the server no longer knows ends with a message, and the buttons work again', async ({ page }) => {
+  const { fake } = await fakeRun(page, { started: true })
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  await expect(page.locator('tr[data-progress]')).toBeVisible()
+  fake.run = { ...fake.run, id: 'another run' }
+  await expect(page.locator('tr[data-result] p')).toContainText('The page lost sight of this run.')
+  await expect(page.locator('#companions-card').getByRole('button', { name: 'Upgrade' }).first()).toBeEnabled()
+})
+
+test('an optional plugin shows its output on its own card, also after a reload', async ({ page }) => {
+  const { fake, view } = await fakeRun(page)
+  let answer: () => void = () => {}
+  const answered = new Promise<void>(r => { answer = r })
+  await page.route(/\/api\/overview$/, async route => {
+    const o = await (await route.fetch()).json()
+    o.installAvailable = true
+    for (const r of o.optional) Object.assign(r, { state: 'not installed' })
+    fake.name = o.optional[0].name
+    await route.fulfill({ json: o })
+  })
+  await page.route(/\/api\/optional\/install$/, async route => {
+    fake.run = view({ kind: 'optional', action: 'Install' })
+    await answered
+    await route.fulfill({ json: { ok: true, output: '' } }).catch(() => {}) // the page was reloaded meanwhile
+  })
+  await openDashboard(page)
+  await showTab(page, COMPANIONS)
+  const card = page.locator('#optional-plugins')
+  await card.getByRole('button', { name: 'Install' }).first().click()
+  await expect(card.locator('tr[data-progress] p')).toHaveText(/^Installing .+\.\.\. 1:\d\d$/)
+  await expect(card.locator('tr[data-progress] pre')).toHaveText(LONG)
+  await page.reload()
+  await showTab(page, COMPANIONS)
+  await expect(card.locator('tr[data-progress] pre')).toHaveText(LONG)
+  fake.run = view({ kind: 'optional', action: 'Install', finished: true, level: 'done', message: 'Installed. Start a new Claude Code session to load it.' })
+  await expect(card.locator('tr[data-result] p')).toHaveText(/^Installed\./)
+  answer()
+})
+
 test('a re-render keeps following the output, or the place the reader scrolled up to', async ({ page }) => {
   const { fake, view } = await fakeRun(page)
   await openDashboard(page)

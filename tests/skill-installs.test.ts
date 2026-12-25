@@ -96,4 +96,13 @@ describe('live output', () => {
     expect(run.view().output).toHaveLength(MAX_OUTPUT)
     expect(run.view().output).toMatch(/END$/)
   })
+
+  it('starts at a whole line after a cut, not inside a control code', () => {
+    const line = '\x1b[38;5;196mhello\x1b[0m\n'
+    for (let extra = 0; extra < line.length; extra++) {
+      const run = new LiveRun('companion', 'x', 'Upgrade')
+      run.write(line.repeat(Math.ceil(MAX_OUTPUT / line.length)) + ' '.repeat(extra) + '\nend')
+      expect(run.view().output).toMatch(/^(hello\n)+ *\nend$/)
+    }
+  })
 })

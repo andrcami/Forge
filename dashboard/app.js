@@ -41,6 +41,7 @@ async function api(path, opts = {}) {
     method: opts.method || 'GET',
     headers: { 'x-forge-token': TOKEN, ...(opts.body ? { 'content-type': 'application/json' } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
+    signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
   })
   let data = null
   try { data = await res.json() } catch { /* not JSON */ }
@@ -828,6 +829,8 @@ function paintProgress(name, run) {
 }
 
 const POLL_MS = 1000
+/** The run the server holds, or null. A server that does not answer counts as a failure, so the poll goes on. */
+const readProgress = async () => (await api('/api/install-progress', { timeoutMs: 5000 })).run
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
 /** Copies the server's view of a run into the page's. */
@@ -841,7 +844,7 @@ function takeProgress(name, run, p) {
 async function followRun(kind, name, run) {
   while (run.running) {
     try {
-      const p = (await api('/api/install-progress')).run
+      const p = await readProgress()
       if (!run.running) return
       // the server can still hold the run before this one
       if (p && !p.finished && p.kind === kind && p.name === name) takeProgress(name, run, p)
@@ -854,7 +857,7 @@ async function followRun(kind, name, run) {
 /** After a page load: shows a run that an earlier page started, and its result. */
 async function resumeRun() {
   let p
-  try { p = (await api('/api/install-progress')).run } catch { return }
+  try { p = await readProgress() } catch { return }
   if (!p || p.finished || runGoing()) return
   const { id, kind, name, action } = p
   const runs = kind === 'companion' ? upgrades : installs
@@ -863,7 +866,7 @@ async function resumeRun() {
   if (currentTab === 'companions') renderCompanions()
   for (let failed = 0; ;) {
     await wait(POLL_MS)
-    try { p = (await api('/api/install-progress')).run; failed = 0 } catch {
+    try { p = await readProgress(); failed = 0 } catch {
       if (++failed < 5) { paintProgress(name, run); continue }
       p = null
     }
