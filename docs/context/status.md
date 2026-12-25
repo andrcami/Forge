@@ -115,15 +115,16 @@
   "version can't be confirmed" until one more Upgrade.
 - Hidden lookups (PR #93, 0.26.13): the `claude` lookups in `src/claude-bin.ts`
   and the `gh` calls in `src/setup.ts` set `windowsHide`. This did not remove the
-  terminal window at dashboard launch; see `launcher-no-tsx-window`.
+  terminal window at dashboard launch; PR #94 did.
+- No terminal window at launch (PR #94, 0.26.15): on Windows the desktop icon left
+  an empty terminal window open. The launcher ran tsx's `cli.mjs`, which starts a
+  second node without `windowsHide`; it now loads tsx into one node with
+  `--import`. The shortcut runs a copy of the launcher, so an existing shortcut
+  needs `forge dashboard shortcut` again to get this.
 
 ## In flight
 
-- `launcher-no-tsx-window` (0.26.15) — on Windows the desktop icon left an empty
-  terminal window open. The launcher ran tsx's `cli.mjs`, which starts a second
-  node without `windowsHide`; it now loads tsx into one node with `--import`. The
-  shortcut runs a copy of the launcher, so an existing shortcut needs
-  `forge dashboard shortcut` again to get this.
+None.
 
 ## Next
 
