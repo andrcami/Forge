@@ -277,7 +277,7 @@ export async function launch(deps) {
     if (!existsSync(cli)) {
       return await fail(`Forge's ${cli} is missing, so the dashboard cannot start from ${root}. Install Forge again, or run Forge setup.`)
     }
-    const tsx = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+    const tsx = join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')
     if (!existsSync(tsx)) {
       const failure = await install(root, tsx)
       if (failure) return await fail(failure)
@@ -285,7 +285,9 @@ export async function launch(deps) {
 
     await mkdir(forgeDir, { recursive: true }) // the child's output goes to the log in here
     const before = await readRunning(home)
-    const child = deps.spawnChild(node, [tsx, cli, 'dashboard'], { cwd: root, detached: true, windowsHide: true, logPath })
+    // Load tsx into this one node. Its cli.mjs would start a second node without windowsHide,
+    // and with no console to share (detached), Windows opens a terminal window for that one.
+    const child = deps.spawnChild(node, ['--import', pathToFileURL(tsx).href, cli, 'dashboard'], { cwd: root, detached: true, windowsHide: true, logPath })
     /** @type {number | undefined} */
     let exitCode
     child.exited.then(code => { exitCode = code }, () => { exitCode = 1 })

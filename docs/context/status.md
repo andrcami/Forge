@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.14: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.16: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -113,13 +113,18 @@
   that it installed (`src/skill-installs.ts`), so the row can say "current"; the
   files must match the tested checkout. A skill installed before 0.26.12 shows
   "version can't be confirmed" until one more Upgrade.
-- No console window (PR #93, 0.26.13): on Windows, opening the dashboard no longer
-  shows an empty `npm root` terminal window: the `claude` lookups in
-  `src/claude-bin.ts` and the `gh` calls in `src/setup.ts` set `windowsHide`.
+- Hidden lookups (PR #93, 0.26.13): the `claude` lookups in `src/claude-bin.ts`
+  and the `gh` calls in `src/setup.ts` set `windowsHide`. This did not remove the
+  terminal window at dashboard launch; see PR #94.
+- No terminal window at launch (PR #94, 0.26.15): on Windows the desktop icon left an empty
+  terminal window open. The launcher ran tsx's `cli.mjs`, which starts a second
+  node without `windowsHide`; it now loads tsx into one node with `--import`. The
+  shortcut runs a copy of the launcher, so an existing shortcut needs
+  `forge dashboard shortcut` again to get this.
 
 ## In flight
 
-- `merge-help-tab` (0.26.14) — How Forge works is now part of the Help tab, with
+- `merge-help-tab` (0.26.16) — How Forge works is now part of the Help tab, with
   one word list and jump links (`DESIGN.md`, `docs/context/decisions.md`). It also
   fixes the Refresh button, which stayed disabled and loaded nothing. The
   `$comment` in `references/explainer.json` still says "How Forge works tab":
