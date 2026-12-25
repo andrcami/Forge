@@ -185,6 +185,7 @@ tr:last-child td { border-bottom: 0; }
 .src { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 8px 10px; }
 .src.merged { border-color: var(--color-accent); }
 .warn { color: var(--color-danger); }
+tr[data-progress] pre { max-height: 320px; }
 .panel { border-color: var(--color-accent); }
 .row-actions { margin-top: 10px; }
 @media (prefers-reduced-motion: no-preference) {
