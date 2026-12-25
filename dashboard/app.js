@@ -1636,6 +1636,7 @@ function howToCard() {
     h('summary', null, icon('chev', 'sm chev'), h('span', { class: 'fold-h', text: title })),
     h('div', { class: 'fold-body' }, body))
   return h('div', { class: 'card' }, h('h2', { text: 'How to' }),
+    hint('Common tasks, step by step. Open the one you need.'),
     topic('Tidy the library', h('ol', { class: 'todo' },
       h('li', { text: 'Press Optimise in the header. The number on it is how many near-duplicate pairs there are.' }),
       h('li', { text: 'Wait while Claude reads each group. It only suggests; it changes nothing.' }),
@@ -1659,6 +1660,7 @@ function renderWords(concepts = {}) {
     .concat(Object.entries(concepts).map(([id, text]) => ({ id: `concept-${id}`, label: termLabel(id), text })))
     .sort((a, b) => a.label.localeCompare(b.label))
   clear($('help-words')).append(h('div', { class: 'card' }, h('h2', { text: 'Words' }),
+    hint('What the words in Forge and on this dashboard mean, A to Z.'),
     h('dl', { class: 'gloss concepts' }, words.map(w => [h('dt', { id: w.id, text: w.label }), h('dd', { text: w.text })]))))
 }
 

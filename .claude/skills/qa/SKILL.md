@@ -67,7 +67,7 @@ Locally it uses your installed Chrome; CI installs Chromium.
 - `e2e/ux/a11y.spec.ts` — axe, WCAG 2.1 AA (contrast included), every tab, both
   themes, at 1280 and 390px; the explainer with every fold open.
 - `e2e/ux/keyboard.spec.ts` — arrow keys on the tabs and the rail; folds.
-- `e2e/ux/help.spec.ts` — the Help tab: each word defined once, jump links stop
+- `e2e/ux/help.spec.ts` — the Help tab: each word defined once, jump links and concept links stop
   below the header, a data refresh keeps the reader's place, and the page when
   the explainer fails.
 - `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
@@ -111,6 +111,7 @@ Optimise run). Add a spec when a change touches them.
 - Wait for the loaded data, not a static heading, before a layout or axe check: tab headings render before `/api` data (dashboard-e2e review).
 - Pass an external CLI (`gh`, `claude`) in through `CliIO` in a test; a stub on PATH does not replace `gh.exe` on Windows (fix-windows-tests).
 - Wait for the `Forge dashboard:` line before you read the CLI output: `main()` prints it after it writes `dashboard.json` (fix-windows-tests).
+- Run the browser spec files as separate `npx playwright test` processes at the same time, each with its own `--output` folder: each starts its own server with a temporary HOME (merge-help-tab: 2.6 min in one process, 52 s in five).
 
 Rules (confirmed in the library):
 
