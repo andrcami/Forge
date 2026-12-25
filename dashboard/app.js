@@ -78,7 +78,7 @@ function showBanner(text) {
 }
 
 // ---------- tabs ----------
-const TABS = ['floor', 'lessons', 'companions', 'explainer', 'settings', 'help']
+const TABS = ['floor', 'lessons', 'companions', 'settings', 'help']
 let currentTab = 'floor'
 /** Set by the Settings library card: repaints its facts with the overview's latest sync. */
 let repaintSettingsLibrary = null
@@ -94,7 +94,6 @@ function showTab(name, focus = false) {
   }
   if (name === 'lessons') loadLessons().then(renderLessons)
   if (name === 'companions') renderCompanions()
-  if (name === 'explainer') renderExplainer()
   if (name === 'settings') renderSettings()
   if (name === 'help') renderHelp()
 }
@@ -110,10 +109,15 @@ for (const b of document.querySelectorAll('#tabs button')) {
 }
 
 // ---------- header: refresh, stop ----------
+// the header wraps to two rows on a narrow window: sticky parts and jump targets stop below its real height
+const pageHeader = document.querySelector('body > header')
+new ResizeObserver(() => document.documentElement.style.setProperty('--header-h', `${pageHeader.offsetHeight}px`)).observe(pageHeader)
+
 $('refresh').addEventListener('click', async ev => {
-  ev.currentTarget.disabled = true
+  const btn = ev.currentTarget // null once the handler awaits
+  btn.disabled = true
   try { await api('/api/refresh', { method: 'POST' }) } catch (e) { showBanner(`Refresh failed: ${errText(e)}`) }
-  ev.currentTarget.disabled = false
+  btn.disabled = false
   state.lessons = null
   loadAll()
 })
@@ -173,7 +177,7 @@ function renderAll() {
   renderFloor()
   if (currentTab === 'lessons') renderLessons()
   if (currentTab === 'companions') renderCompanions()
-  if (currentTab === 'help') renderHelp()
+  if (currentTab === 'help') renderHelpTodo() // only the live part: a full redraw would lose the reader's place
   if (currentTab === 'settings' && repaintSettingsLibrary) repaintSettingsLibrary()
 }
 
@@ -1029,7 +1033,7 @@ function flowCard(x) {
     h('p', { class: 'rail-key small muted' }, icon('approve', 'sm'), ' approve: the step ends when you approve its document. ', icon('optional', 'sm'), ' dashed: can be skipped, or needed only sometimes.'))
 
   return h('div', { class: 'card' },
-    h('h2', { text: 'The steps' }),
+    h('h2', { text: 'How Forge works' }),
     hint('A project runs these steps in order. Each step reads the documents the earlier steps wrote. Select a step to see what runs in it.'),
     h('div', { class: 'explainer-grid' },
       rail,
@@ -1052,7 +1056,7 @@ function openStep(id, focusPanel = false) {
   const x = state.explainer
   if (!x) return
   explainerOpen = id
-  for (const b of document.querySelectorAll('#tab-explainer button.step')) b.setAttribute('aria-current', String(b.dataset.step === id))
+  for (const b of document.querySelectorAll('#tab-help button.step')) b.setAttribute('aria-current', String(b.dataset.step === id))
   const panel = $('explainer-panel')
   if (!panel) return
   const stage = x.stages.find(st => st.id === id)
@@ -1099,7 +1103,7 @@ function openStep(id, focusPanel = false) {
     text.references.length ? fold('refs', 'book', 'References and frameworks', String(text.references.length), codeList(text.references)) : null,
     text.concepts.length ? fold('concepts', 'concept', 'Concepts', String(text.concepts.length), conceptLinks(text.concepts)) : null))
   if (hadFocus) {
-    const stepBtn = document.querySelector(`#tab-explainer button.step[data-step="${CSS.escape(id)}"]`)
+    const stepBtn = document.querySelector(`#tab-help button.step[data-step="${CSS.escape(id)}"]`)
     ;(stepBtn && !stepBtn.disabled ? stepBtn : heading).focus({ preventScroll: true })
   }
   // side by side, the sheet is already in view; stacked (narrow), bring it into view
@@ -1108,7 +1112,7 @@ function openStep(id, focusPanel = false) {
 
 function concernsCard(x) {
   const c = x.curated.concerns || {}
-  return h('div', { class: 'card' },
+  return h('div', { class: 'card', id: 'help-concerns' },
     h('h2', { text: 'Concern skills' }),
     hint('/forge:build writes these skills into your project. Each one holds the rules for one concern, and reviews each branch that touches it.'),
     h('div', { class: 'concerns' }, Object.entries(c).map(([id, t]) => h('article', { class: 'concern', id: `concern-${id}` },
@@ -1208,7 +1212,7 @@ function skillsCard(x) {
       h('td', { text: c.kind }),
       h('td', null, h('code', { text: c.tag })),
       h('td', null, h('a', { href: `https://github.com/${c.repo}`, target: '_blank', rel: 'noopener', text: c.repo }))))))
-  return h('div', { class: 'card' },
+  return h('div', { class: 'card', id: 'help-skills' },
     h('h2', { text: 'All Forge skills' }),
     tableWrap(table),
     h('h2', { class: 'sub-h', text: 'Companion skills' }),
@@ -1216,43 +1220,42 @@ function skillsCard(x) {
     tableWrap(compTable))
 }
 
-function conceptsCard(x) {
-  const c = x.curated.concepts || {}
-  return h('div', { class: 'card' },
-    h('h2', { text: 'Concepts' }),
-    h('dl', { id: 'concepts', class: 'gloss concepts' },
-      Object.entries(c).map(([id, text]) => [h('dt', { id: `concept-${id}`, text: termLabel(id) }), h('dd', { text })])))
-}
-
+/** Fills the parts of the Help tab that come from /api/explainer; the other parts do not wait for it. */
 async function renderExplainer() {
-  const root = clear($('tab-explainer'))
+  const top = clear($('help-steps')), more = clear($('help-more'))
   if (!explainerPromise) explainerPromise = api('/api/explainer')
   let x
-  if (!state.explainer) root.append(h('div', { class: 'card' }, h('p', { class: 'muted live', text: 'Loading...' })))
+  if (!state.explainer) top.append(h('div', { class: 'card' }, h('p', { class: 'muted live', text: 'Loading...' })))
   try { x = await explainerPromise } catch (e) {
     explainerPromise = null
-    if (currentTab !== 'explainer') return
-    clear(root)
+    if (currentTab !== 'help') return
+    clear(top)
     // the server still sends the steps from the blueprint when only the text failed
     const stages = e.data && Array.isArray(e.data.stages) ? e.data.stages : null
-    if (stages && stages.length) root.append(flowCard({ stages, curated: null }))
-    root.append(h('div', { class: 'card' },
-      h('h2', { text: 'How Forge works' }),
+    const hasSteps = !!(stages && stages.length)
+    if (hasSteps) top.append(flowCard({ stages, curated: null }))
+    top.append(h('div', { class: 'card' },
+      hasSteps ? null : h('h2', { text: 'How Forge works' }),
       h('p', { class: 'warn', role: 'alert', text: `Could not load the explainer: ${errText(e)}` }),
       h('button', { type: 'button', class: 'btn', text: 'Retry', onclick: () => renderExplainer() })))
+    renderHelpJump()
     return
   }
-  if (currentTab !== 'explainer') return
+  if (currentTab !== 'help') return
   state.explainer = x
-  clear(root)
-  if (x.stages && x.stages.length) root.append(flowCard(x))
+  clear(top)
+  clear(more)
+  if (x.stages && x.stages.length) top.append(flowCard(x))
   if (!x.curated) {
-    root.append(h('div', { class: 'card' }, h('p', { class: 'warn', role: 'alert', text: 'The explainer text is missing. Only the steps are shown.' })))
+    top.append(h('div', { class: 'card' }, h('p', { class: 'warn', role: 'alert', text: 'The explainer text is missing. Only the steps are shown.' })))
+    renderHelpJump()
     return
   }
-  root.append(concernsCard(x), libraryCard(x), skillsCard(x), conceptsCard(x))
+  more.append(concernsCard(x), libraryCard(x), skillsCard(x))
+  renderWords(x.curated.concepts)
+  renderHelpJump()
   const first = x.stages && x.stages[0] ? x.stages[0].id : null
-  const open = explainerOpen && root.querySelector(`button.step[data-step="${CSS.escape(explainerOpen)}"]`) ? explainerOpen : first
+  const open = explainerOpen && top.querySelector(`button.step[data-step="${CSS.escape(explainerOpen)}"]`) ? explainerOpen : first
   if (open) openStep(open)
 }
 
@@ -1501,54 +1504,78 @@ function todoItems() {
   return items
 }
 
+/** Words the dashboard itself uses. The rest come from the concepts in references/explainer.json: do not repeat one here. */
 const GLOSSARY = [
   ['Lesson', 'One short rule learned while building, with evidence of where it came from.'],
   ['Library', 'Lessons shared by all your projects. Kept in git, so every machine sees the same ones.'],
-  ['Observed', 'A lesson seen in one project so far.'],
-  ['Confirmed', 'Seen again in a second, independent project. It is now a rule.'],
-  ['Retired', 'Found wrong or out of date. Kept for history.'],
   ['Project lesson', 'A lesson kept inside one project\'s .claude/skills. /forge:harvest promotes it to the library.'],
-  ['Near-duplicate', 'Two lessons whose text is very similar. They probably say the same rule twice.'],
   ['Optimise', 'Claude reads each near-duplicate group and proposes one merged lesson. Nothing changes until you press Apply.'],
-  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts. See the How Forge works tab.'],
-  ['Size class', 'throwaway, tool or product. Sets how much ceremony each phase has.'],
-  ['Escalation', 'A later phase found a problem in an earlier one and sent the work back to it.'],
+  ['Phase', 'scope → architecture → design → build. Each needs your approval before the next starts. See How Forge works on this page.'],
   ['Companion skill', 'A plugin Forge works with. "behind" means older than the version Forge was tested with, "newer" means later than it, and "missing" means not installed.'],
 ]
 
-function renderHelp() {
-  const root = clear($('tab-help'))
-  const items = todoItems()
-  const todo = h('div', { class: 'card' }, h('h2', { text: 'Do this next' }), hint('Built from what the dashboard sees right now.'))
-  todo.append(items.length
-    ? h('ol', { class: 'todo' }, items.map(([title, ...rest]) => h('li', null, h('b', { text: title }), rest)))
-    : h('p', { class: 'muted', text: 'Nothing needs doing right now.' }))
+/** The sections of the Help tab, in page order; one that did not load gets no link. */
+const HELP_SECTIONS = [
+  ['help-todo', 'Do this next'],
+  ['help-steps', 'How Forge works'],
+  ['help-how', 'How to'],
+  ['help-concerns', 'Concern skills'],
+  ['explainer-library', 'Lessons library'],
+  ['help-skills', 'All skills'],
+  ['help-words', 'Words'],
+]
 
-  const how = h('div', { class: 'card' }, h('h2', { text: 'How to' }),
-    h('h3', { text: 'Find your way around' }),
-    h('ol', { class: 'todo' },
-      h('li', null, h('button', { type: 'button', class: 'btn', text: 'How Forge works', onclick: () => showTab('explainer', true) }),
-        ' Open the How Forge works tab.'),
-      h('li', null, h('button', { type: 'button', class: 'btn', text: 'Change library', onclick: () => showTab('settings', true) }),
-        ' Go to Settings → Lesson library.')),
-    h('h3', { style: 'margin-top:14px', text: 'Tidy the library' }),
-    h('ol', { class: 'todo' },
+function renderHelpJump() {
+  clear($('help-jump')).append(...HELP_SECTIONS.filter(([id]) => $(id) && $(id).firstChild)
+    .map(([id, text]) => h('a', { href: `#${id}`, class: 'tag', text })))
+}
+
+/** The live part of the Help tab: the only part drawn again when dashboard data arrives. */
+function renderHelpTodo() {
+  const items = todoItems()
+  clear($('help-todo')).append(h('div', { class: 'card' }, h('h2', { text: 'Do this next' }), hint('Built from what the dashboard sees right now.'),
+    items.length
+      ? h('ol', { class: 'todo' }, items.map(([title, ...rest]) => h('li', null, h('b', { text: title }), rest)))
+      : h('p', { class: 'muted', text: 'Nothing needs doing right now.' })))
+}
+
+function howToCard() {
+  const topic = (title, ...body) => h('details', { class: 'fold' },
+    h('summary', null, icon('chev', 'sm chev'), h('span', { class: 'fold-h', text: title })),
+    h('div', { class: 'fold-body' }, body))
+  return h('div', { class: 'card' }, h('h2', { text: 'How to' }),
+    topic('Tidy the library', h('ol', { class: 'todo' },
       h('li', { text: 'Press Optimise in the header. The number on it is how many near-duplicate pairs there are.' }),
       h('li', { text: 'Wait while Claude reads each group. It only suggests; it changes nothing.' }),
       h('li', { text: 'Read each proposal: the source lessons side by side, and the merged lesson.' }),
-      h('li', { text: 'Press Apply on the ones you agree with. The library is updated and pushed.' })),
-    h('h3', { style: 'margin-top:14px', text: 'Not seeing a project?' }),
-    h('p', null, 'Add the folder that holds it under Settings → Project folders (or run ',
-      h('code', { text: 'forge projects roots add <folder>' }), '), or run ',
-      h('code', { text: 'forge projects add' }), ' inside the project. Then press Refresh.'),
-    h('h3', { style: 'margin-top:14px', text: 'Start, stop, reopen' }),
-    h('p', null, 'Stop in the header ends the dashboard server. The Forge Dashboard icon, or ', h('code', { text: 'forge dashboard' }),
-      ', starts it again. Only one dashboard runs at a time.'))
+      h('li', { text: 'Press Apply on the ones you agree with. The library is updated and pushed.' }))),
+    topic('Use another library',
+      h('p', { text: 'Go to Settings → Lesson library.' }),
+      h('button', { type: 'button', class: 'btn', text: 'Change library', onclick: () => showTab('settings', true) })),
+    topic('Find a missing project',
+      h('p', null, 'Add the folder that holds it under Settings → Project folders (or run ',
+        h('code', { text: 'forge projects roots add <folder>' }), '), or run ',
+        h('code', { text: 'forge projects add' }), ' inside the project. Then press Refresh.')),
+    topic('Start, stop, reopen',
+      h('p', null, 'Stop in the header ends the dashboard server. The Forge Dashboard icon, or ', h('code', { text: 'forge dashboard' }),
+        ', starts it again. Only one dashboard runs at a time.')))
+}
 
-  const gloss = h('div', { class: 'card' }, h('h2', { text: 'Words on this page' }),
-    h('dl', { class: 'gloss' }, GLOSSARY.map(([t, d]) => [h('dt', { text: t }), h('dd', { text: d })])))
+/** One list, A to Z: the page's own words, plus the explainer's concepts once they load. */
+function renderWords(concepts = {}) {
+  const words = GLOSSARY.map(([label, text]) => ({ label, text }))
+    .concat(Object.entries(concepts).map(([id, text]) => ({ id: `concept-${id}`, label: termLabel(id), text })))
+    .sort((a, b) => a.label.localeCompare(b.label))
+  clear($('help-words')).append(h('div', { class: 'card' }, h('h2', { text: 'Words' }),
+    h('dl', { class: 'gloss concepts' }, words.map(w => [h('dt', { id: w.id, text: w.label }), h('dd', { text: w.text })]))))
+}
 
-  root.append(h('div', { class: 'help-grid' }, h('div', { style: 'display:grid;gap:14px;align-content:start' }, todo, how), gloss))
+function renderHelp() {
+  renderHelpTodo()
+  if (!$('help-how').firstChild) $('help-how').append(howToCard()) // static: drawn once, so its folds stay as the reader left them
+  if (!$('help-words').firstChild) renderWords()
+  renderHelpJump()
+  renderExplainer()
 }
 
 // ---------- optimise ----------

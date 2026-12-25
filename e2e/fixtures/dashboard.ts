@@ -4,7 +4,6 @@ export const TABS = [
   { id: 'floor', name: 'Floor' },
   { id: 'lessons', name: 'Lessons' },
   { id: 'companions', name: 'Companions' },
-  { id: 'explainer', name: 'How Forge works' },
   { id: 'settings', name: 'Settings' },
   { id: 'help', name: 'Help' },
 ] as const

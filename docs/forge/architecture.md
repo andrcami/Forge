@@ -50,8 +50,8 @@ None: this is an as-built record.
   behind one interface. [repo] `src/store/`, `src/lesson.ts`, `src/library.ts`
 - **Dashboard server** — local HTTP API and file serving. [repo]
   `src/dashboard/`
-- **Dashboard UI** — the page: floor, lessons, companions, explainer,
-  settings, help tabs. [repo] `dashboard/`
+- **Dashboard UI** — the page: floor, lessons, companions, settings,
+  help tabs. [repo] `dashboard/`
 - **Hooks** — session start, update and companion checks, lesson checkpoint.
   [repo] `hooks/`
 - **Evals** — sample projects and the runner; not loaded by shipped code.

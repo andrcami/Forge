@@ -23,7 +23,7 @@ for (const theme of THEMES) {
       // each explainer step draws its own sheet: scan every one, folds open
       const steps = page.locator('nav.rail-col button.rail-step')
       for (let i = 0; i < await steps.count(); i++) {
-        await page.getByRole('tab', { name: 'How Forge works', exact: true }).click()
+        await page.getByRole('tab', { name: 'Help', exact: true }).click()
         await steps.nth(i).click()
         await expect(steps.nth(i)).toHaveAttribute('aria-current', 'true')
         await page.locator('#explainer-panel details.fold:not([open]) > summary').evaluateAll(s => s.forEach(el => (el as HTMLElement).click()))

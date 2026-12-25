@@ -964,12 +964,12 @@ describe('forge dashboard (CLI)', () => {
     expect(html).toMatch(/<header>[\s\S]*id="stop"[\s\S]*<\/header>/)
   })
 
-  it('has the How Forge works tab between Companions and Settings', async () => {
+  it('has one Help tab, last, that holds How Forge works', async () => {
     const html = await readFile(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8')
     const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
-    expect(html).toMatch(/id="tab-btn-companions"[\s\S]*id="tab-btn-explainer"[\s\S]*id="tab-btn-settings"/)
-    expect(html).toContain('id="tab-explainer"')
-    expect(app).toContain("'companions', 'explainer', 'settings'")
+    expect(html).toMatch(/id="tab-btn-companions"[\s\S]*id="tab-btn-settings"[\s\S]*id="tab-btn-help"/)
+    expect(html).not.toContain('tab-explainer')
+    expect(app).toContain("'companions', 'settings', 'help']")
     expect(app).toContain('function renderExplainer')
   })
 

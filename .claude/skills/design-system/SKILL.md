@@ -39,7 +39,7 @@ switches never animate.
 From `DESIGN.md` Components: header (flame mark, tabs, sync, Optimise with
 count) · tabs · getting-started checklist · section hint · pipeline board ·
 project card · library card · status ring · companion list · proposal card ·
-pill · Help tab · How Forge works (step rail, loop box, step sheet with
+pill · Help tab (jump links, how-to folds, one word list) · How Forge works (step rail, loop box, step sheet with
 folds, line icons from the sprite in `dashboard/index.html`). Add a line here
 when a component is added.
 

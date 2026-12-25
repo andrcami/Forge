@@ -1,10 +1,10 @@
 # Status
 
-**Updated:** 2026-12-24
+**Updated:** 2026-12-25
 
 ## Current state
 
-- Forge 0.26.11: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.12: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -104,17 +104,23 @@
   has no way to change a marketplace's tag without removing it (checked with
   2.1.347). The page, the command and the README say so (secrets: the README).
 
-## In flight
-
-- `security-checklist-gaps` (0.26.11) — five new items (12–16) in the built-in
+- Security checklist (PR #91, 0.26.11): five new items (12–16) in the built-in
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
   packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
   with each security skill, and a break is at least a `WARN`. The
   `review-always-on` sample covers item 12; no sample covers items 13–16. The
-  evals passed 32/32 and the harvest is done; the PR is next. The `about` text in
+  evals passed 32/32. The `about` text in
   `references/optional-plugins.json` now says that an upgrade keeps the plugin's
   data folder.
+
+## In flight
+
+- `merge-help-tab` (0.26.12) — How Forge works is now part of the Help tab, with
+  one word list and jump links (`DESIGN.md`, `docs/context/decisions.md`). It also
+  fixes the Refresh button, which stayed disabled and loaded nothing. The
+  `$comment` in `references/explainer.json` still says "How Forge works tab":
+  change it in the next PR that runs the evals.
 
 ## Next
 

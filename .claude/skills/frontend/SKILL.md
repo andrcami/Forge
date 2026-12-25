@@ -24,8 +24,8 @@ Settled by the architecture decision (`docs/forge/architecture.md`) and
 
 - **Owns:** `dashboard/index.html`, `dashboard/app.js`, `dashboard/style.css`.
 - **Contracts:** the server's `/api/*` routes (`src/dashboard/server.ts`,
-  owned by `backend`). Tabs: floor, lessons, companions, explainer, settings,
-  help (`dashboard/app.js:80`). The explainer is fetched once per page load
+  owned by `backend`). Tabs: floor, lessons, companions, settings, help
+  (`TABS` in `dashboard/app.js`). The explainer, on the Help tab, is fetched once per page load
   from `/api/explainer`.
 
 ## Commands

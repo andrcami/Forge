@@ -67,6 +67,9 @@ Locally it uses your installed Chrome; CI installs Chromium.
 - `e2e/ux/a11y.spec.ts` — axe, WCAG 2.1 AA (contrast included), every tab, both
   themes, at 1280 and 390px; the explainer with every fold open.
 - `e2e/ux/keyboard.spec.ts` — arrow keys on the tabs and the rail; folds.
+- `e2e/ux/help.spec.ts` — the Help tab: each word defined once, jump links stop
+  below the header, a data refresh keeps the reader's place, and the page when
+  the explainer fails.
 - `e2e/ux/motion.spec.ts` — the chevron timing; nothing animates under reduced
   motion.
 - `e2e/ux/optional.spec.ts` — the Optional plugins card: Install by keyboard,

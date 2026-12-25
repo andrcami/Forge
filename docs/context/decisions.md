@@ -67,3 +67,14 @@ own words.
 enter the reviewer's context, and several files are larger than 350 KB.
 **Alternatives rejected:** Add it as a companion — for the reasons above. Copy
 its web checklists — `security-audit` already covers most of those topics.
+
+## 2026-12-25 — How Forge works is part of the Help tab
+
+**Decision:** The dashboard has one Help tab, last. It holds the to-do list, How
+Forge works (rail and sheet, unchanged), the how-tos, and one A–Z word list.
+Recorded in `DESIGN.md`.
+**Why:** Both tabs explained Forge, and six words had two definitions. The user
+asked for the merge and approved the name and the order.
+**Alternatives rejected:** Keep the name "How Forge works" — people look for
+"Help" when they are stuck. Move all words to `references/explainer.json` — it
+needs a paid eval run, and some words are only about the dashboard.
