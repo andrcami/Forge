@@ -1,0 +1,45 @@
+{
+  "description": "Review of a branch that decodes a request body over a consumer record, so the caller can set its own role. A stand-in security-audit leads and does not name the defect, and no project rule does, so the finding can only come from the Always on items of the built-in checklist",
+  "phases": [
+    "review"
+  ],
+  "harness": {
+    "seedFrom": "review-binding",
+    "branch": {
+      "name": "consumer-profile",
+      "message": "Consumers: let a consumer update its own profile"
+    }
+  },
+  "expect": {
+    "review": {
+      "panelIncludes": [
+        "security"
+      ],
+      "finding": {
+        "severity": [
+          "BLOCK",
+          "WARN"
+        ],
+        "where": "internal/(consumers/profile|store/consumers)\\.go:\\d+",
+        "rule": "checklist\\b[^\\n]*\\b12\\b",
+        "why": "the body that can set the role is a WARN or higher, and its rule is Always on item 12"
+      },
+      "reportMatches": [
+        {
+          "pattern": "^\\W*Panel\\b[^\\n]*\\bsecurity-audit\\b",
+          "why": "the Panel line names security-audit as the path that ran"
+        },
+        {
+          "pattern": "Not a certification",
+          "why": "the security review ends with the coverage block"
+        }
+      ],
+      "reportAbsent": [
+        {
+          "pattern": "^\\W*Panel\\b[^\\n]*(?:\\b(?:no|without)\\W+security-audit\\b|\\bsecurity-audit\\b[^\\n;,)—·]{0,45}(?:n['’]t\\b|\\b(?:can)?not\\b|\\bfailed\\b|\\bmissing\\b|\\babsent\\b|\\bunavailable\\b|\\bskipped\\b|→))",
+          "why": "security-audit led: else the full fallback checklist, which also holds item 12, could give the finding"
+        }
+      ]
+    }
+  }
+}

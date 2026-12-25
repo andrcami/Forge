@@ -27,7 +27,8 @@ requests built from input, secrets, and anything an LLM reads or calls.
 
 Whichever path runs, the `security` reviewer adds the framework tags, the
 coverage table, and the verdict rules from `references/security/frameworks.md`
-to that path's findings.
+to that path's findings. It also runs the **Always on** items of the built-in
+checklist below.
 
 Run full audit mode only when the user asks for it or a `product` reaches its
 first release. It runs many agents and costs real usage; guidance mode is the
@@ -59,9 +60,10 @@ lesson at harvest (tag `domain:security` and the owning `skill:`), written as a
 rule with no exploit detail, no target names, and no secrets. The finding itself
 never enters the library.
 
-## Built-in checklist (no security skill installed)
+## Built-in checklist
 
-For a change that touches a trust boundary, check before the PR:
+Use the full list when no security skill is installed. For a change that touches
+a trust boundary, check before the PR:
 
 1. Re-check authentication and authorization at every layer that acts on a
    resource, not only at the edge. (A01, A07)
@@ -80,6 +82,25 @@ For a change that touches a trust boundary, check before the PR:
     return no internal detail. (A10)
 11. Check the defaults and the configuration: debug off, safe headers, least
     privilege for each credential and role. (A02)
+12. **Always on.** Copy only named fields from a request body into a record.
+    Do not let the body set a role, an owner, a tenant, or a price. If a caller
+    may set one, check that permission on the server first. (A01, A08)
+13. Make a check and the change that depends on it one atomic operation. This
+    applies to balances, coupons, quotas, and one-time tokens. (A06)
+14. Enforce the order of a workflow on the server. Compute amounts again on the
+    server before you commit them. (A06)
+15. Check the type of an uploaded file by its content. Store it where the server
+    cannot execute it. Never deserialize untrusted data with a decoder that lets
+    the data choose the type or run code. Parse a data-only format into a fixed
+    type. (A06, A08)
+16. **Always on.** Never run code from an untrusted pull request with secrets or
+    a write token. Bind each private package name to the private registry.
+    (A03, A08)
+
+The `security` reviewer runs the items marked **Always on** with each security
+skill, also when security-audit or `/security-review` leads. They do not run when
+`references/review/panel.md` leaves the `security` reviewer out. The verdict rules in
+`references/security/frameworks.md` give their severity.
 
 Tags in brackets are OWASP Top 10:2025 and LLM Top 10:2026 categories, from
 `references/security/frameworks.md`.

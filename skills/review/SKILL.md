@@ -96,7 +96,8 @@ the supply chain row, else no reviewer. Else:
   binding decisions it enforces.
 - The `security` reviewer uses the first path that is present:
   `security-audit` in guidance mode, then `/security-review`, then the built-in
-  checklist in `references/security/skills.md`. Say which path ran. It tags
+  checklist in `references/security/skills.md`. Say which path ran. On every
+  path it also runs the **Always on** items of that checklist. It tags
   each finding and writes the coverage table per
   `references/security/frameworks.md`.
 - When `.claude/skills/security/SKILL.md` has no `## Frameworks` section, run
@@ -126,7 +127,10 @@ Read the flow-to-test map in `.claude/skills/qa/SKILL.md`.
    the lesson library (`forge lessons list --json`). For a `security` finding,
    the verdict rules in `references/security/frameworks.md` are also a valid
    rule (an estimated CVSS of 9.0 or higher). When either check fails,
-   downgrade it to `SUGGEST` and say why.
+   downgrade it to `SUGGEST` and say why. An **Always on** item
+   (`security checklist <n>`) is a valid rule for a `WARN`. A `BLOCK` on a
+   diff line that cites one stays a `BLOCK` only when a second rule gives a
+   `BLOCK` by the reviewer brief. Else downgrade it to `WARN`, not to `SUGGEST`.
 3. Print the summary block:
 
    ```

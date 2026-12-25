@@ -56,3 +56,14 @@ branch loop to be more prominent (revision 2).
 **Alternatives rejected:** A · Station line (panel below the flow, scroll away
 from the selection); C · Documents on the line (too wide, build's outputs do
 not fit one node). Reasons in `DESIGN.md`.
+
+## 2026-12-24 — Claude-Red is a source of gaps, not a companion
+
+**Decision:** Forge does not install or load `SnailSploit/Claude-Red`. A
+comparison with it gave items 12–16 of the built-in security checklist, in our
+own words.
+**Why:** It is written for attacks on live targets, and a review needs a
+`file:line` and a rule. Its AI skill holds prompt-injection samples that would
+enter the reviewer's context, and several files are larger than 350 KB.
+**Alternatives rejected:** Add it as a companion — for the reasons above. Copy
+its web checklists — `security-audit` already covers most of those topics.

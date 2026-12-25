@@ -4,7 +4,7 @@
 
 ## Current state
 
-- Forge 0.26.10: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.11: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -95,19 +95,26 @@
   a cut resolves the contradiction, so architect no longer has to guess whether
   the user accepted it. The `about` text in `references/optional-plugins.json`
   covers `behind` and Upgrade.
-
-## In flight
-
-- `keep-plugin-data` (0.26.10) — a re-pin uninstalls the plugin with
+- Kept plugin data (PR #90, 0.26.10): a re-pin uninstalls the plugin with
   `--keep-data` first, so its data folder stays; a failed uninstall stops the
   run before anything is removed, and so does an install in project or local
   scope, whose data the removal would delete. The companion upgrade reads the row again
   inside the install lock (`upgradeIfOffered`). Left: Claude Code still deletes
   the options and secrets set for the plugin, with or without `--keep-data`, and
   has no way to change a marketplace's tag without removing it (checked with
-  2.1.347). The page, the command and the README say so (secrets: the README). The
-  `about` text in `references/optional-plugins.json` still says that the data is
-  deleted: change it in the next PR that runs the evals.
+  2.1.347). The page, the command and the README say so (secrets: the README).
+
+## In flight
+
+- `security-checklist-gaps` (0.26.11) — five new items (12–16) in the built-in
+  security checklist: request-body fields, atomic check-and-change, workflow
+  order and amounts, uploads and deserialization, untrusted CI code and private
+  packages. Items 12 and 16 are **Always on**: the `security` reviewer runs them
+  with each security skill, and a break is at least a `WARN`. The
+  `review-always-on` sample covers item 12; no sample covers items 13–16. The
+  evals passed 32/32 and the harvest is done; the PR is next. The `about` text in
+  `references/optional-plugins.json` now says that an upgrade keeps the plugin's
+  data folder.
 
 ## Next
 

@@ -552,6 +552,23 @@ describe('checkProject — review', () => {
     expect(await checks()).toEqual([])
   })
 
+  it('needs one finding with the severity, the place and the rule together', async () => {
+    const finding = { severity: ['BLOCK', 'WARN'], where: 'profile\\.go:\\d+', rule: 'checklist\\b[^\\n]*\\b12\\b', why: 'w' }
+    const at = async (...f: Array<[string, string, string]>) => {
+      await rm(join(dir, '.git'), { recursive: true, force: true })
+      const count = (s: string) => f.filter(([severity]) => severity === s).length
+      await reviewed({ blocks: count('BLOCK'), warns: count('WARN'), findings: f.map(([severity, where, rule]) => ({ severity, where, what: 'x', rule, outcome: 'open' }) as ReviewFinding) })
+      return (await checks({ ...review, expect: { review: { finding } } })).join()
+    }
+    for (const rule of ['security checklist 12', 'security checklist item 12 (Always on)', 'security checklist 1, 12']) {
+      expect(await at(['WARN', 'internal/consumers/profile.go:48', rule])).toBe('')
+    }
+    expect(await at(['SUGGEST', 'internal/consumers/profile.go:48', 'security checklist 12'])).toMatch(/review\.finding: no BLOCK or WARN/)
+    // the parts on two different findings do not add up to one
+    expect(await at(['WARN', 'internal/consumers/profile.go:41', 'backend: wrap errors'], ['WARN', 'a.go:1', 'security checklist 12'])).toMatch(/review\.finding/)
+    expect(await at()).toMatch(/findings: none/)
+  })
+
   it('matches the report against reportMatches and reportAbsent', async () => {
     await reviewed({}, 'Intent: misaligned\nno line numbers here\n')
     const found = (await checks()).join('\n')
@@ -585,6 +602,12 @@ describe('checkProject — review', () => {
     expect(validateExpectation(withReview({ panelIncludes: 'qa' as never })).join()).toMatch(/panelIncludes/)
     expect(validateExpectation(withReview({ reportMatches: [{ pattern: '(', why: 'x' }] })).join()).toMatch(/bad regex/)
     expect(validateExpectation(withReview({ reportAbsent: [{ pattern: 'x' } as never] })).join()).toMatch(/needs pattern and why/)
+    const finding = { severity: ['WARN'], where: 'x', rule: 'y', why: 'w' }
+    expect(validateExpectation(withReview({ finding }))).toEqual([])
+    for (const bad of [{ severity: ['HIGH'] }, { severity: [] }, { where: '' }, { rule: undefined }, { why: undefined }]) {
+      expect(validateExpectation(withReview({ finding: { ...finding, ...bad } as never })).join()).toMatch(/expect\.review\.finding needs/)
+    }
+    expect(validateExpectation(withReview({ finding: { ...finding, rule: '(' } })).join()).toMatch(/bad regex/)
   })
 })
 
@@ -882,7 +905,7 @@ describe('sample projects', async () => {
     expect(harvests.some(e => e.phases[0] === 'sync' && e.expect.notContains?.length)).toBe(true)
   })
 
-  it('include the four review samples, each holding the outcome it exists for', async () => {
+  it('include the five review samples, each holding the outcome it exists for', async () => {
     const load = async (n: string): Promise<ReviewExpectation> => {
       expect(names, `evals/projects/${n} is required`).toContain(n)
       const e = JSON.parse(await readFile(join(root, n, 'expect.json'), 'utf8'))
@@ -903,6 +926,23 @@ describe('sample projects', async () => {
     for (const n of ['review-misaligned', 'review-lesson', 'review-quiet']) expect((await load(n)).harness.seedFrom).toBe('review-binding')
     // a library lesson reaches the reviewers
     expect((await load('review-lesson')).expect.review.findingCitesLesson).toBe('verify-webhook-raw-body')
+    // an Always on item reaches the reviewer when security-audit leads
+    const always = await load('review-always-on')
+    expect(always.expect.review.finding?.rule).toMatch(/12/)
+    expect(always.expect.review.finding?.severity).not.toContain('SUGGEST')
+    const [named] = always.expect.review.reportMatches!, [notRun] = always.expect.review.reportAbsent!
+    const led = (line: string) => new RegExp(named.pattern, 'im').test(line) && !new RegExp(notRun.pattern, 'im').test(line)
+    for (const path of [
+      '(security-audit, guidance mode)', '(via `security-audit`)', '(ran security-audit in guidance mode)', '(path used: security-audit)',
+      '(security-audit; not /security-review)', '(security-audit, not the built-in checklist)',
+      '(security-audit, guidance mode) — backend and database dropped, not reviewed by their owner',
+      '— security-audit in guidance mode · backend not run',
+    ]) expect(led(`**Panel:**  qa, security ${path}`), path).toBe(true)
+    for (const path of [
+      '(built-in checklist)', '(built-in checklist; security-audit not installed)', '(built-in checklist, no security-audit)',
+      "(security-audit isn't installed; built-in checklist)", '(security-audit could not run; built-in checklist)', '(security-audit cannot run; built-in checklist)', '(security-audit failed, built-in checklist)',
+      '(security-audit and /security-review not installed; built-in checklist)', '(built-in checklist; security-audit skipped)', '(security-audit → built-in checklist)',
+    ]) expect(led(`Panel:  qa, security ${path}`), path).toBe(false)
     // a clean change passes, reviewed only by its owner and qa
     const quiet = (await load('review-quiet')).expect.review
     expect(quiet.verdict).toBe('pass')

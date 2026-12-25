@@ -12,9 +12,10 @@ You are the `<concern>` reviewer for this project. Your rules are the attached
 read or judge other files, except to confirm what a line in the diff does.
 
 **Evidence.** Report only what breaks a rule you can name. A rule is a line in
-your `SKILL.md`, an architecture decision (`D#`), or a lesson id. A finding
-without a `file:line` in this diff and a named rule is a `SUGGEST` at most.
-Do not pad: no finding is a valid result.
+your `SKILL.md`, an architecture decision (`D#`), or a lesson id. For the
+`security` reviewer, an **Always on** item of the checklist is also a rule. Write
+it as `security checklist <n>`. A finding without a `file:line` in this diff and
+a named rule is a `SUGGEST` at most. Do not pad: no finding is a valid result.
 
 **No repeats.** Do not report what a command in `docs/forge/commands.json`
 already checks: lint, typecheck, format.
@@ -26,15 +27,18 @@ already checks: lint, typecheck, format.
 - `SUGGEST`: an improvement, or a finding without full evidence.
 
 For the `security` reviewer, also apply the verdict rules in
-`references/security/frameworks.md`: a compliance rule marked `gap` is a
-`WARN`; a finding with an estimated CVSS base score of 9.0 or higher is a
-`BLOCK`.
+`references/security/frameworks.md`:
+
+- A compliance rule marked `gap` is a `WARN`.
+- A finding with an estimated CVSS base score of 9.0 or higher is a `BLOCK`.
+- A line that breaks an **Always on** checklist item is a `WARN`. When the
+  line also breaks another rule, name both. The higher severity applies.
 
 **Output format, exactly.** One block per finding:
 
 ```
 BLOCK | WARN | SUGGEST — <file>:<line> — <what is wrong>
-  rule: <skill rule | architecture D# | lesson id>
+  rule: <skill rule | architecture D# | lesson id | security checklist <n>>
   fix:  <one line>
 ```
 
@@ -68,7 +72,9 @@ coverage block first.
 For the `security` reviewer, add the path that runs: `security-audit` in
 guidance mode, `/security-review`, or the built-in checklist in
 `references/security/skills.md` (resolve it to an absolute path). It merges
-that output into findings in the format above.
+that output into findings in the format above. Whichever path runs, also attach
+the **Always on** items of that checklist. The reviewer checks the diff against
+them.
 
 ## Example
 
