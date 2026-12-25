@@ -1,10 +1,10 @@
 # Status
 
-**Updated:** 2026-12-24
+**Updated:** 2026-12-25
 
 ## Current state
 
-- Forge 0.26.11: four core flows ship (new project phases, adopt, review and
+- Forge 0.26.13: four core flows ship (new project phases, adopt, review and
   harvest, lessons and dashboard). See `docs/forge/scope.md`.
 - The repo is adopted under Forge: scope, architecture and design are approved
   as-built records; concern skills are in `.claude/skills/`.
@@ -106,6 +106,10 @@
 
 ## In flight
 
+- `hide-npm-root-window` (0.26.13) — on Windows, opening the dashboard no longer
+  shows an empty `npm root` terminal window: the `claude` lookups in
+  `src/claude-bin.ts` and the `gh` calls in `src/setup.ts` set `windowsHide`.
+  0.26.12 is taken by the `live-upgrade-panel` branch.
 - `security-checklist-gaps` (0.26.11) — five new items (12–16) in the built-in
   security checklist: request-body fields, atomic check-and-change, workflow
   order and amounts, uploads and deserialization, untrusted CI code and private
