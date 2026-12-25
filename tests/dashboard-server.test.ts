@@ -973,6 +973,14 @@ describe('forge dashboard (CLI)', () => {
     expect(app).toContain('function renderExplainer')
   })
 
+  it('checks currentTab only against tabs that exist', async () => {
+    const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
+    const tabs = [...app.match(/const TABS = \[(.*)\]/)![1].matchAll(/'(\w+)'/g)].map(m => m[1])
+    const used = [...app.matchAll(/currentTab [!=]== '(\w+)'/g)].map(m => m[1])
+    expect(used.length).toBeGreaterThan(0)
+    expect(used.filter(t => !tabs.includes(t))).toEqual([])
+  })
+
   it('has the Library card confirm sentences in Settings', async () => {
     const app = await readFile(join(__dirname, '..', 'dashboard', 'app.js'), 'utf8')
     expect(app).toContain('function settingsLibraryCard(')
@@ -1421,6 +1429,50 @@ describe('dashboard server: companion upgrade', () => {
     })
     expect(calls).toEqual([])
     expect((await post('taste-skill')).status).toBe(200)
+  })
+
+  it('shows the run while it goes: command lines, output without control codes, then the result', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>(r => { release = r })
+    let onCall: () => void = () => {}
+    const called = new Promise<void>(r => { onCall = r })
+    await start(deps({
+      runCli: async (a, onOutput) => {
+        if (a[1] === 'marketplace' && a[2] === 'add') { onOutput?.('\x1b[?25l10%\r'); onOutput?.('50%\x1b[?25h\n'); onCall(); await gate }
+        return '\x1b[?25lok\x1b[?25h'
+      },
+      runNpx: null,
+    }))
+    const progress = async () => (await send('/api/install-progress')).json().run
+    expect(await progress()).toBeNull()
+    const first = post('taste-skill')
+    await called
+    const going = await progress()
+    expect(going).toMatchObject({ kind: 'companion', name: 'taste-skill', action: 'Install', finished: false })
+    expect(going.elapsedMs).toBeGreaterThanOrEqual(0)
+    expect(going.output).toContain(`Checking the release tag of ${taste.repo}...\n$ claude plugin marketplace remove taste-skill\n`)
+    expect(going.output).toMatch(/\n50%$/)
+    release()
+    const res = await first
+    expect(res.json().output).toContain('\nok\n')
+    expect(res.json().output).not.toContain('\x1b')
+    expect(await progress()).toMatchObject({ id: going.id, finished: true, level: 'warn', message: res.json().message })
+  })
+
+  it('keeps the error of a failed run, also for an optional plugin', async () => {
+    const cm = loadOptional().find(p => p.name === 'context-mode')!.pin!
+    await start(deps({ runCli: async () => { throw new Error('\x1b[31mboom\x1b[0m') }, runNpx: null, lsRemote: async () => `${cm.commit}\trefs/tags/${cm.tag}\n`, checkoutHead: async () => cm.commit }))
+    const res = await send('/api/optional/install', { method: 'POST', body: { name: 'context-mode' } })
+    expect(res.status).toBe(502)
+    const { run } = (await send('/api/install-progress')).json()
+    expect(run).toMatchObject({ kind: 'optional', name: 'context-mode', finished: true, error: res.json().error })
+    expect(run.error).toMatch(/\nboom$/)
+  })
+
+  it('gives the progress only with the token, and only to GET', async () => {
+    await start(deps())
+    expect((await send('/api/install-progress', { token: null })).status).toBe(401)
+    expect((await send('/api/install-progress', { method: 'POST' })).status).toBe(405)
   })
 
   it('upgrades a skill through git and npx, from a checkout in the npx folder', async () => {

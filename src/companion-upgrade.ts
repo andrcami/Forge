@@ -24,13 +24,14 @@ import type { CompanionRow } from './companions.js'
 import { checkPin, repinPlugin, type CheckoutHead, type OptionalPlugin, type RunCli } from './optional.js'
 import type { LsRemoteAsync } from './pin-check.js'
 import { gitEnv } from './remote-git.js'
-import { ProgramTimeout, runProgram } from './run-program.js'
+import { ProgramTimeout, runProgram, type OnOutput } from './run-program.js'
+import { recordSkillInstall } from './skill-installs.js'
 
 /** Where a shared marketplace comes from, for a machine that has not added it yet. */
 const MARKETPLACE_REPOS: Record<string, string> = { 'claude-plugins-official': 'anthropics/claude-plugins-official' }
 
 /** Runs `npx` with these arguments and resolves with its output; rejects on a non-zero exit. */
-export type RunNpx = (args: string[]) => Promise<string>
+export type RunNpx = (args: string[], onOutput?: OnOutput) => Promise<string>
 
 /** The folder npx runs from: the user's own, never a shared one like /tmp, and a project root of its own. */
 export const NPX_DIR = join(homedir(), '.claude', 'forge', 'npx')
@@ -57,18 +58,18 @@ export function npxRunner(deps: ClaudeBinDeps = systemDeps, spawnFn?: typeof spa
   const cmd = viaNode ? execPath : 'npx'
   const prefix = viaNode ? [cli] : []
   const shell = win && !viaNode
-  return async args => {
+  return async (args, onOutput) => {
     ensureNpxDir(dir)
-    return runProgram('npx', cmd, [...prefix, ...args], { shell, cwd: dir, env: withNoCwdExe(), spawnFn, timeoutMs })
+    return runProgram('npx', cmd, [...prefix, ...args], { shell, cwd: dir, env: withNoCwdExe(), spawnFn, timeoutMs, onOutput })
   }
 }
 
 /** Runs `git` with these arguments and resolves with its output; rejects on a non-zero exit. */
-export type RunGit = (args: string[]) => Promise<string>
+export type RunGit = (args: string[], onOutput?: OnOutput) => Promise<string>
 
 /** The real git runner: no shell, run from `cwd` (the user-only npx folder, never a shared one), five minutes a call: a checkout fetches the whole tree at that commit. */
 export function gitRunner(cwd: string = NPX_DIR, timeoutMs = 300_000): RunGit {
-  return args => runProgram('git', 'git', args, { cwd, env: gitEnv(), timeoutMs })
+  return (args, onOutput) => runProgram('git', 'git', args, { cwd, env: gitEnv(), timeoutMs, onOutput })
 }
 
 export interface UpgradeRunners {
@@ -123,10 +124,11 @@ async function runSteps(prog: string, run: (args: string[]) => Promise<string>, 
 /**
  * Checks out the tested commit into `<dir>/checkout/<skill>` and installs the
  * skill from there with `skills@<version>`. npx runs with cwd = dir, so the
- * checkout is passed as a relative path. The checkout is removed afterwards,
+ * checkout is passed as a relative path. `installed` gets the checkout after
+ * the install, while it still exists. The checkout is removed afterwards,
  * whether or not the install worked.
  */
-async function installSkill(r: CompanionRow, skill: string, version: string, runNpx: RunNpx, runGit: RunGit | undefined, dir: string, out: string[]): Promise<void> {
+async function installSkill(r: CompanionRow, skill: string, version: string, runNpx: RunNpx, runGit: RunGit | undefined, dir: string, out: string[], installed: (checkout: string) => void): Promise<void> {
   ensureNpxDir(dir)
   const checkouts = join(dir, 'checkout')
   const checkout = join(checkouts, skill)
@@ -144,14 +146,18 @@ async function installSkill(r: CompanionRow, skill: string, version: string, run
       throw new Error([...out, `the ${r.name} checkout is at ${head || 'an unknown commit'}, not the tested commit ${r.commit}; not installing.`].filter(Boolean).join('\n'))
     }
     await runSteps('npx', runNpx, [[`skills@${version}`, 'add', `./checkout/${skill}`, '--skill', skill, '-g', '-a', 'claude-code', '-y']], out)
+    installed(checkout)
   } finally {
     // a leftover checkout is cleared before the next run anyway; do not hide the step's own error behind this one
     try { rmSync(checkout, { recursive: true, force: true, maxRetries: 3 }) } catch { /* ignored */ }
   }
 }
 
-/** Runs the companion's fixed steps, then reads its row again and says where it ended up. */
-export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners, reread: () => CompanionRow | undefined): Promise<UpgradeOutcome> {
+/**
+ * Runs the companion's fixed steps, then reads its row again and says where it
+ * ended up. With `home`, a skill's install is recorded there (skill-installs.ts).
+ */
+export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners, reread: () => CompanionRow | undefined, home?: string): Promise<UpgradeOutcome> {
   const u = r.upgrade
   if (!u) throw new Error(`${r.name} has no upgrade steps`)
   const out: string[] = []
@@ -163,7 +169,10 @@ export async function upgradeCompanion(r: CompanionRow, runners: UpgradeRunners,
     if (!runNpx) throw new Error('npx not found')
     const skill = r.skill ?? r.name
     await checkPin(pinned(skill, []), runners.lsRemote, 'references/companions.json')
-    await installSkill(r, skill, u.skills, runNpx, runners.runGit, runners.npxDir ?? NPX_DIR, out)
+    await installSkill(r, skill, u.skills, runNpx, runners.runGit, runners.npxDir ?? NPX_DIR, out, checkout => {
+      const where = reread()?.where
+      if (home && where) recordSkillInstall(home, r.name, r, dirname(where), checkout)
+    })
   } else {
     const runCli = runners.runCli
     if (!runCli) throw new Error('claude CLI not found')
@@ -203,7 +212,7 @@ export async function upgradeIfOffered(home: string, runners: UpgradeRunners, re
   const r = read()
   if (!r) throw new NotOffered('Nothing was run: unknown companion.')
   if (!upgradeOffered(r, home, { claude: true, npx: true })) throw new NotOffered(`Nothing was run: ${notOfferedReason(r)}.\nTo update it yourself: ${r.update}`)
-  return upgradeCompanion(r, runners, read)
+  return upgradeCompanion(r, runners, read, home)
 }
 
 /** What the row read after the steps says, in words. */

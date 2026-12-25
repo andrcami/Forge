@@ -53,6 +53,8 @@ Project lessons:
 - Take a step's skip flag from its own `skip` rules; a `requires.when` belongs to the edge, not the step. (explainer-ux: Build showed "only with UI")
 - Build a count in UI text from the list it counts, not as a fixed word. (review f3d7d50: "These four steps")
 - Wrap every dashboard table with `tableWrap()`: it sets the column labels and ARIA roles that the stacked layout under 700px needs. (fix-390-overflow)
+- Put the content of a table cell in one child element; under 700px the cell is a grid. (live-upgrade-panel)
+- Keep the scroll position of a live box on its data, not on the element; a re-render replaces the element. (live-upgrade-panel)
 
 Rules (confirmed in the library):
 
