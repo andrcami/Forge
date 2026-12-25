@@ -132,5 +132,3 @@ No open follow-ups. Items marked "Left" or "Open" above stay as they are.
 ## Drift
 
 - None found against D1–D9.
-- `DESIGN.md` listed four tabs; the code has six. Fixed in the as-built
-  `DESIGN.md` (`dashboard/app.js:80`).

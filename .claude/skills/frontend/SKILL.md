@@ -55,6 +55,7 @@ Project lessons:
 - Wrap every dashboard table with `tableWrap()`: it sets the column labels and ARIA roles that the stacked layout under 700px needs. (fix-390-overflow)
 - Put the content of a table cell in one child element; under 700px the cell is a grid. (live-upgrade-panel)
 - Keep the scroll position of a live box on its data, not on the element; a re-render replaces the element. (live-upgrade-panel)
+- Set the scroll margin for both header states: sticky from 700px, static below. (review 38ad36e: jump links stopped too low on phones)
 
 Rules (confirmed in the library):
 

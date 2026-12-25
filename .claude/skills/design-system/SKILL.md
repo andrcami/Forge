@@ -55,7 +55,8 @@ Before any PR that changes UI (from `DESIGN.md` Review gate):
 - Reduced motion on: no transition runs.
 - `tests/dashboard-*.test.ts` pass.
 
-There are no browser tests yet (see the `qa` skill); these checks run by hand.
+`npm run e2e` checks most of this in a browser (see the `qa` skill); look at the
+screens and audit the motion by hand.
 
 ## Reference
 
@@ -71,6 +72,7 @@ Project lessons:
 - Add each new control to the `min-height: 44px` list in the `max-width: 699px` block of `dashboard/style.css`. (review f3d7d50: fold summaries and the adopt link stayed under 44px)
 - Declare a `color-mix()` colour as a named token in `:root`, not in a component rule. (review f3d7d50: loop box tint)
 - Measure contrast on the selected state too: muted text on `--color-accent-soft` falls under 4.5:1 in the dark theme. (review f3d7d50)
+- Give each new card one `hint()` line under its title. (review 38ad36e: the How to and Words cards had none)
 
 Suggestions (observed once; not yet rules):
 
