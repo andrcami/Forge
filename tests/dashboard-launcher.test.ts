@@ -5,7 +5,7 @@ import { closeSync, existsSync, writeSync } from 'node:fs'
 import { chmod, copyFile, mkdtemp, mkdir, rm, stat, symlink, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { findRoot, npmCommand, windowsTool, launch, openLog, LOG_MAX_BYTES, runInstall, type LaunchDeps } from '../src/dashboard/launcher.mjs'
 
 let tmp: string, home: string, root: string
@@ -24,7 +24,7 @@ afterEach(async () => {
 const forgeDir = () => join(home, '.claude', 'forge')
 const logPath = () => join(forgeDir(), 'dashboard.log')
 const lockPath = () => join(forgeDir(), 'install.lock')
-const tsxPath = (r = root) => join(r, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+const tsxPath = (r = root) => join(r, 'node_modules', 'tsx', 'dist', 'loader.mjs')
 const cliPath = (r = root) => join(r, 'src', 'cli.ts')
 const pluginsFile = () => join(home, '.claude', 'plugins', 'installed_plugins.json')
 
@@ -124,7 +124,8 @@ describe('launch', () => {
     expect(await launch(deps)).toBe('running')
     const spawn = calls.find(c => c[0] === 'spawnChild')!
     expect(spawn[1]).toBe('/fake/node')
-    expect(spawn[2]).toEqual([tsxPath(), cliPath(), 'dashboard'])
+    // not tsx's cli.mjs: it starts a second node without windowsHide, which opens a terminal window on Windows
+    expect(spawn[2]).toEqual(['--import', pathToFileURL(tsxPath()).href, cliPath(), 'dashboard'])
     expect(spawn[3]).toMatchObject({ detached: true, windowsHide: true, logPath: logPath(), cwd: root })
     expect(calls).toContainEqual(['isHealthy', URL_])
     expect(names()).not.toContain('openFile')
