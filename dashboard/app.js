@@ -41,6 +41,7 @@ async function api(path, opts = {}) {
     method: opts.method || 'GET',
     headers: { 'x-forge-token': TOKEN, ...(opts.body ? { 'content-type': 'application/json' } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
+    signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
   })
   let data = null
   try { data = await res.json() } catch { /* not JSON */ }
@@ -476,6 +477,10 @@ function donut(parts) {
 const stateClass = st => (st === 'current' ? 'good' : st === 'behind' || st === 'missing' || st === 'BEHIND' || st === 'not installed' ? 'bad' : 'mut')
 const optionalClass = st => (st === 'installed' ? 'good' : st === 'behind' ? 'bad' : 'mut')
 const needsUpdate = r => r.update && r.state !== 'current' && r.state !== 'newer'
+/** Known to need work: a companion that is installed without a readable version is not. */
+const isBehind = r => needsUpdate(r) && r.state !== 'unknown'
+/** The pill's word: "unknown" says nothing about a companion that is there. */
+const stateWord = r => (r.state === 'unknown' ? 'installed' : r.state)
 
 function renderFloorRow() {
   const box = clear($('floor-row'))
@@ -513,12 +518,15 @@ function renderFloorRow() {
     h('p', { class: 'muted small', style: 'text-align:center;margin:8px 0 0', text: `${o.projectLessonTotal} more kept inside projects` }))
 
   const comps = o.companions || []
-  const behind = comps.filter(needsUpdate).length
+  const behind = comps.filter(isBehind).length
+  const unread = comps.filter(r => r.state === 'unknown').length
   const cc = h('div', { class: 'card' }, h('h2', { text: 'Companion skills' }),
-    hint(behind ? `${plural(behind, 'skill')} to install or update.` : 'Plugins Forge works with. All up to date.'))
+    hint(behind ? `${plural(behind, 'skill')} to install or update.`
+      : unread ? `Plugins Forge works with. None is known to be behind. ${plural(unread, 'version')} can't be confirmed.`
+      : 'Plugins Forge works with. All up to date.'))
   if (!comps.length) cc.append(h('p', { class: 'muted small', text: 'No companions reported.' }))
   for (const r of comps.slice(0, 6)) {
-    cc.append(h('div', { class: 'comp' }, h('span', { text: r.name }), h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })))
+    cc.append(h('div', { class: 'comp' }, h('span', { text: r.name }), h('span', { class: `pill ${stateClass(r.state)}`, text: stateWord(r) })))
   }
   for (const r of o.optional || []) {
     cc.append(h('div', { class: 'comp', 'data-optional': r.name }, h('span', { text: r.name }),
@@ -756,15 +764,18 @@ function renderCompanions() {
     body.append(h('tr', { 'data-companion': r.name },
       h('td', { text: r.name }),
       h('td', { text: r.tag }),
-      h('td', { text: r.shown || r.installed || '-' }),
+      // one child: under 700px the cell is a grid of its label and its content
+      h('td', null, h('div', null, r.shown || r.installed || (r.state === 'unknown' ? "version can't be confirmed" : '-'),
+        r.updatedAt ? h('div', { class: 'muted small', title: new Date(r.updatedAt).toLocaleString(), text: `updated ${ago(r.updatedAt)}` }) : null)),
       h('td', { class: 'latest', text: '...' }),
-      h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: r.state })),
+      h('td', null, h('span', { class: `pill ${stateClass(r.state)}`, text: stateWord(r) })),
       h('td', null, action)))
-    if (run.message || run.error) {
+    if (run.running) body.append(progressRow(r.name, run, 6))
+    else if (run.message || run.error) {
       body.append(h('tr', { 'data-result': r.name }, h('td', { colspan: '6' },
         run.error
           ? h('p', { class: 'bad small', tabindex: '-1', text: r.update ? `${run.action} failed. Run the command yourself: ${r.update}` : `${run.action} failed.` })
-          : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, tabindex: '-1', text: run.message }),
+          : h('p', { class: `${run.level === 'done' ? 'good ' : ''}small`, tabindex: '-1', text: run.message }),
         run.error || run.output ? outputBox(r.name, run.error || run.output) : null)))
     }
   }
@@ -773,6 +784,8 @@ function renderCompanions() {
     body)))
   root.append(card)
   root.append(optionalCard(o))
+  // a new live box starts at its top: put it back where it was
+  for (const runs of [upgrades, installs]) for (const [name, run] of Object.entries(runs)) if (run.running) paintProgress(name, run)
   loadLatest()
 }
 
@@ -780,7 +793,7 @@ function renderCompanions() {
 const outputBox = (name, text) => h('pre', { tabindex: '0', role: 'group', 'aria-label': `Output for ${name}`, text })
 
 // The upgrade result survives re-renders, so a refresh does not hide what happened.
-const upgrades = {} // name → { action, running, level, message, output, error }
+const upgrades = {} // name → { action, running, live, startedAt, level, message, output, error }
 
 // Upgrade and Install share one lock on the server, so one run disables every button here.
 const runGoing = () => [...Object.values(upgrades), ...Object.values(installs)].some(run => run.running)
@@ -788,16 +801,102 @@ const RUN_GOING = 'Another install or upgrade is running. Try again when it ends
 // The server's 409 for a busy lock; its other 409 ('not-offered') carries its own words.
 const lockHeld = e => e.status === 409 && !(e.data && e.data.code === 'not-offered')
 
+// ---------- a run in progress ----------
+const doing = action => (action === 'Install' ? 'Installing' : 'Upgrading')
+const elapsed = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+const progressTitle = (name, run) => `${doing(run.action)} ${name}... ${elapsed(Date.now() - run.startedAt)}`
+
+/** The live row under a run's own row: elapsed time, and the output so far. paintProgress keeps it current. */
+function progressRow(name, run, cols) {
+  const box = outputBox(name, run.live || 'Starting...')
+  // null = follow the newest output; else where the reader scrolled up to. Kept on the run, so a re-render keeps it.
+  box.addEventListener('scroll', () => {
+    run.scroll = box.scrollHeight - box.scrollTop - box.clientHeight < 24 ? null : box.scrollTop
+  })
+  return h('tr', { 'data-progress': name }, h('td', { colspan: String(cols) },
+    h('p', { class: 'small', text: progressTitle(name, run) }), box))
+}
+
+/** Updates the live row in place: a full re-render would lose the scroll position and the focus. */
+function paintProgress(name, run) {
+  const row = document.querySelector(`tr[data-progress="${CSS.escape(name)}"]`)
+  if (!row) return // another tab is open
+  row.querySelector('p').textContent = progressTitle(name, run)
+  const box = row.querySelector('pre')
+  const text = run.live || 'Starting...'
+  if (box.textContent !== text) box.textContent = text
+  box.scrollTop = run.scroll ?? box.scrollHeight
+}
+
+const POLL_MS = 1000
+/** The run the server holds, or null. A server that does not answer counts as a failure, so the poll goes on. */
+const readProgress = async () => (await api('/api/install-progress', { timeoutMs: 5000 })).run
+const wait = ms => new Promise(r => setTimeout(r, ms))
+
+/** Copies the server's view of a run into the page's. */
+function takeProgress(name, run, p) {
+  run.live = p.output
+  run.startedAt = Date.now() - p.elapsedMs
+  paintProgress(name, run)
+}
+
+/** Shows the output of a run this page started, until its own request answers. */
+async function followRun(kind, name, run) {
+  while (run.running) {
+    try {
+      const p = await readProgress()
+      if (!run.running) return
+      // the server can still hold the run before this one
+      if (p && !p.finished && p.kind === kind && p.name === name) takeProgress(name, run, p)
+      else paintProgress(name, run)
+    } catch { if (run.running) paintProgress(name, run) } // the run's own request reports a lost server
+    await wait(POLL_MS)
+  }
+}
+
+/** After a page load: shows a run that an earlier page started, and its result. */
+async function resumeRun() {
+  let p
+  try { p = await readProgress() } catch { return }
+  if (!p || p.finished || runGoing()) return
+  const { id, kind, name, action } = p
+  const runs = kind === 'companion' ? upgrades : installs
+  const run = runs[name] = { action, running: true }
+  takeProgress(name, run, p)
+  if (currentTab === 'companions') renderCompanions()
+  for (let failed = 0; ;) {
+    await wait(POLL_MS)
+    try { p = await readProgress(); failed = 0 } catch {
+      if (++failed < 5) { paintProgress(name, run); continue }
+      p = null
+    }
+    if (!p || p.id !== id) { runs[name] = { action, level: 'warn', message: 'The page lost sight of this run. Press Refresh to see where it ended.' }; break }
+    if (p.finished) { runs[name] = { action, level: p.level, message: p.message, output: p.output, error: p.error }; break }
+    takeProgress(name, run, p)
+  }
+  await showResult(kind, name, runs[name])
+}
+
+/** A run ended: reads the rows again, announces the result and draws it. */
+async function showResult(kind, name, run) {
+  await loadOverview()
+  $('companion-status').textContent = `${name}: ${run.error ? `${run.action} failed.` : run.message}`
+  if (currentTab === 'companions') {
+    renderCompanions()
+    focusAfterRun(kind, name)
+  } else if (currentTab === 'floor') renderFloor()
+}
+
 async function upgradeCompanion(name) {
   if (runGoing()) return
   // the word on the button that was pressed: the row can say another one after the run
   const row = ((state.overview && state.overview.companions) || []).find(r => r.name === name)
   const action = (row && row.action) || 'Upgrade'
-  upgrades[name] = { action, running: true }
+  const run = upgrades[name] = { action, running: true, startedAt: Date.now() }
   // the region is outside the card, so it stays in the page across re-renders
-  const status = $('companion-status')
-  status.textContent = ''
+  $('companion-status').textContent = ''
   renderCompanions()
+  followRun('companion', name, run)
   try {
     const r = await api('/api/companions/upgrade', { method: 'POST', body: { name } })
     upgrades[name] = { action, level: r.level, message: r.message, output: r.output || '' }
@@ -806,12 +905,8 @@ async function upgradeCompanion(name) {
       : e.status === 409 ? { action, level: 'warn', message: errText(e) }
       : { action, error: errText(e) }
   }
-  await loadOverview()
-  status.textContent = `${name}: ${upgrades[name].error ? `${action} failed.` : upgrades[name].message}`
-  if (currentTab === 'companions') {
-    renderCompanions()
-    focusAfterRun('companion', name)
-  } else if (currentTab === 'floor') renderFloor()
+  run.running = false
+  await showResult('companion', name, upgrades[name])
 }
 
 // The re-render replaced the pressed button: focus its successor, or else the result. Focus the user moved elsewhere stays.
@@ -825,7 +920,7 @@ function focusAfterRun(kind, name) {
 
 // Optional plugins: help in a Forge session, not needed by Forge, not part of the evals.
 // The install result survives re-renders, so a refresh does not hide what happened.
-const installs = {} // name → { action, running, level, message, output, error }
+const installs = {} // name → the same as in upgrades
 
 function optionalCard(o) {
   const rows = o.optional || []
@@ -848,11 +943,12 @@ function optionalCard(o) {
       h('td', null, h('span', { class: `pill ${optionalClass(r.state)}`, text: r.state === 'not installed' ? 'optional' : `${r.state}${r.installed ? ' ' + r.installed : ''}` }),
         behind ? h('div', { class: 'muted small', text: `pinned ${r.pinned}` }) : null),
       h('td', null, action)))
-    if (run.message || run.error) {
+    if (run.running) body.append(progressRow(r.name, run, 4))
+    else if (run.message || run.error) {
       body.append(h('tr', { 'data-result': r.name }, h('td', { colspan: '4' },
         run.error
           ? h('p', { class: 'bad small', tabindex: '-1', text: `${run.action} failed. Run the command yourself: ${r.command}` })
-          : h('p', { class: `${run.level === 'done' ? 'good' : 'warn'} small`, tabindex: '-1', text: run.message }),
+          : h('p', { class: `${run.level === 'done' ? 'good ' : ''}small`, tabindex: '-1', text: run.message }),
         run.error || run.output ? outputBox(r.name, run.error || run.output) : null)))
     }
   }
@@ -867,10 +963,10 @@ function optionalCard(o) {
 
 async function installOptional(name, action) {
   if (runGoing()) return
-  installs[name] = { action, running: true }
-  const status = $('companion-status')
-  status.textContent = ''
+  const run = installs[name] = { action, running: true, startedAt: Date.now() }
+  $('companion-status').textContent = ''
   renderCompanions()
+  followRun('optional', name, run)
   try {
     const r = await api(action === 'Upgrade' ? '/api/optional/upgrade' : '/api/optional/install', { method: 'POST', body: { name } })
     installs[name] = { action, level: r.level || 'done', message: r.message || 'Installed. Start a new Claude Code session to load it.', output: r.output || '' }
@@ -879,12 +975,8 @@ async function installOptional(name, action) {
       : e.status === 409 ? { action, level: 'warn', message: errText(e) }
       : { action, error: errText(e) }
   }
-  await loadOverview()
-  status.textContent = `${name}: ${installs[name].error ? `${action} failed.` : installs[name].message}`
-  if (currentTab === 'companions') {
-    renderCompanions()
-    focusAfterRun('optional', name)
-  } else if (currentTab === 'floor') renderFloor()
+  run.running = false
+  await showResult('optional', name, installs[name])
 }
 
 /**
@@ -1486,7 +1578,7 @@ function todoItems() {
   if (o.skipped && o.skipped.length) items.push([`${plural(o.skipped.length, 'lesson file')} could not be read. `, 'Fix them in the library clone: ' + o.skipped.map(x => x.file).join(', ')])
   const n = o.stats.nearDuplicatePairs
   if (n) items.push([`Review ${plural(n, 'near-duplicate pair')}. `, 'Press Optimise. Read each proposal and press Apply only on the ones you agree with.'])
-  for (const r of (o.companions || []).filter(needsUpdate)) {
+  for (const r of (o.companions || []).filter(isBehind)) {
     const word = r.state === 'missing' ? 'Install' : 'Upgrade'
     items.push(r.offered ? [`${word} ${r.name}. `, `Press ${r.action} on the Companions tab.`] : [`${word} ${r.name}. `, 'Run ', h('code', { text: r.update })])
   }
@@ -1684,4 +1776,5 @@ if (!TOKEN) {
   showBanner('No session token in the address. Open the URL printed by forge dashboard, or click the Forge Dashboard icon.')
 } else {
   loadAll()
+  resumeRun()
 }

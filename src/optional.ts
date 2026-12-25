@@ -19,7 +19,7 @@ import { compareInstalled } from '../hooks/companion-check.mjs'
 import { binExists, resolveClaudeBin, systemDeps, type ClaudeBinDeps } from './claude-bin.js'
 import { gitLsRemoteAsync, type LsRemoteAsync } from './pin-check.js'
 import { gitEnv } from './remote-git.js'
-import { ProgramTimeout, runProgram } from './run-program.js'
+import { ProgramTimeout, runProgram, type OnOutput } from './run-program.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -54,7 +54,7 @@ export interface OptionalRow {
 }
 
 /** Runs `claude` with these arguments and resolves with its output; rejects on a non-zero exit. */
-export type RunCli = (args: string[]) => Promise<string>
+export type RunCli = (args: string[], onOutput?: OnOutput) => Promise<string>
 
 const readJson = (file: string): any => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
 
@@ -271,5 +271,5 @@ export async function upgradeOptional(p: OptionalPlugin, run: RunCli, lsRemote: 
 export function cliRunner(deps: ClaudeBinDeps = systemDeps, spawnFn?: typeof spawn, timeoutMs = 120_000): RunCli | null {
   const bin = resolveClaudeBin(deps)
   if (!binExists(bin, deps)) return null
-  return args => runProgram('claude', bin, args, { cwd: tmpdir(), env: gitEnv(), spawnFn, timeoutMs })
+  return (args, onOutput) => runProgram('claude', bin, args, { cwd: tmpdir(), env: gitEnv(), spawnFn, timeoutMs, onOutput })
 }

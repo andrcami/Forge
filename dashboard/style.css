@@ -185,6 +185,7 @@ tr:last-child td { border-bottom: 0; }
 .src { border: 1px solid var(--color-border); border-radius: var(--r-ctl); padding: 8px 10px; }
 .src.merged { border-color: var(--color-accent); }
 .warn { color: var(--color-danger); }
+tr[data-progress] pre { max-height: 320px; }
 .panel { border-color: var(--color-accent); }
 .row-actions { margin-top: 10px; }
 @media (prefers-reduced-motion: no-preference) {
@@ -393,7 +394,7 @@ dl.concepts dt:target, dl.concepts dt:target + dd { background: var(--color-acce
   /* the first cell names the row; the others show their column name beside the value */
   .table-wrap td:first-child { font-weight: 600; padding-bottom: 4px; }
   /* a result row has one wide cell: it is text, not a name */
-  .table-wrap tr[data-result] td:first-child { font-weight: 400; }
+  .table-wrap tr[data-result] td:first-child, .table-wrap tr[data-progress] td:first-child { font-weight: 400; }
   .table-wrap td[data-label]:not(:first-child) { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: baseline; }
   .table-wrap td[data-label]:not(:first-child) > * { justify-self: start; }
   .table-wrap td[data-label]:not(:first-child)::before { content: attr(data-label); font-size: 12px; font-weight: 600; color: var(--color-muted); }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +29,20 @@ describe('runProgram', () => {
       expect(Date.now() - from).toBeLessThan(12_000)
     } finally { try { process.kill(Number(readFileSync(pidFile, 'utf8'))) } catch { /* gone */ } }
   }, 25_000)
+
+  it('hands over stdout and stderr while the program runs, and still resolves with stdout', async () => {
+    const seen: string[] = []
+    let first!: () => void
+    const arrived = new Promise<void>(r => { first = r })
+    // the program ends only after the file exists, which this test writes once it has seen the first output
+    const run = runProgram('demo', process.execPath, ['-e', `console.error('warming up'); const t = setInterval(() => { if (require('fs').existsSync('go')) { clearInterval(t); console.log('done') } }, 20)`],
+      { cwd: dir, timeoutMs: 15_000, onOutput: t => { seen.push(t); first() } })
+    await arrived
+    expect(seen.join('')).toContain('warming up')
+    writeFileSync(join(dir, 'go'), '')
+    expect(await run).toBe('done\n')
+    expect(seen.join('')).toContain('done')
+  }, 20_000)
 
   it('at the time limit ends the programs that its program started too', async () => {
     const pidFile = join(dir, 'pid')
