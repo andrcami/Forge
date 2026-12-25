@@ -116,6 +116,14 @@ describe('npmCommand', () => {
 })
 
 describe('launch', () => {
+  it('the installed tsx has the loader the launcher uses, and it runs the CLI', () => {
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(tsxPath(repo)).href, cliPath(repo), 'adopt', 'check-command', 'go test'],
+      { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+    expect(r.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
+    expect(r.status).toBe(0)
+  }, 40_000)
+
   it('spawns tsx on src/cli.ts dashboard and returns running once the server is healthy', async () => {
     await makeRoot()
     const { deps, calls, names } = stubDeps({
